@@ -1,0 +1,15 @@
+# GridLock Fixture: C++11 Base Target (Bazel)
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "cpp11_demo",
+    srcs = ["main.cpp"],
+    copts = [
+        "-std=c++11",
+        "-g",
+        "-O0",
+        "-Wall",
+        "-Wextra",
+    ],
+    visibility = ["//visibility:public"],
+)

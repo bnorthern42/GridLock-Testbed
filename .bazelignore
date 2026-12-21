@@ -1,0 +1,9 @@
+# Ignore non-Bazel build directories and Git metadata
+build
+rust/target
+hpc/rust/target
+zig/.zig-cache
+zig/zig-out
+hpc/zig/.zig-cache
+hpc/zig/zig-out
+.git

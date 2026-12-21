@@ -1,0 +1,57 @@
+# GridLock Refactor & Diagnostics Fixtures (Bazel)
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
+cc_library(
+    name = "flux_solver",
+    srcs = ["flux_solver.cpp"],
+    hdrs = ["flux_solver.hpp"],
+    copts = [
+        "-std=c++17",
+        "-g",
+        "-O0",
+        "-Wall",
+        "-Wextra",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+cc_binary(
+    name = "refactor_main",
+    srcs = ["main.cpp"],
+    copts = [
+        "-std=c++17",
+        "-g",
+        "-O0",
+        "-Wall",
+        "-Wextra",
+    ],
+    deps = [":flux_solver"],
+    visibility = ["//visibility:public"],
+)
+
+cc_binary(
+    name = "refactor_clean_cpp",
+    srcs = ["clean_sample.cpp"],
+    copts = [
+        "-std=c++17",
+        "-g",
+        "-O0",
+        "-Wall",
+        "-Wextra",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# Intentional warnings are NOT suppressed so diagnostics/Fix All testing works.
+cc_binary(
+    name = "refactor_warnings_cpp",
+    srcs = ["warnings_sample.cpp"],
+    copts = [
+        "-std=c++17",
+        "-g",
+        "-O0",
+        "-Wall",
+        "-Wextra",
+    ],
+    visibility = ["//visibility:public"],
+)

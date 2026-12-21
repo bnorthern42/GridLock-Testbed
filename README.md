@@ -95,6 +95,27 @@ Verified on `x86_64` Linux (GCC 16.2.1, Open MPI 5.0.9, Odin dev-2026-07, Zig 0.
    ```
    This aborts any active merge, resets `main` hard to `baseline-v1`, removes untracked non-ignored files, and preserves the `test/merge-conflict` branch.
 
+## Bazel Build (Optional)
+
+An additive Bazel (Bzlmod) build system is provided alongside CMake/Makefile for C, C++, host-architecture assembly, refactor, and HPC (OpenMP, pthreads, Caliper-optional, and manual MPI) targets with debug symbols (`-g -O0`, `--strip=never`) enabled by default in `.bazelrc`:
+
+```bash
+# Build all non-manual Bazel targets (host-arch assembly is selected automatically)
+bazel build //...
+
+# Or use the convenience Makefile wrappers (gracefully skipped if Bazel is absent)
+make bazel-build
+make bazel-test
+```
+
+MPI targets (`//hpc/c:hpc_c_mpi_halo`, `//hpc/c:hpc_c_hybrid_stencil`, `//hpc/cpp:hpc_cpp_mpi_halo`, `//hpc/cpp:hpc_cpp_hybrid_stencil`) are tagged `manual` so `bazel build //...` stays portable across distros. Pass your host MPI flags to build them:
+
+```bash
+bazel build //hpc/c:hpc_c_mpi_halo \
+  $(for f in $(mpicc --showme:compile); do echo "--copt=$f"; done) \
+  $(for f in $(mpicc --showme:link); do echo "--linkopt=$f"; done)
+```
+
 ## Companion QA Documents
 
 - [CHECKLIST.md](CHECKLIST.md): Button-by-button and pane-by-pane GridLock QA pass/fail checklist.

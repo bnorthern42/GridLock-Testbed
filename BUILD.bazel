@@ -1,0 +1,29 @@
+# GridLock Feature Testbed: Root Bazel Build Targets
+# Provides a convenience `//:core` group covering base C/C++, refactor, and
+# non-MPI HPC targets (host-arch assembly is built via `bazel build //...`).
+
+filegroup(
+    name = "core",
+    srcs = [
+        "//c/c99:c99_demo",
+        "//c/c11:c11_demo",
+        "//c/c17:c17_demo",
+        "//c/c17:c17_diagnostics_demo",
+        "//c/c17:c17_conflict_demo",
+        "//c/c23:c23_demo",
+        "//cpp/cpp11:cpp11_demo",
+        "//cpp/cpp17:cpp17_demo",
+        "//cpp/cpp20:cpp20_demo",
+        "//cpp/cpp23:cpp23_demo",
+        "//refactor:refactor_main",
+        "//refactor:refactor_clean_cpp",
+        "//refactor:refactor_warnings_cpp",
+        "//hpc/c:hpc_c_omp_parallel",
+        "//hpc/c:hpc_c_pthreads",
+        "//hpc/c:hpc_c_caliper_matmul",
+        "//hpc/cpp:hpc_cpp_omp_parallel",
+        "//hpc/cpp:hpc_cpp_threads",
+        "//hpc/cpp:hpc_cpp_caliper_matmul",
+    ],
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,43 @@
+# GridLock Fixture: C17 Base, Diagnostics, and Conflict Targets (Bazel)
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "c17_demo",
+    srcs = ["main.c"],
+    copts = [
+        "-std=c17",
+        "-g",
+        "-O0",
+        "-Wall",
+        "-Wextra",
+    ],
+    linkopts = ["-lm"],
+    visibility = ["//visibility:public"],
+)
+
+# Intentional warnings are NOT suppressed so diagnostics/Fix All testing works.
+cc_binary(
+    name = "c17_diagnostics_demo",
+    srcs = ["diagnostics_demo.c"],
+    copts = [
+        "-std=c17",
+        "-g",
+        "-O0",
+        "-Wall",
+        "-Wextra",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+cc_binary(
+    name = "c17_conflict_demo",
+    srcs = ["conflict_demo.c"],
+    copts = [
+        "-std=c17",
+        "-g",
+        "-O0",
+        "-Wall",
+        "-Wextra",
+    ],
+    visibility = ["//visibility:public"],
+)

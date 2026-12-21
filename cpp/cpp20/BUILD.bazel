@@ -1,0 +1,15 @@
+# GridLock Fixture: C++20 Base Target (Bazel)
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "cpp20_demo",
+    srcs = ["main.cpp"],
+    copts = [
+        "-std=c++20",
+        "-g",
+        "-O0",
+        "-Wall",
+        "-Wextra",
+    ],
+    visibility = ["//visibility:public"],
+)

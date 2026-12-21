@@ -4,9 +4,11 @@
 #   core     - Configure and build CMake core + HPC targets only
 #   optional - Build optional Odin, Zig, and Rust targets if installed
 #   test     - Run non-interactive serial and 4-rank MPI smoke tests
-#   clean    - Remove local build directories and Rust/Zig build caches
-#   reset    - Restore main branch to baseline-v1 (preserves test/merge-conflict)
-.PHONY: all core optional test clean reset
+#   clean       - Remove local build directories and Rust/Zig build caches
+#   reset       - Restore main branch to baseline-v1 (preserves test/merge-conflict)
+#   bazel-build - Build all non-manual Bazel targets with debug symbols (optional)
+#   bazel-test  - Smoke-run key Bazel-built binaries from bazel-bin/ (optional)
+.PHONY: all core optional test clean reset bazel-build bazel-test
 
 all:
 	@./scripts/build_all.sh all
@@ -19,6 +21,24 @@ optional:
 
 test:
 	@./scripts/build_all.sh test
+
+bazel-build:
+	@if command -v bazel >/dev/null 2>&1; then \
+		bazel build //...; \
+	else \
+		echo "[gridlock-testbed] Skipping bazel-build: bazel not installed"; \
+	fi
+
+bazel-test: bazel-build
+	@if command -v bazel >/dev/null 2>&1; then \
+		./bazel-bin/c/c17/c17_demo && \
+		./bazel-bin/cpp/cpp23/cpp23_demo && \
+		OMP_NUM_THREADS=2 ./bazel-bin/hpc/c/hpc_c_omp_parallel && \
+		./bazel-bin/hpc/c/hpc_c_pthreads && \
+		./bazel-bin/refactor/refactor_main; \
+	else \
+		echo "[gridlock-testbed] Skipping bazel-test: bazel not installed"; \
+	fi
 
 clean:
 	rm -rf build rust/target hpc/rust/target zig/zig-out zig/.zig-cache hpc/zig/zig-out hpc/zig/.zig-cache

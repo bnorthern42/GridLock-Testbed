@@ -1,0 +1,13 @@
+# GridLock Feature Testbed: Bazel Configuration
+# Force Debug compilation with full DWARF symbols (-g -O0, never stripped).
+build --compilation_mode=dbg
+build --copt=-g
+build --copt=-O0
+build --strip=never
+
+# Keep builds non-interactive, avoid untracked lockfiles, and bypass host ccache inside sandbox.
+common --lockfile_mode=off
+build --action_env=CCACHE_DISABLE=1
+
+# Optional config for explicit C23 builds when host compiler supports -std=c23.
+build:c23 --copt=-std=c23

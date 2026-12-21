@@ -1,0 +1,15 @@
+# GridLock Fixture: C99 Base Target (Bazel)
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "c99_demo",
+    srcs = ["main.c"],
+    copts = [
+        "-std=c99",
+        "-g",
+        "-O0",
+        "-Wall",
+        "-Wextra",
+    ],
+    visibility = ["//visibility:public"],
+)

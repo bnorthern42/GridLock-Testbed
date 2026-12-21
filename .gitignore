@@ -1,5 +1,7 @@
 # Build outputs
 build/
+bazel-*
+MODULE.bazel.lock
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake

@@ -1,0 +1,16 @@
+# GridLock Fixture: AArch64 Assembly Target (Bazel)
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "asm_aarch64_demo",
+    srcs = [
+        "driver.c",
+        "neon_demo.s",
+    ],
+    copts = [
+        "-g",
+        "-O0",
+    ],
+    target_compatible_with = ["@platforms//cpu:aarch64"],
+    visibility = ["//visibility:public"],
+)
