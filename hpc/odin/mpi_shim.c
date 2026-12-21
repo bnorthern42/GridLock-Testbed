@@ -1,3 +1,8 @@
+/*
+ * GridLock HPC Fixture: C-ABI MPI Shim for Odin (hpc/odin/mpi_shim.c)
+ * Wraps opaque MPI_COMM_WORLD and MPI_* calls behind plain C symbols so Odin FFI
+ * binaries remain portable across Open MPI and MPICH without ABI mismatches.
+ */
 #include <mpi.h>
 
 int gl_mpi_init(void) {

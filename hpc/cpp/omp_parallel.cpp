@@ -1,3 +1,9 @@
+/*
+ * GridLock HPC Fixture: C++ OpenMP Parallel Regions (hpc_cpp_omp_parallel)
+ * Exercises: #pragma omp parallel for reduction, explicit barrier, OpenMP tasks
+ * with atomic accumulation, and C++ thread_local storage (tls_worker_tag).
+ * Flags: none (control threads via OMP_NUM_THREADS). Expected exit: 0.
+ */
 #include <iostream>
 #include <omp.h>
 #include <vector>

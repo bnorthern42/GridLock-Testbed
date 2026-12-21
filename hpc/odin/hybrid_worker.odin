@@ -1,3 +1,7 @@
+// GridLock HPC Fixture: Odin Hybrid MPI + Native Threads (hpc_odin_hybrid)
+// Exercises: MPI_THREAD_FUNNELED via C-ABI shim combined with core:thread
+// workers per rank and deterministic MPI_Allreduce checksum (212.00 for 4 ranks).
+// Flags: none (run with mpirun -np 4). Expected exit: 0.
 package main
 
 import "core:c"

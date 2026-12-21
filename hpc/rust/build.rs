@@ -1,3 +1,6 @@
+// GridLock HPC Fixture: Rust Cargo Build Script (hpc/rust/build.rs)
+// Compiles src/mpi_shim.c into libmpi_shim.a using mpicc when `--features mpi`
+// is active and forwards Open MPI / MPICH library search paths and rpath flags.
 use std::env;
 use std::path::PathBuf;
 use std::process::Command;

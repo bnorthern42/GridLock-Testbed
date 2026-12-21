@@ -1,3 +1,7 @@
+! GridLock Fixture: Fortran Base Target (fortran_demo)
+! Exercises: 2D/3D column-major allocatable array inspection, module procedure
+! stepping, and deterministic printed checksums (checksum2d=474.0, checksum3d=744.0).
+! Flags: none. Expected exit: 0.
 program fortran_demo
     use, intrinsic :: iso_fortran_env, only: real64
     use stencil_mod, only: init_fields, step_stencil_2d, compute_checksum

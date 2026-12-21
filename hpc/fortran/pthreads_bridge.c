@@ -1,3 +1,8 @@
+/*
+ * GridLock HPC Fixture: C-ABI Pthreads Bridge for Fortran (hpc/fortran/pthreads_bridge.c)
+ * Called from hpc/fortran/pthreads_demo.f90 via iso_c_binding to exercise
+ * dual-mutex contention and optional AB/BA lock-order deadlock (deadlock_flag != 0).
+ */
 #define _POSIX_C_SOURCE 200809L
 #include <pthread.h>
 #include <time.h>

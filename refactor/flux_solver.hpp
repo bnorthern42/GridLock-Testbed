@@ -1,3 +1,8 @@
+/*
+ * GridLock Refactor Fixture: Header (refactor/flux_solver.hpp)
+ * Exercises: Type Hierarchy (Shift+Alt+H on FluxModel), Call Hierarchy (Ctrl+Alt+H
+ * on compute_flux_step / evaluate_face), Go-to-Definition, and multi-file Rename.
+ */
 #pragma once
 
 #include <cstddef>

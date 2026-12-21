@@ -1,3 +1,9 @@
+/*
+ * GridLock Fixture: C++11 Base Target (cpp11_demo)
+ * Exercises: smart pointers (unique_ptr, shared_ptr), move semantics, lambdas,
+ * std::unordered_map, and range-for inspection in Variables / Watches panes.
+ * Flags: none. Expected exit: 0.
+ */
 #include <iostream>
 #include <memory>
 #include <string>
@@ -5,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+/* Move-only heap buffer to verify moved-from state (size() == 0) in debugger */
 class MoveBuffer {
 public:
     explicit MoveBuffer(std::size_t n) : data_(n, 1.0) {}

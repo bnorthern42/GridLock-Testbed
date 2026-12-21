@@ -1,3 +1,10 @@
+/*
+ * GridLock HPC Fixture: C Caliper Profiling Hook (hpc_c_caliper_matmul)
+ * Exercises: optional #ifdef USE_CALIPER region annotations comparing cache-unfriendly
+ * ijk vs cache-friendly ikj 32x32 matrix multiplication loop orders.
+ * Compiles cleanly with no-op macros when Caliper is disabled.
+ * Flags: none. Expected exit: 0.
+ */
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>

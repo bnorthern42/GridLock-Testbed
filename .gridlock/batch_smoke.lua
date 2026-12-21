@@ -1,5 +1,7 @@
--- GridLock headless --batch-script smoke fixture
--- Verifies basic session configuration and target availability without mutating repo files.
+-- GridLock Headless Automation Fixture (.gridlock/batch_smoke.lua)
+-- Exercises: `--batch-script .gridlock/batch_smoke.lua` headless verification.
+-- Checks that core debug-built binaries exist under build/bin/ without mutating repo files.
+-- Safe to run standalone via lua or inside GridLock's embedded Lua runtime.
 
 local function file_exists(path)
     local f = io.open(path, "r")

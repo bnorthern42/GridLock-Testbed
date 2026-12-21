@@ -1,3 +1,14 @@
+/*
+ * GridLock Fixture: C++23 Base Target (cpp23_demo)
+ * Exercises: polymorphism & templates (Type/Call Hierarchy), STL containers, guarded
+ * std::expected, signal/exception catchpoints, and asymmetric heap caller tracking.
+ * Flags:
+ *   --sigusr1         Raise SIGUSR1 (handled by handle_sigusr1)
+ *   --sigfpe          Enable FP traps and trigger SIGFPE (1.0 / 0.0)
+ *   --throw           Throw and catch std::runtime_error for catchpoint QA
+ *   --heap-imbalance  Amplify allocate_burst_large() allocations for heap profiler QA
+ * Expected exit: 0 (unless --sigfpe terminates on unhandled trap).
+ */
 #include <cfenv>
 #include <csignal>
 #include <cstddef>

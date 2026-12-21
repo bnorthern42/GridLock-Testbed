@@ -1,15 +1,24 @@
+/*
+ * GridLock Fixture: C17 Base Target (c17_demo)
+ * Exercises: dynamic heap arrays (Array Plotter & Memory View/Diff), data watchpoints
+ * (watched_counter and state.energy), conditional breakpoints, low-count tracepoints,
+ * and a 10,000-iteration loop for tracepoint/timepoint stress testing.
+ * Flags: none. Expected exit: 0.
+ */
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
+/* Struct target for field-level write watchpoint inspection (state.energy) */
 typedef struct WatchTarget {
     int iteration;
     double energy;
     uint32_t checksum;
 } WatchTarget;
 
+/* FNV-1a style quantized hash over wave array for deterministic verification */
 static uint32_t hash_double_array(const double *arr, size_t n) {
     uint32_t h = 2166136261U;
     for (size_t i = 0; i < n; ++i) {

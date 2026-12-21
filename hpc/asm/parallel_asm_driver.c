@@ -1,3 +1,9 @@
+/*
+ * GridLock HPC Fixture: Parallel Host-Arch Assembly Driver (hpc_asm_parallel)
+ * Exercises: OpenMP parallel-for workers invoking a host-architecture SIMD
+ * assembly kernel (x86_64 SSE2 or AArch64 NEON) for ABI and register inspection
+ * alongside multithreaded execution. Flags: none. Expected exit: 0 (total=408.0).
+ */
 #include <omp.h>
 #include <stdio.h>
 

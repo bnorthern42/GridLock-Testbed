@@ -1,3 +1,7 @@
+! GridLock HPC Fixture: Fortran OpenMP Parallel Regions (hpc_fortran_omp_parallel)
+! Exercises: !$omp parallel do reduction, explicit !$omp barrier, !$omp task
+! with atomic updates, and !$omp threadprivate storage (tls_tag).
+! Flags: none (control threads via OMP_NUM_THREADS). Expected exit: 0.
 program hpc_fortran_omp_parallel
     use, intrinsic :: iso_fortran_env, only: real64
     use omp_lib

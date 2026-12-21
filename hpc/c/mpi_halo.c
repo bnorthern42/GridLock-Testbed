@@ -1,3 +1,14 @@
+/*
+ * GridLock HPC Fixture: C MPI Ring Halo Exchange (hpc_c_mpi_halo)
+ * Exercises: 4-rank default (up to 32 ranks) Server Rack inspection, rank-indexed
+ * struct layout, ghost-cell exchange, MPI Message Queue, Collective Alignment,
+ * and asymmetric rank heap imbalance (rank 0 largest, rank N-1 smallest).
+ * Flags:
+ *   --deadlock  Triggers synchronous ring MPI_Ssend stall across all ranks
+ *   --mismatch  Triggers divergent collective (even: MPI_Bcast, odd: MPI_Barrier)
+ *   --nan       Injects quiet NaN on rank 1 into halo buffer
+ * Expected exit: 0 (normal / --nan).
+ */
 #include <math.h>
 #include <mpi.h>
 #include <stdbool.h>

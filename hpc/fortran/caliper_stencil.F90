@@ -1,3 +1,7 @@
+! GridLock HPC Fixture: Fortran Caliper Profiling Hook (hpc_fortran_caliper)
+! Exercises: preprocessed .F90 #ifdef USE_CALIPER region hooks comparing
+! column-major friendly jki vs row-major ijk matrix multiplication loop orders.
+! Compiles cleanly without Caliper. Flags: none. Expected exit: 0.
 program hpc_fortran_caliper_stencil
     use, intrinsic :: iso_fortran_env, only: real64
 #ifdef USE_CALIPER

@@ -1,5 +1,7 @@
-# GridLock EventPoints configuration fixture
-# Reference anchor statements in TEST_CHECKPOINTS.md
+# GridLock EventPoints Configuration Fixture (.gridlock/eventpoints.toml)
+# Exercises: declarative tracepoints, timepoints, watchpoints, signal catchpoints,
+# and conditional MPI breakpoints with lua_args payloads.
+# Reference anchor statements in TEST_CHECKPOINTS.md.
 
 [[eventpoints]]
 id = "c17_wave_trace"

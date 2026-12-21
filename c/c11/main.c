@@ -1,15 +1,23 @@
+/*
+ * GridLock Fixture: C11 Base Target (c11_demo)
+ * Exercises: -std=c11 _Generic type dispatch, _Alignas/_Alignof cache-line separation,
+ * _Static_assert compile-time checks, and <stdatomic.h> fetch-add / CAS operations.
+ * Flags: none. Expected exit: 0.
+ */
 #include <stdalign.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 
+/* Compile-time type dispatch macro using C11 _Generic */
 #define TYPE_NAME(x) _Generic((x), \
     int: "int", \
     double: "double", \
     float: "float", \
     default: "other")
 
+/* Each field sits on its own 64-byte cache line to avoid false sharing */
 typedef struct AlignedCounter {
     _Alignas(64) atomic_int count;
     _Alignas(64) double accumulator;
@@ -28,6 +36,7 @@ int main(void) {
     const char *i_type = TYPE_NAME(iv);
     const char *d_type = TYPE_NAME(dv);
 
+    /* Increment atomic counter 10 times before validating CAS transition to 99 */
     for (int step = 0; step < 10; ++step) {
         atomic_fetch_add_explicit(&ctr.count, 1, memory_order_relaxed);
         ctr.accumulator += dv;

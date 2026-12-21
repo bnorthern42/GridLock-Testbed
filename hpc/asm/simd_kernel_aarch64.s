@@ -1,6 +1,9 @@
 /*
- * AArch64 NEON helper called from OpenMP/pthreads parallel driver.
- * AAPCS64: x0 = const double *in, x1 = double *out, d0 = double scale
+ * GridLock HPC Fixture: AArch64 Parallel NEON Kernel (hpc/asm/simd_kernel_aarch64.s)
+ * Exercises: NEON 2x float64 lane broadcast (dup v1.2d) and multiply (fmul) called
+ * concurrently from OpenMP workers in parallel_asm_driver.c.
+ * AAPCS64 ABI: x0 = const double *in, x1 = double *out, d0 = double scale
+ * Breakpoint label: hpc_asm_store_checkpoint
  */
     .text
     .global hpc_asm_scale_pair

@@ -1,3 +1,11 @@
+/*
+ * GridLock HPC Fixture: C++ std::thread Mutex Contention (hpc_cpp_threads)
+ * Exercises: std::thread, std::mutex/std::lock_guard contention, and AB/BA
+ * lock-order deadlock inspection in GridLock Threads / Stack panes.
+ * Flags:
+ *   --deadlock  Reverses lock order in thread t2 to trigger deterministic deadlock
+ * Expected exit: 0 (normal, total=150).
+ */
 #include <chrono>
 #include <cstring>
 #include <iostream>

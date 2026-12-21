@@ -1,13 +1,18 @@
+// GridLock Fixture: Odin Base Target (odin_demo)
+// Exercises: debug-built Odin structs, slices, procedures, and loop breakpoint inspection.
+// Flags: none. Expected exit: 0.
 package main
 
 import "core:fmt"
 
+// Value-type record stored contiguously in a fixed array / slice
 Particle :: struct {
     id: int,
     x:  f64,
     v:  f64,
 }
 
+// Advances all particles by dt and returns total kinetic energy (0.5 * v^2)
 advance_particles :: proc(items: []Particle, dt: f64) -> f64 {
     energy := 0.0
     for &p in items {

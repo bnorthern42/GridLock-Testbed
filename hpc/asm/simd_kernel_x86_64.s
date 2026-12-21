@@ -1,6 +1,9 @@
 /*
- * x86_64 SIMD helper called from OpenMP/pthreads parallel driver.
+ * GridLock HPC Fixture: x86_64 Parallel SIMD Kernel (hpc/asm/simd_kernel_x86_64.s)
+ * Exercises: SSE2 2x double lane broadcast (movddup) and multiply (mulpd) called
+ * concurrently from OpenMP workers in parallel_asm_driver.c.
  * System V AMD64 ABI: %rdi = const double *in, %rsi = double *out, %xmm0 = double scale
+ * Breakpoint label: hpc_asm_store_checkpoint
  */
     .text
     .globl hpc_asm_scale_pair

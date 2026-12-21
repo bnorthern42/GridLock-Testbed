@@ -1,3 +1,7 @@
+// GridLock HPC Fixture: Odin Native Threads Mutex Contention (hpc_odin_threads)
+// Exercises: core:thread spawning, core:sync.Mutex contention, and optional
+// AB/BA lock-order deadlock inspection in GridLock.
+// Flags: --deadlock. Expected exit: 0 (normal, counter=150).
 package main
 
 import "core:fmt"

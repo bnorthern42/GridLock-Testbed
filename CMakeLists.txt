@@ -1,3 +1,7 @@
+# GridLock Feature Testbed: Top-Level CMake Build Definition
+# Builds all core C (c99/c11/c17/optional c23), C++ (11/17/20/23), optional Fortran,
+# host-architecture assembly, refactor/diagnostics, and C/C++/Fortran/ASM HPC targets
+# with debug symbols forced (-g -O0) and compile_commands.json exported for clangd.
 cmake_minimum_required(VERSION 3.20)
 project(gridlock_testbed LANGUAGES C CXX ASM)
 

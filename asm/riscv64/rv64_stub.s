@@ -1,5 +1,6 @@
 /*
- * Optional RISC-V 64-bit (RV64) assembly stub.
+ * GridLock Fixture: Optional RISC-V 64-bit (RV64) Assembly Stub (asm/riscv64/rv64_stub.s)
+ * Exercises: minimal RV64 stack frame and register add (a0 = a0 + a1).
  * Build-gated on non-riscv64 hosts so x86_64 and aarch64 builds always succeed.
  */
     .text

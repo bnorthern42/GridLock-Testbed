@@ -1,3 +1,8 @@
+/*
+ * GridLock HPC Fixture: C-ABI MPI Shim for Rust (hpc/rust/src/mpi_shim.c)
+ * Wraps opaque MPI_COMM_WORLD and MPI_* calls behind plain C symbols so Rust FFI
+ * binaries stay 100% offline-safe (zero crates.io deps) and portable across MPI stacks.
+ */
 #include <mpi.h>
 
 int gl_mpi_init(void) {

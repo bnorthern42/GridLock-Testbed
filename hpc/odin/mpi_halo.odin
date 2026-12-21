@@ -1,3 +1,7 @@
+// GridLock HPC Fixture: Odin MPI Ring Halo Exchange (hpc_odin_mpi_halo)
+// Exercises: Odin C-ABI FFI into mpi_shim.c, rank-indexed struct inspection,
+// asymmetric heap allocation, halo exchange, and fault-injection flags.
+// Flags: --deadlock, --mismatch, --nan. Expected exit: 0 (normal / --nan).
 package main
 
 import "core:c"

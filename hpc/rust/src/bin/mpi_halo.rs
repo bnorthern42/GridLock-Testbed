@@ -1,3 +1,7 @@
+// GridLock HPC Fixture: Rust MPI Ring Halo Exchange (hpc_rust_mpi_halo)
+// Exercises: Rust extern "C" FFI into libmpi_shim.a, rank-indexed struct inspection,
+// asymmetric Vec<f64> heap allocation, halo exchange, and fault-injection flags.
+// Flags: --deadlock, --mismatch, --nan. Expected exit: 0 (normal / --nan).
 use std::env;
 use std::ffi::c_int;
 

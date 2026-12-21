@@ -1,3 +1,7 @@
+! GridLock HPC Fixture: Fortran POSIX Threads via iso_c_binding (hpc_fortran_pthreads)
+! Exercises: Fortran-to-C FFI call into pthreads_bridge.c for mutex contention
+! and AB/BA deadlock inspection across Fortran/C mixed call stacks.
+! Flags: --deadlock. Expected exit: 0 (normal, counter=150).
 program hpc_fortran_pthreads
     use, intrinsic :: iso_c_binding, only: c_int
     implicit none

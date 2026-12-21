@@ -1,3 +1,7 @@
+// GridLock HPC Fixture: Zig MPI Ring Halo Exchange (hpc_zig_mpi_halo)
+// Exercises: Zig C-ABI FFI into mpi_shim.c, rank-indexed struct inspection,
+// asymmetric page-allocator buffers, halo exchange, and fault-injection flags.
+// Flags: --deadlock, --mismatch, --nan. Expected exit: 0 (normal / --nan).
 const std = @import("std");
 
 extern fn gl_mpi_init() c_int;

@@ -1,3 +1,7 @@
+! GridLock HPC Fixture: Fortran MPI Ring Halo Exchange (hpc_fortran_mpi_halo)
+! Exercises: derived-type rank state inspection, IEEE quiet NaN injection,
+! asymmetric allocatable rank buffers, and MPI deadlock/mismatch fault modes.
+! Flags: --deadlock, --mismatch, --nan. Expected exit: 0 (normal / --nan).
 program hpc_fortran_mpi_halo
     use, intrinsic :: iso_fortran_env, only: real64
     use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_is_nan

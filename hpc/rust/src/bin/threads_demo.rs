@@ -1,3 +1,7 @@
+// GridLock HPC Fixture: Rust Native Threads Mutex Contention (hpc_rust_threads)
+// Exercises: std::thread spawning, Arc<Mutex<i32>> lock contention, and optional
+// AB/BA lock-order deadlock inspection in GridLock Threads / Stack panes.
+// Flags: --deadlock. Expected exit: 0 (normal, counter=150).
 use std::env;
 use std::sync::{Arc, Mutex};
 use std::thread;

@@ -1,3 +1,7 @@
+! GridLock HPC Fixture: Fortran Hybrid MPI + OpenMP Stencil (hpc_fortran_hybrid_stencil)
+! Exercises: MPI_THREAD_FUNNELED initialization, periodic ghost-cell exchange,
+! OpenMP stencil sweeps, and deterministic global checksum (8256.000000).
+! Flags: none (run with OMP_NUM_THREADS=2 mpirun -np 4). Expected exit: 0.
 program hpc_fortran_hybrid_stencil
     use, intrinsic :: iso_fortran_env, only: real64
     use mpi

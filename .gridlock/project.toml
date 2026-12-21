@@ -1,3 +1,7 @@
+# GridLock Project Manifest (.gridlock/project.toml)
+# Documents target binary paths (all built under build/bin/ with -g -O0 / debug profile),
+# compile_commands.json for clangd, and default MPI launch parameters.
+
 [project]
 name = "gridlock-testbed"
 version = "1.0.0"

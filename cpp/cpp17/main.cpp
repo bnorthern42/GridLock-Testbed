@@ -1,3 +1,9 @@
+/*
+ * GridLock Fixture: C++17 Base Target (cpp17_demo)
+ * Exercises: structured bindings, std::optional, std::variant + std::visit,
+ * if constexpr compile-time dispatch, and std::string_view pretty-printing.
+ * Flags: none. Expected exit: 0.
+ */
 #include <iostream>
 #include <optional>
 #include <string>
@@ -8,6 +14,7 @@
 
 using SensorReading = std::variant<int, double, std::string>;
 
+/* Compile-time branch selection via if constexpr for arithmetic vs string types */
 template <typename T>
 double normalize_value(const T &val) {
     if constexpr (std::is_arithmetic_v<T>) {

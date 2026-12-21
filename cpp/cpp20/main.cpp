@@ -1,3 +1,9 @@
+/*
+ * GridLock Fixture: C++20 Base Target (cpp20_demo)
+ * Exercises: concepts, std::ranges/views pipelines, std::span, defaulted three-way
+ * comparison (<=>), and guarded std::format (fallback to std::to_string if absent).
+ * Flags: none. Expected exit: 0.
+ */
 #include <compare>
 #include <concepts>
 #include <iostream>
@@ -11,9 +17,11 @@
 #include <format>
 #endif
 
+/* Concept constraining sum_span to integral or floating-point types */
 template <typename T>
 concept NumericScalar = std::integral<T> || std::floating_point<T>;
 
+/* Defaulted spaceship operator (<=>) generates full relational ordering */
 struct VersionTag {
     int major;
     int minor;

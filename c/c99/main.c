@@ -1,9 +1,15 @@
+/*
+ * GridLock Fixture: C99 Base Target (c99_demo)
+ * Exercises: -std=c99 VLAs, designated initializers, <stdbool.h>, and DWARF
+ * struct padding / cache-line layout inspection in the Struct Layout & Variables panes.
+ * Flags: none. Expected exit: 0.
+ */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 
-/* Deliberately unoptimized layout for DWARF padding inspection */
+/* Deliberately unoptimized layout (32 bytes on 64-bit) for DWARF padding inspection */
 typedef struct PaddedPacket {
     uint8_t tag;
     /* 7 bytes padding on 64-bit */
@@ -15,7 +21,7 @@ typedef struct PaddedPacket {
     /* 7 bytes tail padding */
 } PaddedPacket;
 
-/* Compact layout for side-by-side struct layout comparison */
+/* Compact layout (16 bytes) for side-by-side struct layout comparison against PaddedPacket */
 typedef struct CompactPacket {
     double value;
     uint32_t sequence;
@@ -24,11 +30,12 @@ typedef struct CompactPacket {
     bool active;
 } CompactPacket;
 
-/* Cache-line sized record (64 bytes) */
+/* Cache-line sized record (64 bytes = 8 doubles) for cache-line alignment inspection */
 typedef struct CacheLineRow {
     double cells[8];
 } CacheLineRow;
 
+/* Uses a C99 variable-length array (VLA) on the stack for debugger stack-frame inspection */
 static double accumulate_vla(size_t n, double scale) {
     double vla[n];
     double sum = 0.0;

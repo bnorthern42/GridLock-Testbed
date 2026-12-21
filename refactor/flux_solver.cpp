@@ -1,3 +1,8 @@
+/*
+ * GridLock Refactor Fixture: Implementation (refactor/flux_solver.cpp)
+ * Exercises: Rename symbol (compute_flux_step), Extract Function (marked loop block),
+ * Inlay Hints, and Call Hierarchy across header, implementation, and main.cpp.
+ */
 #include "flux_solver.hpp"
 
 namespace gridlock_refactor {

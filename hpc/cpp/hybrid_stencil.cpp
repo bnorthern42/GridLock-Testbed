@@ -1,3 +1,9 @@
+/*
+ * GridLock HPC Fixture: C++ Hybrid MPI + OpenMP Stencil (hpc_cpp_hybrid_stencil)
+ * Exercises: MPI_THREAD_FUNNELED initialization, periodic halo exchange, OpenMP
+ * parallel-for 1D stencil updates, and deterministic global checksum (8256.000000).
+ * Flags: none (run with OMP_NUM_THREADS=2 mpirun -np 4). Expected exit: 0.
+ */
 #include <iomanip>
 #include <iostream>
 #include <mpi.h>

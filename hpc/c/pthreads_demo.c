@@ -1,3 +1,11 @@
+/*
+ * GridLock HPC Fixture: C POSIX Threads Mutex Contention (hpc_c_pthreads)
+ * Exercises: pthread_create/join, dual-mutex contention, Attach-to-Process,
+ * and deterministic AB/BA lock-order deadlock inspection.
+ * Flags:
+ *   --deadlock  Reverses lock acquisition order in worker_b to trigger deadlock
+ * Expected exit: 0 (normal, counter=150).
+ */
 #define _POSIX_C_SOURCE 200809L
 #include <pthread.h>
 #include <stdbool.h>

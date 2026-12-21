@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# GridLock Feature Testbed: Polyglot Build & Smoke-Test Runner
+# Detects available compilers/standards (CMake core, Odin, Zig, Rust, Open MPI)
+# and builds every supported target with debug symbols into build/bin/.
+# Usage: ./scripts/build_all.sh [all|core|optional|test]
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

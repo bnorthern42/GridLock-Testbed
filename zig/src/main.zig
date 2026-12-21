@@ -1,14 +1,19 @@
+// GridLock Fixture: Zig Base Target (zig_demo)
+// Exercises: structs, error unions (CalcError!f64), slices, and loop breakpoint inspection.
+// Flags: none. Expected exit: 0.
 const std = @import("std");
 
 const CalcError = error{
     EmptySlice,
 };
 
+// Struct inspected in GridLock Variables pane across loop iterations
 const Sample = struct {
     id: u32,
     value: f64,
 };
 
+// Computes arithmetic mean over a non-empty slice; returns CalcError.EmptySlice on empty input
 fn averageSamples(samples: []const Sample) CalcError!f64 {
     if (samples.len == 0) return CalcError.EmptySlice;
     var sum: f64 = 0.0;

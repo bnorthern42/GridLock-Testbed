@@ -1,9 +1,13 @@
+// GridLock Fixture: Rust Base Target (rust_demo)
+// Exercises: structs, tagged enums (OpMode), iterators, and debug-profile DWARF inspection.
+// Flags: none. Expected exit: 0.
 #[derive(Debug, Clone)]
 enum OpMode {
     Scale(f64),
     Offset(f64),
 }
 
+// Element record mutated in-place by apply_mode
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
 struct Cell {
@@ -11,6 +15,7 @@ struct Cell {
     value: f64,
 }
 
+// Applies the selected OpMode to every cell and returns the updated sum
 fn apply_mode(cells: &mut [Cell], mode: &OpMode) -> f64 {
     for c in cells.iter_mut() {
         match mode {

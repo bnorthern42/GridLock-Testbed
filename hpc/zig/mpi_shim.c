@@ -1,3 +1,8 @@
+/*
+ * GridLock HPC Fixture: C-ABI MPI Shim for Zig (hpc/zig/mpi_shim.c)
+ * Wraps opaque MPI_COMM_WORLD and MPI_* calls behind plain C symbols so Zig FFI
+ * binaries remain portable across Open MPI and MPICH without header/ABI conflicts.
+ */
 #include <mpi.h>
 
 int gl_mpi_init(void) {

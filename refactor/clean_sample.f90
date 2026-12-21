@@ -1,3 +1,6 @@
+! GridLock Diagnostics Fixture: Clean Fortran Baseline (refactor_clean_f90)
+! Exercises: zero-warning fortls / gfortran baseline paired against warnings_sample.f90.
+! Flags: none. Expected exit: 0 (total=55).
 program clean_fortran_sample
     implicit none
     integer :: i, total

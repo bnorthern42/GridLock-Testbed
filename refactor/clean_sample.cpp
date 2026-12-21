@@ -1,3 +1,8 @@
+/*
+ * GridLock Diagnostics Fixture: Clean C++ Baseline (refactor_clean_cpp)
+ * Exercises: zero-warning clangd baseline paired against refactor/warnings_sample.cpp.
+ * Flags: none. Expected exit: 0 (sum=20).
+ */
 #include <iostream>
 #include <vector>
 

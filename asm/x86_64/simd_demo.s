@@ -1,9 +1,10 @@
 /*
- * x86_64 AT&T syntax assembly demo
- * Exercises scalar GPRs, SSE2 XMM registers, optional AVX2 YMM registers,
- * and explicit memory store checkpoints.
+ * GridLock Fixture: x86_64 AT&T Syntax Assembly Demo (asm/x86_64/simd_demo.s)
+ * Exercises: scalar GPRs (%rax, %r10), SSE2 XMM registers (%xmm0, %xmm1),
+ * optional AVX2 YMM registers (%ymm0..%ymm2), and labeled memory store checkpoints
+ * (checkpoint_store_scalar, checkpoint_store_simd, checkpoint_store_avx2).
  *
- * System V AMD64 ABI args:
+ * System V AMD64 ABI args for x86_scalar_and_sse_demo:
  *   %rdi = int64_t *scalar_out
  *   %rsi = const double *a
  *   %rdx = const double *b

@@ -1,3 +1,6 @@
+! GridLock Fixture: Fortran Base Module (stencil_mod.f90)
+! Exercises: modern free-form Fortran modules, allocatable 2D/3D column-major
+! arrays, and a 5-point stencil kernel for Array Plotter & Variables inspection.
 module stencil_mod
     use, intrinsic :: iso_fortran_env, only: real64
     implicit none
@@ -6,6 +9,7 @@ module stencil_mod
 
 contains
 
+    ! Allocates and initializes 2D (8x6) and 3D (4x4x3) arrays in column-major order
     subroutine init_fields(grid2d, grid3d)
         real(real64), allocatable, intent(out) :: grid2d(:, :)
         real(real64), allocatable, intent(out) :: grid3d(:, :, :)

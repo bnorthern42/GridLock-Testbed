@@ -1,3 +1,7 @@
+// GridLock HPC Fixture: Zig Native Threads Contention (hpc_zig_threads)
+// Exercises: std.Thread spawning, std.atomic.Mutex spinlock contention, and
+// optional AB/BA lock-order deadlock inspection in GridLock.
+// Flags: --deadlock. Expected exit: 0 (normal, counter=150).
 const std = @import("std");
 
 const SpinMutex = struct {

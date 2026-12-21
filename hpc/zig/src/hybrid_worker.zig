@@ -1,3 +1,7 @@
+// GridLock HPC Fixture: Zig Hybrid MPI + Native Threads (hpc_zig_hybrid)
+// Exercises: MPI_THREAD_FUNNELED via C-ABI shim combined with std.Thread
+// workers per rank and deterministic MPI_Allreduce checksum (212.00 for 4 ranks).
+// Flags: none (run with mpirun -np 4). Expected exit: 0.
 const std = @import("std");
 
 extern fn gl_mpi_init_funneled(provided: *c_int) c_int;

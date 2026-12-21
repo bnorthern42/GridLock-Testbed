@@ -1,3 +1,8 @@
+/*
+ * GridLock Refactor Fixture: Caller Entry Point (refactor_demo)
+ * Exercises: cross-file Go-to-Definition, Call Hierarchy, and Refactor Rename
+ * targeting gridlock_refactor::compute_flux_step. Flags: none. Expected exit: 0.
+ */
 #include "flux_solver.hpp"
 
 #include <iostream>

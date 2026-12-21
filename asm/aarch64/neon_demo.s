@@ -1,7 +1,13 @@
 /*
- * AArch64 (ARMv8-A) assembly demo
- * Exercises general-purpose registers, NEON vector registers (v0..v2),
- * and stack-frame checkpoints ([sp, #16], etc.).
+ * GridLock Fixture: AArch64 (ARMv8-A) Assembly Demo (asm/aarch64/neon_demo.s)
+ * Exercises: general-purpose registers (x9..x11), NEON 4x float32 registers (v0..v2),
+ * and stack-frame store/load checkpoints ([sp, #16]).
+ *
+ * AAPCS64 args:
+ *   x0 = int64_t *scalar_out
+ *   x1 = const float *a
+ *   x2 = const float *b
+ *   x3 = float *out
  */
     .text
     .global aarch64_neon_demo

@@ -1,3 +1,13 @@
+/*
+ * GridLock HPC Fixture: C++ MPI Ring Halo Exchange (hpc_cpp_mpi_halo)
+ * Exercises: 4-rank default MPI halo exchange with STL containers, Server Rack
+ * rank inspection, asymmetric rank heap allocation, and fault-injection modes.
+ * Flags:
+ *   --deadlock  Triggers synchronous ring MPI_Ssend stall across all ranks
+ *   --mismatch  Triggers divergent collective (even: MPI_Bcast, odd: MPI_Barrier)
+ *   --nan       Injects quiet NaN on rank 1 into halo buffer
+ * Expected exit: 0 (normal / --nan).
+ */
 #include <cmath>
 #include <cstring>
 #include <iostream>

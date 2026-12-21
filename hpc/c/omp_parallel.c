@@ -1,3 +1,10 @@
+/*
+ * GridLock HPC Fixture: C OpenMP Parallel Regions (hpc_c_omp_parallel)
+ * Exercises: libgomp/OMPD thread inspection, #pragma omp parallel for reduction,
+ * explicit barrier synchronization, tasking (#pragma omp task/taskwait), and
+ * threadprivate storage (g_tls_accumulator).
+ * Flags: none (control threads via OMP_NUM_THREADS). Expected exit: 0.
+ */
 #include <omp.h>
 #include <stdio.h>
 

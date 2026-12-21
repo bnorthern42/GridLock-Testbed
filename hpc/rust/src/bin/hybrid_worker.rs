@@ -1,3 +1,7 @@
+// GridLock HPC Fixture: Rust Hybrid MPI + Native Threads (hpc_rust_hybrid)
+// Exercises: MPI_THREAD_FUNNELED via C-ABI shim combined with std::thread
+// workers per rank and deterministic MPI_Allreduce checksum (212.00 for 4 ranks).
+// Flags: none (run with mpirun -np 4). Expected exit: 0.
 use std::ffi::c_int;
 use std::sync::{Arc, Mutex};
 use std::thread;

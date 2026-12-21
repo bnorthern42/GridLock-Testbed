@@ -1,3 +1,9 @@
+/*
+ * GridLock HPC Fixture: C++ Caliper Profiling Hook (hpc_cpp_caliper_matmul)
+ * Exercises: optional #ifdef USE_CALIPER region annotations comparing ijk vs ikj
+ * matrix multiplication loop orders. Compiles cleanly when Caliper is absent.
+ * Flags: none. Expected exit: 0.
+ */
 #include <iomanip>
 #include <iostream>
 #include <vector>

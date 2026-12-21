@@ -1,6 +1,13 @@
+/*
+ * GridLock Fixture: x86_64 Assembly Driver (asm_host_demo on x86_64)
+ * Exercises: C-to-ASM ABI calls, GPR/SSE2/AVX2 Registers & Disassembly panes.
+ * Runtime CPUID guard invokes x86_avx2_add4 only when host supports AVX2.
+ * Flags: none. Expected exit: 0.
+ */
 #include <stdint.h>
 #include <stdio.h>
 
+/* Implemented in asm/x86_64/simd_demo.s (System V AMD64 ABI) */
 extern int64_t x86_scalar_and_sse_demo(int64_t *scalar_out, const double *a, const double *b, double *out);
 extern void x86_avx2_add4(const double *a, const double *b, double *out);
 
