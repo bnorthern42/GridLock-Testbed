@@ -1,0 +1,61 @@
+[project]
+name = "gridlock-testbed"
+version = "1.0.0"
+build_dir = "build"
+compile_commands = "build/compile_commands.json"
+
+[targets.base]
+c99 = "build/bin/c99_demo"
+c11 = "build/bin/c11_demo"
+c17 = "build/bin/c17_demo"
+c17_diagnostics = "build/bin/c17_diagnostics_demo"
+c17_conflict = "build/bin/c17_conflict_demo"
+c23 = "build/bin/c23_demo"
+cpp11 = "build/bin/cpp11_demo"
+cpp17 = "build/bin/cpp17_demo"
+cpp20 = "build/bin/cpp20_demo"
+cpp23 = "build/bin/cpp23_demo"
+fortran = "build/bin/fortran_demo"
+asm_host = "build/bin/asm_host_demo"
+odin = "build/bin/odin_demo"
+zig = "build/bin/zig_demo"
+rust = "build/bin/rust_demo"
+refactor = "build/bin/refactor_demo"
+
+[targets.hpc]
+c_mpi = "build/bin/hpc_c_mpi_halo"
+c_omp = "build/bin/hpc_c_omp_parallel"
+c_hybrid = "build/bin/hpc_c_hybrid_stencil"
+c_pthreads = "build/bin/hpc_c_pthreads"
+c_caliper = "build/bin/hpc_c_caliper_matmul"
+
+cpp_mpi = "build/bin/hpc_cpp_mpi_halo"
+cpp_omp = "build/bin/hpc_cpp_omp_parallel"
+cpp_hybrid = "build/bin/hpc_cpp_hybrid_stencil"
+cpp_threads = "build/bin/hpc_cpp_threads"
+cpp_caliper = "build/bin/hpc_cpp_caliper_matmul"
+
+fortran_mpi = "build/bin/hpc_fortran_mpi_halo"
+fortran_omp = "build/bin/hpc_fortran_omp_parallel"
+fortran_hybrid = "build/bin/hpc_fortran_hybrid_stencil"
+fortran_pthreads = "build/bin/hpc_fortran_pthreads"
+fortran_caliper = "build/bin/hpc_fortran_caliper"
+
+odin_mpi = "build/bin/hpc_odin_mpi_halo"
+odin_threads = "build/bin/hpc_odin_threads"
+odin_hybrid = "build/bin/hpc_odin_hybrid"
+
+zig_mpi = "build/bin/hpc_zig_mpi_halo"
+zig_threads = "build/bin/hpc_zig_threads"
+zig_hybrid = "build/bin/hpc_zig_hybrid"
+
+rust_mpi = "build/bin/hpc_rust_mpi_halo"
+rust_threads = "build/bin/hpc_rust_threads"
+rust_hybrid = "build/bin/hpc_rust_hybrid"
+
+asm_parallel = "build/bin/hpc_asm_parallel"
+
+[mpi]
+default_ranks = 4
+max_tested_ranks = 32
+launcher = "mpirun"

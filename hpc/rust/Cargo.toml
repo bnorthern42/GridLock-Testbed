@@ -1,0 +1,26 @@
+[package]
+name = "hpc_rust"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+mpi = []
+
+[profile.dev]
+debug = true
+opt-level = 0
+
+[[bin]]
+name = "hpc_rust_threads"
+path = "src/bin/threads_demo.rs"
+
+[[bin]]
+name = "hpc_rust_mpi_halo"
+path = "src/bin/mpi_halo.rs"
+required-features = ["mpi"]
+
+[[bin]]
+name = "hpc_rust_hybrid"
+path = "src/bin/hybrid_worker.rs"
+required-features = ["mpi"]

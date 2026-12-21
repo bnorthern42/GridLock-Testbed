@@ -1,0 +1,31 @@
+# Build outputs
+build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# Rust and Zig build caches
+rust/target/
+hpc/rust/target/
+zig/zig-out/
+zig/.zig-cache/
+hpc/zig/zig-out/
+hpc/zig/.zig-cache/
+
+# Fortran module artifacts
+*.mod
+*.smod
+
+# Compiled objects and binaries
+*.o
+*.a
+*.so
+*.out
+
+# Local GridLock session cache and scratch files
+.gridlock/cache/
+.gridlock/local.toml
+*.log
+*.tmp
+scratch_ignored.txt

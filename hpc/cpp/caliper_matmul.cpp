@@ -1,0 +1,67 @@
+#include <iomanip>
+#include <iostream>
+#include <vector>
+
+#ifdef USE_CALIPER
+#include <caliper/cali.h>
+#define CALI_REGION_BEGIN(name) CALI_MARK_BEGIN(name)
+#define CALI_REGION_END(name)   CALI_MARK_END(name)
+#else
+#define CALI_REGION_BEGIN(name) ((void)0)
+#define CALI_REGION_END(name)   ((void)0)
+#endif
+
+static void matmul_ijk(const std::vector<double> &A, const std::vector<double> &B,
+                       std::vector<double> &C, std::size_t n) {
+    CALI_REGION_BEGIN("cpp_matmul_ijk");
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            double acc = 0.0;
+            for (std::size_t k = 0; k < n; ++k) {
+                acc += A[i * n + k] * B[k * n + j];
+            }
+            C[i * n + j] = acc;
+        }
+    }
+    CALI_REGION_END("cpp_matmul_ijk");
+}
+
+static void matmul_ikj(const std::vector<double> &A, const std::vector<double> &B,
+                       std::vector<double> &C, std::size_t n) {
+    CALI_REGION_BEGIN("cpp_matmul_ikj");
+    std::fill(C.begin(), C.end(), 0.0);
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t k = 0; k < n; ++k) {
+            double a_ik = A[i * n + k];
+            for (std::size_t j = 0; j < n; ++j) {
+                C[i * n + j] += a_ik * B[k * n + j];
+            }
+        }
+    }
+    CALI_REGION_END("cpp_matmul_ikj");
+}
+
+int main() {
+    const std::size_t n = 32;
+    std::vector<double> A(n * n), B(n * n), C1(n * n), C2(n * n);
+
+    for (std::size_t i = 0; i < n * n; ++i) {
+        A[i] = static_cast<double>((i % 7) + 1) * 0.25;
+        B[i] = static_cast<double>((i % 5) + 1) * 0.5;
+    }
+
+    matmul_ijk(A, B, C1, n);
+    matmul_ikj(A, B, C2, n);
+
+    double sum1 = 0.0, sum2 = 0.0;
+    for (std::size_t i = 0; i < n * n; ++i) {
+        sum1 += C1[i];
+        sum2 += C2[i];
+    }
+
+    // CHECKPOINT: hpc_cpp_caliper_done
+    std::cout << "hpc_cpp_caliper_matmul: n=" << n
+              << " ijk_sum=" << std::fixed << std::setprecision(4) << sum1
+              << " ikj_sum=" << sum2 << "\n";
+    return 0;
+}

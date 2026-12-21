@@ -1,0 +1,8 @@
+[package]
+name = "rust_demo"
+version = "0.1.0"
+edition = "2021"
+
+[profile.dev]
+debug = true
+opt-level = 0
