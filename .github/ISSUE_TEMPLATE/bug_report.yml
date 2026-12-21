@@ -1,0 +1,48 @@
+name: Bug Report
+description: Report a build failure, smoke-test regression, or broken fixture in gridlock-testbed
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: target
+    attributes:
+      label: Affected Target / Fixture
+      description: Binary or source path (for example, build/bin/hpc_c_mpi_halo or c/c17/main.c)
+      placeholder: build/bin/hpc_c_mpi_halo
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: OS, Architecture & Toolchains
+      description: Output of `uname -a`, compiler versions, and MPI implementation/version
+      placeholder: Linux x86_64, GCC 16.2.1, Open MPI 5.0.9
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Command Run
+      description: Exact non-interactive command that reproduced the issue
+      render: bash
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs Actual Behavior
+      description: What you expected to happen and what actually occurred
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Output / Logs
+      description: Paste compiler diagnostics, debugger trace, or smoke-test output
+      render: text
+    validations:
+      required: false

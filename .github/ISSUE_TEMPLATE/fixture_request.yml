@@ -1,0 +1,37 @@
+name: Fixture Request
+description: Propose a new language, HPC model, or GridLock inspector validation fixture
+title: "[Fixture]: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: language_model
+    attributes:
+      label: Language / Standard / HPC Model
+      description: Target language and parallel model (for example, C++23, Fortran + OpenMP, Rust + MPI)
+      placeholder: Fortran + OpenMP taskloop
+    validations:
+      required: true
+
+  - type: textarea
+    id: gridlock_feature
+    attributes:
+      label: GridLock Feature to Exercise
+      description: Which GridLock pane, button, menu, or workflow does this fixture validate?
+    validations:
+      required: true
+
+  - type: textarea
+    id: checkpoints
+    attributes:
+      label: Proposed Checkpoints & Expected Values
+      description: Describe deterministic anchor statements, CLI flags, and expected values for TEST_CHECKPOINTS.md
+    validations:
+      required: true
+
+  - type: textarea
+    id: gating
+    attributes:
+      label: Optional Toolchain Gating Notes
+      description: How should CMakeLists.txt or scripts/build_all.sh skip this fixture gracefully if the compiler or library is absent?
+    validations:
+      required: false

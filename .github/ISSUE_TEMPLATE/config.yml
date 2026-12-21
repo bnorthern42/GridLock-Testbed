@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Policy & Private Reporting
+    url: https://github.com/bnorthern42/gridlock-testbed/blob/main/SECURITY.md
+    about: Please report security vulnerabilities privately rather than opening a public issue.
+  - name: GridLock QA Checklist & Checkpoints
+    url: https://github.com/bnorthern42/gridlock-testbed/blob/main/CHECKLIST.md
+    about: Review the GridLock QA checklist and TEST_CHECKPOINTS.md before reporting fixture issues.

@@ -1,5 +1,7 @@
 # GridLock Feature Testbed (`gridlock-testbed`)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Standalone, reproducible polyglot and HPC validation repository designed to exercise every feature, menu, button, inspector, and workflow in **GridLock** (v0.18.0+).
 
 All targets compile with debug symbols intact (`-g -O0` / debug profile) on Linux (`x86_64` and `aarch64`) without requiring root privileges. The repository is frozen at the `baseline-v1` Git tag so destructive IDE tests (staging, merge conflicts, refactoring, Fix All) can be cleanly reset at any time.
@@ -98,3 +100,7 @@ Verified on `x86_64` Linux (GCC 16.2.1, Open MPI 5.0.9, Odin dev-2026-07, Zig 0.
 - [CHECKLIST.md](CHECKLIST.md): Button-by-button and pane-by-pane GridLock QA pass/fail checklist.
 - [TEST_CHECKPOINTS.md](TEST_CHECKPOINTS.md): Exact source anchor comments and expected variable values per target.
 - `.gridlock/project.toml`, `.gridlock/eventpoints.toml`, `.gridlock/batch_smoke.lua`: GridLock project, EventPoints, and headless Lua fixtures.
+
+## License
+
+This repository is licensed under the **MIT License**. See [LICENSE](LICENSE) for the full license text.
