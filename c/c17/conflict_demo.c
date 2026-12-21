@@ -6,9 +6,9 @@
  */
 
 /* CONFLICT_REGION_START */
-static const char *MERGE_PROFILE = "baseline-main";
-static const double RELAXATION_FACTOR = 0.50;
-static const int MAX_SWEEPS = 16;
+static const char *MERGE_PROFILE = "conflict-branch";
+static const double RELAXATION_FACTOR = 0.85;
+static const int MAX_SWEEPS = 32;
 /* CONFLICT_REGION_END */
 
 double run_conflict_demo_step(double value) {
