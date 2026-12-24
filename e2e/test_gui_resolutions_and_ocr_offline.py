@@ -13,12 +13,14 @@ if str(REPO_ROOT) not in sys.path:
 
 from e2e.test_gui_resolutions_and_ocr import (  # noqa: E402
     audit_widget_geometry,
+    build_tab_ocr_targets,
     check_dock_header_overlap,
     check_ocr_anchors,
     classify_dock_geometry,
     detect_capture_and_ocr_tools,
     format_dock_matrix,
     format_resolution_report,
+    format_tab_ocr_report,
     normalize_ocr_text,
     parse_resolutions,
 )
@@ -222,6 +224,52 @@ class TestGuiResolutionsAndOcrOffline(unittest.TestCase):
         self.assertIn("OK (260x410)", table)
         self.assertIn("SQUOOSHED (112x380)", table)
         self.assertIn("HIDDEN (0x0)", table)
+        self.assertEqual(len(table.splitlines()), 5)
+
+    def test_build_tab_ocr_targets_covers_all_four_tabs_with_unique_slugs_and_anchors(self) -> None:
+        targets = build_tab_ocr_targets()
+        tab_names = [t["tab"] for t in targets]
+        self.assertEqual(
+            tab_names,
+            ["GDB Console", "Memory View", "Find in Files", "Terminal"],
+        )
+        slugs = [t["slug"] for t in targets]
+        self.assertEqual(len(slugs), len(set(slugs)))
+        for t in targets:
+            self.assertRegex(t["slug"], r"^[a-z0-9_]+$")
+            self.assertGreaterEqual(len(t["anchors"]), 3)
+            self.assertTrue(bool(t.get("category")))
+
+    def test_format_tab_ocr_report_renders_aligned_table(self) -> None:
+        rows = [
+            {
+                "tab": "GDB Console",
+                "screenshot": "tab_gdb_console.png",
+                "ocr_hits": "4/4 (100%)",
+                "missing": "-",
+                "status": "PASS",
+            },
+            {
+                "tab": "Memory View",
+                "screenshot": "tab_memory_view.png",
+                "ocr_hits": "3/4 (75%)",
+                "missing": "Read",
+                "status": "PASS",
+            },
+            {
+                "tab": "Terminal",
+                "screenshot": "SKIP",
+                "ocr_hits": "SKIP (no tesseract)",
+                "missing": "-",
+                "status": "PASS (OCR SKIP)",
+            },
+        ]
+        table = format_tab_ocr_report(rows)
+        for col in ("tab", "screenshot", "ocr_hits", "missing", "status"):
+            self.assertIn(col, table)
+        self.assertIn("GDB Console", table)
+        self.assertIn("tab_memory_view.png", table)
+        self.assertIn("PASS (OCR SKIP)", table)
         self.assertEqual(len(table.splitlines()), 5)
 
 

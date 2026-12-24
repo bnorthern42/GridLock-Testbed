@@ -329,6 +329,70 @@ def format_dock_matrix(
     return "\n".join(lines)
 
 
+def build_tab_ocr_targets() -> list[dict[str, Any]]:
+    """Return bottom-dock tab OCR targets with unique file slugs, categories, and expected anchors."""
+    return [
+        {
+            "tab": "GDB Console",
+            "slug": "gdb_console",
+            "category": "Debug",
+            "anchors": [
+                "File",
+                ("GDB Console", "GDB", "Console"),
+                ("Rank", "Debug", "Send", "Clear", "Command", "gdb"),
+                ("ARCH:", "GIT:", "IDLE"),
+            ],
+        },
+        {
+            "tab": "Memory View",
+            "slug": "memory_view",
+            "category": "Debug",
+            "anchors": [
+                "File",
+                ("Memory View", "HEX DUMP", "LIBRARY MEMORY MAP", "RANK DIFF"),
+                ("Read", "Export", "0x00000000", "memory"),
+                ("ARCH:", "GIT:", "IDLE"),
+            ],
+        },
+        {
+            "tab": "Find in Files",
+            "slug": "find_in_files",
+            "category": "Build",
+            "anchors": [
+                "File",
+                ("Find in Files", "Find", "Search"),
+                ("Case", "Regex", "Replace", "Match", "Results", "Files"),
+                ("ARCH:", "GIT:", "IDLE"),
+            ],
+        },
+        {
+            "tab": "Terminal",
+            "slug": "terminal",
+            "category": "Terminal",
+            "anchors": [
+                "File",
+                ("Terminal", "Shell", "bash", "sh"),
+                ("ARCH:", "GIT:", "IDLE"),
+            ],
+        },
+    ]
+
+
+def format_tab_ocr_report(rows: Sequence[dict[str, Any]]) -> str:
+    """Render an aligned multi-tab bottom dock OCR summary table."""
+    cols = ("tab", "screenshot", "ocr_hits", "missing", "status")
+    widths = {
+        c: max(len(c), max((len(str(r.get(c, "-"))) for r in rows), default=len(c)))
+        for c in cols
+    }
+    header = " | ".join(f"{c:<{widths[c]}}" for c in cols)
+    sep = "-+-".join("-" * widths[c] for c in cols)
+    lines = [header, sep]
+    for r in rows:
+        lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
+    return "\n".join(lines)
+
+
 def format_resolution_report(rows: Sequence[dict[str, Any]]) -> str:
     """Format a concise per-resolution layout and OCR summary table."""
     header = (
@@ -606,6 +670,60 @@ def _collect_central_split_snapshot(frame: Any, pyatspi_mod: Any) -> dict[str, A
         except Exception:
             continue
     return best
+
+
+def _norm_ws(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _get_bottom_tab_strip(frame: Any) -> tuple[Any, dict[str, Any]]:
+    tab_lists = [
+        tl
+        for tl in find_all(frame, role="page tab list", max_depth=8)
+        if find_all(tl, role="page tab", max_depth=2)
+    ]
+    if not tab_lists:
+        raise AssertionError("Bottom panel page tab list not found")
+    tab_lists.sort(key=lambda tl: len(find_all(tl, role="page tab", max_depth=2)), reverse=True)
+    tab_list = tab_lists[0]
+    by_name: dict[str, Any] = {}
+    for tab in find_all(tab_list, role="page tab", max_depth=2):
+        norm = _norm_ws(_safe_node_name(tab))
+        if norm:
+            by_name[norm] = tab
+    return tab_list, by_name
+
+
+def _select_bottom_tab_with_category(frame: Any, tab_name: str, category_name: str | None = None) -> None:
+    if category_name:
+        cat_cb = find_first(frame, role="check box", name=category_name, max_depth=7)
+        if cat_cb is not None and not is_checked(cat_cb):
+            invoke_action(cat_cb, "Press")
+            wait_for(
+                lambda: is_checked(cat_cb),
+                timeout=3.0,
+                interval=0.05,
+                description=f"Bottom category '{category_name}' checked",
+            )
+    tab_list, tabs = _get_bottom_tab_strip(frame)
+    target = _norm_ws(tab_name)
+    tab = tabs.get(target)
+    if tab is None:
+        raise AssertionError(f"Bottom tab '{tab_name}' not found (available: {sorted(tabs.keys())})")
+
+    def _is_selected() -> bool:
+        if "selected" in get_state_names(tab):
+            return True
+        return _norm_ws(_safe_node_name(tab_list)) == target
+
+    if not _is_selected():
+        invoke_action(tab, "Press")
+        wait_for(
+            _is_selected,
+            timeout=4.0,
+            interval=0.05,
+            description=f"Bottom tab '{target}' selected",
+        )
 
 
 def _live_prereqs() -> tuple[bool, str]:
@@ -938,6 +1056,111 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
             [],
             f"Hard dock layout defects detected (SQUOOSHED/CLIPPED/crushed center): {hard_defects}",
         )
+
+    def test_bottom_dock_multi_tab_ocr_sweep(self) -> None:
+        gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
+        assert gridlock_bin is not None
+        tools = detect_capture_and_ocr_tools()
+        targets = build_tab_ocr_targets()
+
+        out_dir = REPO_ROOT / "qa_results" / "artifacts" / "resolutions"
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        prev_qpa = os.environ.get("QT_QPA_PLATFORM")
+        use_xcb = bool(os.environ.get("DISPLAY") and shutil.which("xdotool"))
+        if use_xcb:
+            os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+        rows: list[dict[str, Any]] = []
+        try:
+            with tempfile.TemporaryDirectory(prefix="gridlock-tab-ocr-") as tmp:
+                cfg_dir = Path(tmp) / "cfg"
+                ws_dir = Path(tmp) / "ws"
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+                ws_dir.mkdir(parents=True, exist_ok=True)
+
+                with GridLockSession(
+                    gridlock_bin=gridlock_bin,
+                    workspace=ws_dir,
+                    extra_args=["--config-dir", str(cfg_dir)],
+                    timeout=15.0,
+                    artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                ) as session:
+                    wid = _find_x11_window_id(session.pid) if use_xcb else None
+                    if wid:
+                        _resize_x11_window(wid, 1920, 1080)
+                        time.sleep(0.35)
+
+                    tab_list, initial_tabs = _get_bottom_tab_strip(session.frame)
+                    initial_tab = _norm_ws(_safe_node_name(tab_list)) or "Build"
+                    if initial_tab not in initial_tabs:
+                        initial_tab = "Build"
+
+                    try:
+                        for spec in targets:
+                            tab_name = spec["tab"]
+                            slug = spec["slug"]
+                            cat_name = spec["category"]
+                            anchors = spec["anchors"]
+
+                            _select_bottom_tab_with_category(session.frame, tab_name, cat_name)
+                            time.sleep(0.35)
+
+                            png_path = out_dir / f"tab_{slug}.png"
+                            shot_label = "SKIP"
+                            ocr_label = "SKIP"
+                            missing_label = "-"
+                            status = "PASS"
+
+                            if not tools.get("ocr_bin"):
+                                ocr_label = "SKIP (no tesseract)"
+                                status = "PASS (OCR SKIP)"
+                            else:
+                                cap_ok, cap_note = _capture_window_screenshot(png_path, wid=wid, tools=tools)
+                                if not cap_ok:
+                                    shot_label = f"SKIP ({cap_note[:14]})"
+                                    ocr_label = "SKIP (no capture)"
+                                    status = "PASS (OCR SKIP)"
+                                else:
+                                    shot_label = png_path.name
+                                    t_ok, ocr_text = _run_tesseract_ocr(png_path, str(tools["ocr_bin"]))
+                                    if not t_ok:
+                                        ocr_label = f"ERR ({ocr_text[:12]})"
+                                        status = "FAIL (OCR)"
+                                    else:
+                                        chk = check_ocr_anchors(ocr_text, anchors)
+                                        ocr_label = f"{len(chk['matched'])}/{chk['total']} ({chk['hit_rate']:.0f}%)"
+                                        missing_label = ", ".join(chk["missing"]) if chk["missing"] else "-"
+                                        min_req = max(2, chk["total"] - 1)
+                                        status = "PASS" if len(chk["matched"]) >= min_req else "FAIL (OCR)"
+
+                            rows.append(
+                                {
+                                    "tab": tab_name,
+                                    "screenshot": shot_label,
+                                    "ocr_hits": ocr_label,
+                                    "missing": missing_label,
+                                    "status": status,
+                                }
+                            )
+                    finally:
+                        # Restore initial active bottom tab cleanly
+                        try:
+                            _select_bottom_tab_with_category(session.frame, initial_tab, "Build")
+                        except Exception:
+                            pass
+        finally:
+            if prev_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = prev_qpa
+
+        print(f"\n[tab_ocr] Bottom Dock Multi-Tab OCR Sweep (1920x1080):\n{format_tab_ocr_report(rows)}\n", flush=True)
+        for r in rows:
+            self.assertTrue(
+                str(r["status"]).startswith("PASS"),
+                f"Multi-tab OCR sweep failed: {r}",
+            )
 
 
 if __name__ == "__main__":
