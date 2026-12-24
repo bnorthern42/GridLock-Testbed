@@ -9,8 +9,8 @@ Optional Zig fixture compiled in Debug mode (`-O Debug`) with DWARF info intact 
 ## Build & Run
 
 ```bash
-# Via Makefile / build_all.sh (skipped gracefully if zig is absent)
-CI=true make optional
+# Via scripts/build_all.sh (skipped gracefully if zig is absent)
+CI=true ./scripts/build_all.sh optional
 ./build/bin/zig_demo
 
 # Direct Zig invocation

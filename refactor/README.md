@@ -13,13 +13,13 @@ Multi-file C++ and Fortran fixtures designed for testing LSP navigation, refacto
 ## Build & Run
 
 ```bash
-# CMake / Makefile
-CI=true make core
-./build/bin/refactor_demo
-
 # Bazel
 CI=true bazel build //refactor/...
 ./bazel-bin/refactor/refactor_main
+
+# Direct CMake build script
+CI=true ./scripts/build_all.sh core
+./build/bin/refactor_demo
 ```
 
-After testing destructive Rename or Extract Function operations, restore the repository cleanly with `make reset`.
+After testing destructive Rename or Extract Function operations, restore the repository cleanly with `./scripts/reset_testbed.sh`.

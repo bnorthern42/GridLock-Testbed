@@ -8,10 +8,10 @@ Drives an unmodified Qt6 Widgets `gridlock` binary over Linux AT-SPI2 (`ACCESSIB
 
 ```bash
 # 1. Verify offline selector/path contract tests and host prerequisites
-CI=true make gui-e2e-dry-run
+CI=true ./scripts/run_gui_e2e.sh --dry-run
 
 # 2. Run live headless GUI smoke tests against a GridLock binary
-GRIDLOCK_BIN=/path/to/gridlock CI=true make gui-e2e
+GRIDLOCK_BIN=/path/to/gridlock CI=true ./scripts/run_gui_e2e.sh
 
 # 3. Run with WebM video recording and custom timeout
 ./scripts/run_gui_e2e.sh \
@@ -62,6 +62,5 @@ git merge test/merge-conflict
 # 2. Open GridLock's Git Dock to inspect diffs and resolve the conflict in c/c17/conflict_demo.c
 
 # 3. Restore main cleanly back to baseline-v1 (preserves test/merge-conflict)
-make reset
-# or: ./scripts/reset_testbed.sh
+./scripts/reset_testbed.sh
 ```

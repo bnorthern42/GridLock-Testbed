@@ -9,8 +9,8 @@ Optional zero-dependency Rust crate (`rust_demo`) built with Cargo's `dev` profi
 ## Build & Run
 
 ```bash
-# Via Makefile / build_all.sh (skipped gracefully if cargo is absent)
-CI=true make optional
+# Via scripts/build_all.sh (skipped gracefully if cargo is absent)
+CI=true ./scripts/build_all.sh optional
 ./build/bin/rust_demo
 
 # Direct Cargo invocation

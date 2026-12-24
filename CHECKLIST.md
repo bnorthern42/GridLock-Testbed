@@ -4,7 +4,7 @@ Button-by-button and workflow-by-workflow validation checklist for **GridLock** 
 Run `./scripts/reset_testbed.sh` before starting a fresh test pass.
 
 ## 1. Execution Control & Process Management
-- [ ] **Build** project via toolbar / menu (`make all` or CMake preset) and verify `build/bin/*` binaries are generated.
+- [ ] **Build** project via Bazel (`CI=true bazel build //...`) or `./scripts/build_all.sh all` and verify debug binaries are generated.
 - [ ] **Run / Launch** `build/bin/c17_demo` and verify normal exit (`code 0`).
 - [ ] **Stop (`Shift+F5`)** during an active pause or `--deadlock` run (`hpc_c_pthreads --deadlock`) and confirm clean termination.
 - [ ] **Step Over / Step Into / Step Out** through `c/c99/main.c` (`accumulate_vla`) and `cpp/cpp23/main.cpp` (`GridField::apply`).
@@ -80,11 +80,11 @@ Run `./scripts/reset_testbed.sh` before starting a fresh test pass.
   - [ ] `--perf-hud` toggles frame-time / UI telemetry HUD cleanly.
 
 ## 10. Runtime Matrix & Headless Batch Verification
-- [ ] **Matrix Dry-Run & Execution**: run `CI=true make matrix-dry-run` and `CI=true make matrix`; verify available profiles report `PASS` and unavailable optional toolchains cleanly `SKIP`.
+- [ ] **Matrix Dry-Run & Execution**: run `CI=true ./scripts/run_matrix.sh --dry-run` and `CI=true ./scripts/run_matrix.sh`; verify available profiles report `PASS` and unavailable optional toolchains cleanly `SKIP`.
 - [ ] **PMIx vs MPIR Attach**: verify 4-rank attach on `ompi5-pmix` (PMIx) and, where installed, `ompi4-mpir` / `mpich-hydra` (`MPIR_proctable`).
 - [ ] **OpenMP Runtime Parity**: verify thread/barrier/task inspection across `omp-libgomp` (GNU `libgomp`) and `omp-libomp` (LLVM `libomp` / OMPD).
 - [ ] **Local Transport Matrix**: verify `ompi-ucx-local` (`UCX_TLS=sm,tcp,self`) and `ompi-ofi-local` (`FI_PROVIDER`) smoke runs complete cleanly without hangs.
 - [ ] **Headless `--batch-script` Assertions**: run `.gridlock/batch_smoke.lua` via `--batch-script` (or `--gridlock <path>` in `scripts/run_matrix.sh`) and verify `BATCH_SMOKE_RESULT: PASS` on valid runs and non-zero exit with `BATCH_SMOKE_RESULT: FAIL (...)` when an assertion is intentionally mismatched.
 - [ ] **Headless Selenium AT-SPI GUI E2E**:
-  - [ ] Run `CI=true make gui-e2e-dry-run` and verify offline selector/path contract tests pass and prerequisite readiness prints cleanly.
+  - [ ] Run `CI=true ./scripts/run_gui_e2e.sh --dry-run` and verify offline selector/path contract tests pass and prerequisite readiness prints cleanly.
   - [ ] When `selenium-webdriver-at-spi-run`, `kwin_wayland`, and Python `Appium-Python-Client`/`selenium` are installed, run `./scripts/run_gui_e2e.sh --gridlock <path>` and verify `test_smoke_gui.py` validates Main Window, Run/Stop, Server Rack, and Git Dock via `ACCESSIBILITY_ID` (`objectName`).

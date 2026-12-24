@@ -141,7 +141,7 @@ if command -v readelf >/dev/null 2>&1; then
     if [[ "$st_bin" == "PASS" ]]; then
         record_check "dwarf-debug-info-cmake" "PASS" "$n_bin/$n_bin ELF binaries in build/bin/ contain .debug_info"
     elif [[ "$st_bin" == "SKIP" ]]; then
-        record_check "dwarf-debug-info-cmake" "SKIP" "No built ELF binaries in build/bin/ (run make all)"
+        record_check "dwarf-debug-info-cmake" "SKIP" "No built ELF binaries in build/bin/ (run ./scripts/build_all.sh all)"
     else
         record_check "dwarf-debug-info-cmake" "FAIL" "$m_bin/$n_bin ELF binaries in build/bin/ missing .debug_info"
     fi

@@ -2,27 +2,27 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Standalone, reproducible polyglot and HPC validation repository designed to exercise every feature, menu, button, inspector, and workflow in **GridLock** (v0.18.0+).
+Standalone, reproducible polyglot and HPC fixture repository (designed as a local sibling repo to `../Gridlock`) that exercises every feature, menu, button, inspector, and workflow in **GridLock** (v0.18.0+).
 
-All targets compile with debug symbols intact (`-g -O0` / debug profile) on Linux (`x86_64` and `aarch64`) without requiring root privileges. The repository is frozen at the `baseline-v1` Git tag so destructive IDE tests (staging, merge conflicts, refactoring, Fix All) can be cleanly reset at any time.
+All targets compile with debug symbols intact (`-g -O0` / debug profile) on Linux (`x86_64` and `aarch64`) without requiring root privileges. The repository is frozen at the `baseline-v1` Git tag so destructive IDE tests (staging, merge conflicts, refactoring, Fix All) can be cleanly reset at any time via `./scripts/reset_testbed.sh`.
 
-## Quickstart
+## Quickstart (Bazel & Direct Scripts)
 
 ```bash
-# Build all available core and optional targets (Debug, -g -O0)
-make all
+# Build and test all Bazel targets (C, C++, host ASM, refactor, OpenMP, pthreads, QA orchestrator)
+CI=true bazel build //...
+CI=true bazel test //...
 
-# Run smoke tests for every built serial and 4-rank MPI target
-make test
+# Run unified non-GUI repository guardrail validator
+CI=true ./scripts/validate_repo.sh
 
-# Build only CMake core targets (C, C++, Fortran, host ASM, refactor, C/C++/Fortran HPC)
-make core
+# Run full polyglot build & 4-rank MPI smoke suite (includes Fortran, Odin, Zig, Rust, and MPI)
+CI=true ./scripts/build_all.sh all
+CI=true ./scripts/build_all.sh test
 
-# Build only optional toolchains (Odin, Zig, Rust)
-make optional
-
-# Clean all build artifacts
-make clean
+# Run the SQLite QA orchestrator and launch the local Web Dashboard (http://127.0.0.1:8080)
+CI=true bazel run //qa:qa_runner -- --dry-run
+bazel run //qa:web_dashboard
 ```
 
 Optional toolchains (`c23`, `odin`, `zig`, `rustc`/`cargo`, `mpifort`, cross-arch assembly, and Caliper) are detected automatically and skipped gracefully if absent on a host machine.
@@ -56,11 +56,6 @@ Verified on `x86_64` Linux (GCC 16.2.1, Open MPI 5.0.9, Odin dev-2026-07, Zig 0.
 | **Zig** (`zig/`) | `zig_demo` (PASS) | `hpc_zig_mpi_halo` (PASS) | N/A (uses native thread pool) | `hpc_zig_hybrid` (PASS) | `hpc_zig_threads` (PASS) | N/A (optional C-ABI hook) |
 | **Rust** (`rust/`) | `rust_demo` (PASS) | `hpc_rust_mpi_halo` (PASS) | N/A (uses native thread pool) | `hpc_rust_hybrid` (PASS) | `hpc_rust_threads` (PASS) | N/A (optional C-ABI hook) |
 
-### Skipped Optional Targets on Current Host (`x86_64`)
-- `asm/aarch64/` and `hpc/asm/simd_kernel_aarch64.s`: build-gated for `aarch64` hosts (no cross-compiler required).
-- `asm/riscv64/rv64_stub.s`: build-gated for `riscv64` hosts.
-- Note on Odin + OpenMPI: if Odin is installed via Nix while OpenMPI is installed in `/usr/lib64`, `scripts/build_all.sh` sets `LD_LIBRARY_PATH` to include `/usr/lib64` when running `hpc_odin_mpi_halo` and `hpc_odin_hybrid`.
-
 ## Special Runtime Flags for Debugger & Fault Testing
 
 - **MPI Halo Fixtures** (`hpc_{c,cpp,fortran,odin,zig,rust}_mpi_halo`):
@@ -75,98 +70,39 @@ Verified on `x86_64` Linux (GCC 16.2.1, Open MPI 5.0.9, Odin dev-2026-07, Zig 0.
   - `--throw`: throws and catches `std::runtime_error`.
   - `--heap-imbalance`: amplifies large-block allocations in `allocate_burst_large` for heap caller inspection.
 
-## Git Workbench, Merge Conflict & Ignored-File Testing
-
-1. **Trigger a real merge conflict in the Git Dock:**
-   ```bash
-   git checkout main
-   git merge test/merge-conflict
-   ```
-   This creates a deterministic conflict in `c/c17/conflict_demo.c` between `CONFLICT_REGION_START` and `CONFLICT_REGION_END`.
-
-2. **Test untracked vs ignored files:**
-   Create `scratch_ignored.txt` (listed in `.gitignore`) alongside an untracked file such as `scratch_untracked.txt` to verify that the Git Dock hides ignored files while displaying untracked ones.
-
-3. **Reset cleanly back to `baseline-v1`:**
-   ```bash
-   ./scripts/reset_testbed.sh
-   # or
-   make reset
-   ```
-   This aborts any active merge, resets `main` hard to `baseline-v1`, removes untracked non-ignored files, and preserves the `test/merge-conflict` branch.
-
-## Bazel Build (Optional)
-
-An additive Bazel (Bzlmod) build system is provided alongside CMake/Makefile for C, C++, host-architecture assembly, refactor, and HPC (OpenMP, pthreads, Caliper-optional, and manual MPI) targets with debug symbols (`-g -O0`, `--strip=never`) enabled by default in `.bazelrc`:
+## Runtime Matrix, GUI E2E & Git Conflict Reset
 
 ```bash
-# Build all non-manual Bazel targets (host-arch assembly is selected automatically)
-bazel build //...
+# Runtime & attach-path matrix (Open MPI 5.x PMIx, MPICH/Hydra, libgomp/libomp, UCX/OFI)
+CI=true ./scripts/run_matrix.sh --dry-run
+CI=true ./scripts/run_matrix.sh
 
-# Or use the convenience Makefile wrappers (gracefully skipped if Bazel is absent)
-make bazel-build
-make bazel-test
+# Headless Selenium AT-SPI GUI E2E harness (auto-detects ../Gridlock/bazel-bin/gridlock)
+CI=true ./scripts/run_gui_e2e.sh --dry-run
+CI=true ./scripts/run_gui_e2e.sh
+
+# Trigger a real merge conflict in c/c17/conflict_demo.c and reset cleanly back to baseline-v1
+git checkout main && git merge test/merge-conflict
+./scripts/reset_testbed.sh
 ```
 
-MPI targets (`//hpc/c:hpc_c_mpi_halo`, `//hpc/c:hpc_c_hybrid_stencil`, `//hpc/cpp:hpc_cpp_mpi_halo`, `//hpc/cpp:hpc_cpp_hybrid_stencil`) are tagged `manual` so `bazel build //...` stays portable across distros. Pass your host MPI flags to build them:
+For manual Bazel MPI builds (pass host MPI flags):
 
 ```bash
-bazel build //hpc/c:hpc_c_mpi_halo \
+CI=true bazel build //hpc/c:hpc_c_mpi_halo \
   $(for f in $(mpicc --showme:compile); do echo "--copt=$f"; done) \
   $(for f in $(mpicc --showme:link); do echo "--linkopt=$f"; done)
 ```
 
-## Runtime & Attach-Path Matrix
-
-Use `scripts/run_matrix.sh` (or `make matrix` / `make matrix-dry-run`) to validate GridLock's MPI attach paths, OpenMP runtimes, and transport backends in isolated `build/matrix/<profile>/` directories without touching `build/bin/`:
-
-| Tier | Scope | Profiles / Toolchains | Purpose |
-| :--- | :--- | :--- | :--- |
-| **Tier 1 (Local / CI)** | Single-node Linux dev & CI | Open MPI 5.x (`ompi5-pmix`, PMIx), MPICH/Hydra (`mpich-hydra`, MPIR), GNU `libgomp` (`omp-libgomp`), LLVM `libomp` (`omp-libomp`, OMPD), UCX/OFI local transport profiles (`ompi-ucx-local`, `ompi-ofi-local`, `mpich-ofi-local`, `mpich-ucx-local`) | Verifies PMIx vs MPIR attach, `libgomp` fallback vs LLVM OMPD, and local shared-memory/TCP transport behavior |
-| **Tier 2 (Cluster / Optional)** | Multi-node / vendor stacks | Open MPI 4.x (`ompi4-mpir`, legacy `MPIR_proctable`), Intel MPI (`intel-mpi`) + Intel OneAPI `libiomp` (`omp-libiomp`), Slurm `srun` | Auto-skipped when unavailable on single-node hosts; exercises legacy MPIR and cluster launchers where installed |
-| **Tier 3 (Future Work: GPU-Aware MPI)** | Planned GPU validation | Open MPI or MPICH over UCX with CUDA | Deferred until GPU test hardware is available; will cover GPU buffer registration, device-pointer hangs, and CUDA-aware collectives |
-
-```bash
-# Inspect detected host profiles (READY vs SKIP) without compiling or running
-CI=true make matrix-dry-run
-
-# Build and run all available matrix profiles with bounded per-run timeouts
-CI=true make matrix
-
-# Run a single profile or attach GridLock headless batch assertions
-./scripts/run_matrix.sh --profile ompi5-pmix --timeout 30
-./scripts/run_matrix.sh --profile omp-libomp --gridlock /path/to/gridlock
-
-# Run headless Lua batch assertions directly
-GRIDLOCK_EXPECT_RANKS=4 GRIDLOCK_EXPECT_OMP_THREADS=2 \
-  gridlock --batch-script .gridlock/batch_smoke.lua
-```
-
-## Headless GUI E2E Testing (Selenium AT-SPI)
-
-A black-box Qt6 Widgets GUI E2E harness lives under `e2e/selenium_atspi/` and drives an unmodified `gridlock` binary via Linux AT-SPI2 (`ACCESSIBILITY_ID` / Qt `objectName`) inside a virtual `kwin_wayland` session using `selenium-webdriver-at-spi`:
-
-```bash
-# Run offline selector/path contract tests and print host readiness (READY vs SKIP)
-CI=true make gui-e2e-dry-run
-
-# Run live headless GUI E2E tests (gracefully skips live GUI if prerequisites are missing)
-CI=true make gui-e2e
-
-# Launch explicitly against a GridLock binary with optional WebM recording
-./scripts/run_gui_e2e.sh --gridlock /path/to/gridlock --record-video build/gui_e2e.webm
-```
-
-See [e2e/selenium_atspi/README.md](e2e/selenium_atspi/README.md) for Python venv setup and the Qt6 `setObjectName()` contract.
-
 ## Testing, Validation & Directory Guides
 
-- **Non-GUI & CI Testing:** [docs/TESTING_NON_GUI.md](docs/TESTING_NON_GUI.md) (CMake, Bazel, runtime matrix, headless Lua batch assertions, SQLite QA orchestrator, and `CI=true make validate`).
+- **Non-GUI & CI Testing:** [docs/TESTING_NON_GUI.md](docs/TESTING_NON_GUI.md) (Bazel, `scripts/build_all.sh`, runtime matrix, headless Lua assertions, SQLite QA orchestrator, and `./scripts/validate_repo.sh`).
 - **GUI & Interactive QA:** [docs/TESTING_GUI.md](docs/TESTING_GUI.md) (Selenium AT-SPI E2E, automatic failure screenshots, `bazel run //qa:web_dashboard` visual inspector, `CHECKLIST.md` + `TEST_CHECKPOINTS.md` walkthroughs, and Git Dock merge-conflict workflow).
 - **QA Orchestrator & Web Dashboard:** [qa/README.md](qa/README.md) (`CI=true bazel test //qa:qa_orchestrator_test`, `CI=true bazel run //qa:qa_runner -- --dry-run`, `bazel run //qa:web_dashboard`).
+- **Automation Scripts:** [scripts/README.md](scripts/README.md) (`build_all.sh`, `run_matrix.sh`, `run_gui_e2e.sh`, `validate_repo.sh`, `reset_testbed.sh`).
 - **Subdirectory Guides:**
   - Base languages: [c/README.md](c/README.md), [cpp/README.md](cpp/README.md), [fortran/README.md](fortran/README.md), [asm/README.md](asm/README.md), [odin/README.md](odin/README.md), [zig/README.md](zig/README.md), [rust/README.md](rust/README.md)
-  - HPC, Refactor & Tooling: [hpc/README.md](hpc/README.md), [refactor/README.md](refactor/README.md), [tools/rules/README.md](tools/rules/README.md), [.gridlock/README.md](.gridlock/README.md), [scripts/README.md](scripts/README.md), [e2e/selenium_atspi/README.md](e2e/selenium_atspi/README.md), [qa/README.md](qa/README.md)
+  - HPC, Refactor & Tooling: [hpc/README.md](hpc/README.md), [refactor/README.md](refactor/README.md), [tools/rules/README.md](tools/rules/README.md), [.gridlock/README.md](.gridlock/README.md), [e2e/selenium_atspi/README.md](e2e/selenium_atspi/README.md)
 
 ## Companion QA Documents
 

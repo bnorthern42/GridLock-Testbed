@@ -14,8 +14,9 @@ Thank you for helping improve `gridlock-testbed`, the polyglot and HPC validatio
 Run the non-interactive build and smoke-test suite before opening a pull request:
 
 ```bash
-CI=true make all
-CI=true make test
+CI=true bazel build //...
+CI=true bazel test //...
+CI=true ./scripts/validate_repo.sh
 ```
 
 ## Repository Guardrails

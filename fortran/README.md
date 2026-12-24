@@ -9,8 +9,8 @@ Modern free-form Fortran (`.f90`) fixture compiled with `-g -O0` (build-gated wh
 ## Build & Run
 
 ```bash
-# CMake / Makefile
-CI=true make core
+# Direct CMake build script
+CI=true ./scripts/build_all.sh core
 ./build/bin/fortran_demo
 ```
 

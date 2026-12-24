@@ -27,7 +27,7 @@ This document defines the mandatory engineering, testing, safety, and repository
 - All shell commands executed by agents must be strictly non-interactive so headless runners never hang.
 - Always pass non-interactive flags and environment variables where applicable:
   - `GIT_PAGER=cat` for all `git` read commands (`git status`, `git diff`, `git log`).
-  - `CI=true` for builds and test suites (`CI=true make all`, `CI=true make test`).
+  - `CI=true` for builds and test suites (`CI=true bazel build //...`, `CI=true bazel test //...`).
   - `-y`, `--yes`, or `--no-input` for CLI tools that may prompt.
 
 ## 5. Hard-Stop Retry Cap

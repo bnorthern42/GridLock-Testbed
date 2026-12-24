@@ -19,11 +19,11 @@ Self-contained C++ fixtures compiled with full debug symbols (`-g -O0`) spanning
 ## Build & Run
 
 ```bash
-# CMake / Makefile
-CI=true make core
-./build/bin/cpp23_demo --sigusr1 --throw --heap-imbalance
-
 # Bazel
 CI=true bazel build //cpp/...
 ./bazel-bin/cpp/cpp23/cpp23_demo
+
+# Direct CMake build script
+CI=true ./scripts/build_all.sh core
+./build/bin/cpp23_demo --sigusr1 --throw --heap-imbalance
 ```

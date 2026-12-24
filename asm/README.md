@@ -15,11 +15,11 @@ Both `CMakeLists.txt` (`CMAKE_SYSTEM_PROCESSOR`) and Bazel (`target_compatible_w
 ## Build & Run
 
 ```bash
-# CMake / Makefile
-CI=true make core
-./build/bin/asm_host_demo
-
 # Bazel (automatically selects host CPU)
 CI=true bazel build //asm/...
 ./bazel-bin/asm/x86_64/asm_x86_64_demo
+
+# Direct CMake build script
+CI=true ./scripts/build_all.sh core
+./build/bin/asm_host_demo
 ```

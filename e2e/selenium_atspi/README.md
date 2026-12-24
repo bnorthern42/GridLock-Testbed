@@ -22,13 +22,13 @@ Black-box end-to-end GUI test suite for driving an unmodified Qt6 Widgets **Grid
    ```
 3. **Target binary:**
    - Built `gridlock` binary passed via `--gridlock /path/to/gridlock` or `GRIDLOCK_BIN=/path/to/gridlock`.
-   - Built `gridlock-testbed` fixtures (`CI=true make core`).
+   - Built `gridlock-testbed` fixtures (`CI=true bazel build //...` or `CI=true ./scripts/build_all.sh core`).
 
 ## Running Headlessly
 
 ```bash
 # Offline harness contract tests + host readiness check (no live GUI required)
-CI=true make gui-e2e-dry-run
+CI=true ./scripts/run_gui_e2e.sh --dry-run
 
 # Live headless GUI E2E run
 ./scripts/run_gui_e2e.sh --gridlock /path/to/gridlock

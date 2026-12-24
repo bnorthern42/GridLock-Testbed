@@ -2,16 +2,16 @@
 
 All automated, headless, and CI-runnable validation workflows in `gridlock-testbed` that require no graphical display. Every command below is strictly non-interactive (`CI=true`, `GIT_PAGER=cat`) and 100% offline-safe once toolchains are installed.
 
-## 1. CMake / Makefile Full Polyglot Build & Smoke Tests
+## 1. Full Polyglot Build & Smoke Tests (`scripts/build_all.sh`)
 
 Builds all available C, C++, Fortran, host-architecture Assembly, Odin, Zig, Rust, Refactor, and HPC targets with debug symbols (`-g -O0` / debug profile) into `build/bin/` and runs every serial and 4-rank MPI smoke test:
 
 ```bash
-CI=true make all
-CI=true make test
+CI=true ./scripts/build_all.sh all
+CI=true ./scripts/build_all.sh test
 ```
 
-- **Build subsets:** `CI=true make core` (CMake C/C++/Fortran/ASM/HPC) or `CI=true make optional` (Odin, Zig, Rust).
+- **Build subsets:** `CI=true ./scripts/build_all.sh core` (CMake C/C++/Fortran/ASM/HPC) or `CI=true ./scripts/build_all.sh optional` (Odin, Zig, Rust).
 - **Pass criteria:** Exit code `0`, deterministic checksums printed for all built targets, and unavailable optional toolchains skipped cleanly.
 
 ## 2. Bazel Build & Smoke Tests
@@ -20,7 +20,7 @@ Builds all non-manual Bazel (Bzlmod) targets with DWARF debug symbols (`--compil
 
 ```bash
 CI=true bazel build //...
-CI=true make bazel-test
+CI=true bazel test //...
 ```
 
 For manual MPI targets (`//hpc/c:hpc_c_mpi_halo`, `//hpc/c:hpc_c_hybrid_stencil`, `//hpc/cpp:hpc_cpp_mpi_halo`, `//hpc/cpp:hpc_cpp_hybrid_stencil`) or future `@local_mpi` rules under `tools/rules/`:
@@ -31,7 +31,7 @@ CI=true bazel build //hpc/c:hpc_c_mpi_halo \
   $(for f in $(mpicc --showme:link); do echo "--linkopt=$f"; done)
 ```
 
-- **Pass criteria:** `bazel build //...` exits `0`, `readelf -S bazel-bin/c/c17/c17_demo | grep -q '\.debug_info'` succeeds, and `make bazel-test` exits `0`.
+- **Pass criteria:** `bazel build //...` exits `0`, `readelf -S bazel-bin/c/c17/c17_demo | grep -q '\.debug_info'` succeeds, and `bazel test //...` exits `0`.
 
 ## 3. MPI / OpenMP / Transport Runtime Matrix
 
@@ -39,10 +39,10 @@ Validates MPI attach paths (Open MPI 5.x PMIx, Open MPI 4.x MPIR, MPICH/Hydra MP
 
 ```bash
 # Preview detected toolchains (READY vs SKIP) without compiling or running
-CI=true make matrix-dry-run
+CI=true ./scripts/run_matrix.sh --dry-run
 
 # Build and run all available profiles with bounded per-run timeouts
-CI=true make matrix
+CI=true ./scripts/run_matrix.sh
 
 # Run a single profile, adjust timeout, or attach GridLock headless batch assertions
 ./scripts/run_matrix.sh --profile ompi5-pmix --timeout 30
@@ -74,7 +74,7 @@ GRIDLOCK_TARGET_PROFILE=ompi5-pmix \
 Runs the Python selector and path-resolution unit tests without requiring a display or live `gridlock` binary:
 
 ```bash
-CI=true make gui-e2e-dry-run
+CI=true ./scripts/run_gui_e2e.sh --dry-run
 ```
 
 - **Pass criteria:** `test_harness_contract.py` passes all tests and prints the `READY` / `SKIP` prerequisite table with exit code `0`.
@@ -84,7 +84,7 @@ CI=true make gui-e2e-dry-run
 Runs the repository audit scorecard checking synchronized root agent files, zero symlinks, zero em-dashes, zero hardcoded user home paths, `test/merge-conflict` integrity, DWARF `.debug_info`, and script/harness syntax:
 
 ```bash
-CI=true make validate
+CI=true ./scripts/validate_repo.sh
 # Or fast mode
 ./scripts/validate_repo.sh --fast
 ```

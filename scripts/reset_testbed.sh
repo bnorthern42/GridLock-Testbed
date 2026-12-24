@@ -2,7 +2,7 @@
 # GridLock Feature Testbed: Safe Baseline Reset Utility
 # Aborts any in-progress merge/rebase, resets 'main' to the frozen 'baseline-v1' tag,
 # cleans untracked non-ignored files, and preserves the 'test/merge-conflict' branch.
-# Usage: ./scripts/reset_testbed.sh (or `make reset`)
+# Usage: ./scripts/reset_testbed.sh
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -36,5 +36,5 @@ mpirun --oversubscribe -np 4 ./build/bin/hpc_c_mpi_halo --mismatch
 OMP_NUM_THREADS=2 mpirun --oversubscribe -np 4 ./build/bin/hpc_c_hybrid_stencil
 
 # Runtime matrix across MPI attach paths, OpenMP runtimes, and UCX/OFI transports
-CI=true make matrix
+CI=true ./scripts/run_matrix.sh
 ```

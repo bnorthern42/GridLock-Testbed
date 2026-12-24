@@ -14,14 +14,14 @@ Self-contained C fixtures compiled with full debug symbols (`-g -O0`) spanning I
 ## Build & Run
 
 ```bash
-# CMake / Makefile
-CI=true make core
-./build/bin/c99_demo
-./build/bin/c17_demo
-
 # Bazel
 CI=true bazel build //c/...
 ./bazel-bin/c/c17/c17_demo
+
+# Direct CMake build script
+CI=true ./scripts/build_all.sh core
+./build/bin/c99_demo
+./build/bin/c17_demo
 ```
 
 See [TEST_CHECKPOINTS.md](../TEST_CHECKPOINTS.md) for exact `CHECKPOINT:` anchors and expected values.
