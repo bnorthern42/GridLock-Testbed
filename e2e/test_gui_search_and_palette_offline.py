@@ -12,20 +12,52 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.test_gui_search_and_palette import (  # noqa: E402
+    _find_in_files_container,
     classify_palette_command,
     filter_palette_items,
+    read_node_text,
+    submit_find_in_files_query,
     verify_search_results,
 )
 
 
+class _MockStateVal:
+    def __init__(self, nick: str) -> None:
+        self.value_nick = nick
+
+    def __str__(self) -> str:
+        return self.value_nick
+
+
+class _MockStateSet:
+    def __init__(self, states: list[str]) -> None:
+        self._states = [_MockStateVal(s) for s in states]
+
+    def getStates(self) -> list[_MockStateVal]:
+        return list(self._states)
+
+
 class _MockNode:
-    def __init__(self, name: str, role: str, children: list[_MockNode] | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        role: str,
+        children: list[_MockNode] | None = None,
+        states: list[str] | None = None,
+    ) -> None:
         self.name = name
         self._role = role
         self._children = children or []
+        self._states = _MockStateSet(states if states is not None else ["enabled"])
+        self.parent: _MockNode | None = None
+        for ch in self._children:
+            ch.parent = self
 
     def getRoleName(self) -> str:
         return self._role
+
+    def getState(self) -> _MockStateSet:
+        return self._states
 
     @property
     def childCount(self) -> int:
@@ -105,6 +137,104 @@ class TestGuiSearchAndPaletteOffline(unittest.TestCase):
         )
         self.assertEqual(filter_palette_items(items, ""), items)
         self.assertEqual(filter_palette_items(items, "nonexistent_xyz"), [])
+
+    def test_read_node_text_and_submit_find_in_files_query_verifies_commit_before_press(self) -> None:
+        events: list[str] = []
+        state = {"text": "", "set_calls": 0}
+
+        class _TextIface:
+            @property
+            def characterCount(self) -> int:
+                return len(state["text"])
+
+            def getText(self, start: int, end: int) -> str:
+                return state["text"][start:end]
+
+            def deleteText(self, start: int, end: int) -> bool:
+                state["text"] = state["text"][:start] + state["text"][end:]
+                return True
+
+            def insertText(self, pos: int, val: str, _length: int) -> bool:
+                state["set_calls"] += 1
+                events.append(f"set:{val}")
+                # Drop 1st write to verify retry/verification before Find press
+                if state["set_calls"] >= 2:
+                    state["text"] = state["text"][:pos] + val + state["text"][pos:]
+                return True
+
+        class _BtnAction:
+            nActions = 1
+
+            def getName(self, _idx: int) -> str:
+                return "Press"
+
+            def doAction(self, _idx: int) -> bool:
+                events.append(f"press:{state['text']}")
+                return True
+
+        edit = _MockNode("Search query", "text", states=["editable", "enabled", "showing", "visible"])
+        edit.queryText = lambda: _TextIface()  # type: ignore[attr-defined]
+        edit.queryEditableText = lambda: _TextIface()  # type: ignore[attr-defined]
+
+        btn = _MockNode("Find", "button", states=["enabled", "showing", "visible"])
+        btn.queryAction = lambda: _BtnAction()  # type: ignore[attr-defined]
+
+        self.assertEqual(read_node_text(edit), "")
+        committed = submit_find_in_files_query(edit, btn, "MPI_Init", timeout=1.0, interval=0.01)
+        self.assertEqual(committed, "MPI_Init")
+        self.assertEqual(read_node_text(edit), "MPI_Init")
+        self.assertEqual(events[-1], "press:MPI_Init")
+        self.assertGreaterEqual(state["set_calls"], 2)
+
+    def test_find_in_files_container_waits_for_tab_selection_and_showing_widgets(self) -> None:
+        # Simulate hidden Find in Files controls on an inactive stacked page (no 'showing' state)
+        query_edit = _MockNode("", "text", states=["editable", "enabled"])
+        find_btn = _MockNode("Find", "button", states=["enabled"])
+        match_case = _MockNode("Match Case", "check box", states=["enabled"])
+        whole_word = _MockNode("Match Whole Word", "check box", states=["enabled"])
+        regex_chk = _MockNode("Use Regular Expression", "check box", states=["enabled"])
+        tree = _MockNode("", "tree", states=["enabled"])
+        fif_root = _MockNode(
+            "",
+            "filler",
+            [query_edit, find_btn, match_case, whole_word, regex_chk, tree],
+            states=["enabled"],
+        )
+
+        fif_tab = _MockNode("Find in Files", "page tab", states=["enabled", "showing", "visible"])
+        build_tab = _MockNode("Build", "page tab", states=["enabled", "showing", "visible"])
+        tab_list = _MockNode("Caliper Report", "page tab list", [build_tab, fif_tab])
+        frame = _MockNode("GridLock", "frame", [tab_list, fif_root])
+
+        presses = 0
+
+        class _FifTabAction:
+            nActions = 1
+
+            def getName(self, _idx: int) -> str:
+                return "Press"
+
+            def doAction(self, _idx: int) -> bool:
+                nonlocal presses
+                presses += 1
+                if presses == 1:
+                    # 1st Press switches category Debug -> Build, restoring 'Build' tab (FiF still hidden!)
+                    tab_list.name = "Build"
+                    return True
+                # 2nd Press selects Find in Files and reveals its stacked controls
+                tab_list.name = "Find in Files"
+                fif_tab._states = _MockStateSet(["enabled", "selected", "showing", "visible"])
+                for widget in (query_edit, find_btn, match_case, whole_word, regex_chk, tree):
+                    widget._states = _MockStateSet(["enabled", "showing", "visible"])
+                return True
+
+        fif_tab.queryAction = lambda: _FifTabAction()  # type: ignore[attr-defined]
+
+        res = _find_in_files_container(frame)
+        self.assertEqual(presses, 2)
+        self.assertIs(res["find_btn"], find_btn)
+        self.assertIs(res["query_edit"], query_edit)
+        self.assertIs(res["tree"], tree)
 
 
 if __name__ == "__main__":

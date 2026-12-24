@@ -18,6 +18,7 @@ from e2e.pyatspi_harness import (  # noqa: E402
     GridLockSession,
     find_all,
     find_first,
+    get_state_names,
     invoke_action,
     is_checked,
     is_enabled,
@@ -30,6 +31,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
+from e2e.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
 
 DESTRUCTIVE_PATTERNS: tuple[tuple[str, str], ...] = (
     ("exit", "exits application"),
@@ -119,47 +121,91 @@ def filter_palette_items(items: list[str], query: str) -> list[str]:
     return [item for item in items if q in item.lower()]
 
 
+def read_node_text(node: Any) -> str:
+    """Read current text contents of an AT-SPI2 text node via queryText()."""
+    if node is None:
+        return ""
+    try:
+        ti = node.queryText()
+        count = int(ti.characterCount)
+        if count <= 0:
+            return ""
+        return str(ti.getText(0, count) or "")
+    except Exception:
+        return ""
+
+
+def submit_find_in_files_query(
+    query_edit: Any,
+    find_btn: Any,
+    query: str,
+    *,
+    timeout: float = 3.0,
+    interval: float = 0.05,
+) -> str:
+    """Commit query into Find in Files input, confirm via queryText(), then press Find."""
+    wait_for(
+        lambda: "showing" in get_state_names(query_edit)
+        and "showing" in get_state_names(find_btn)
+        and is_enabled(find_btn),
+        timeout=timeout,
+        interval=interval,
+        description="Find in Files input and Find button showing and enabled",
+    )
+
+    def _commit_text() -> bool:
+        if read_node_text(query_edit) == query:
+            return True
+        set_text(query_edit, query)
+        return read_node_text(query_edit) == query
+
+    wait_for(
+        _commit_text,
+        timeout=timeout,
+        interval=interval,
+        description=f"Find in Files query committed ({query!r})",
+    )
+    committed = read_node_text(query_edit)
+    invoke_action(find_btn, "Press")
+    return committed
+
+
 def _find_in_files_container(frame: Any) -> dict[str, Any]:
-    tab_lists = [
-        tl
-        for tl in find_all(frame, role="page tab list", max_depth=6)
-        if find_all(tl, role="page tab", max_depth=2)
-    ]
-    tab_lists.sort(key=lambda tl: len(find_all(tl, role="page tab", max_depth=2)), reverse=True)
-    if not tab_lists:
-        raise AssertionError("Bottom page tab list not found")
+    # Ensure Find in Files tab is genuinely selected (retries across Qt6 QTabBar category/scroll switches)
+    select_bottom_tab(frame, "Find in Files", timeout=5.0, interval=0.05, press_interval=0.25)
 
-    fif_tab = find_first(tab_lists[0], role="page tab", name="Find in Files", max_depth=2)
-    if fif_tab is None:
-        raise AssertionError("Find in Files tab not found")
-    invoke_action(fif_tab, "Press")
+    def _locate_showing_controls() -> dict[str, Any] | None:
+        find_btn = find_first(frame, role="button", name="Find", max_depth=8)
+        if find_btn is None or "showing" not in get_state_names(find_btn):
+            return None
+        root = getattr(find_btn, "parent", None)
+        while root is not None and find_first(root, role="tree", max_depth=4) is None:
+            root = getattr(root, "parent", None)
+        if root is None:
+            return None
+        texts = find_all(root, role="text", max_depth=4)
+        tree = find_first(root, role="tree", max_depth=4)
+        if not texts or tree is None:
+            return None
+        query_edit = texts[0]
+        if "showing" not in get_state_names(query_edit) or "showing" not in get_state_names(tree):
+            return None
+        return {
+            "root": root,
+            "query_edit": query_edit,
+            "find_btn": find_btn,
+            "match_case": find_first(root, role="check box", name="Match Case", max_depth=4),
+            "whole_word": find_first(root, role="check box", name="Match Whole Word", max_depth=4),
+            "regex": find_first(root, role="check box", name="Use Regular Expression", max_depth=4),
+            "tree": tree,
+        }
 
-    find_btn = wait_for(
-        lambda: find_first(frame, role="button", name="Find", max_depth=8),
+    return wait_for(
+        _locate_showing_controls,
         timeout=5.0,
         interval=0.1,
-        description="Find button in Find in Files tab",
+        description="Find in Files visible controls (query_edit, Find button, results tree)",
     )
-    root = getattr(find_btn, "parent", None)
-    while root is not None and find_first(root, role="tree", max_depth=4) is None:
-        root = getattr(root, "parent", None)
-    if root is None:
-        raise AssertionError("Could not locate Find in Files root container")
-
-    texts = find_all(root, role="text", max_depth=4)
-    tree = find_first(root, role="tree", max_depth=4)
-    if not texts or tree is None:
-        raise AssertionError("Find in Files container missing search text field or results tree")
-
-    return {
-        "root": root,
-        "query_edit": texts[0],
-        "find_btn": find_btn,
-        "match_case": find_first(root, role="check box", name="Match Case", max_depth=4),
-        "whole_word": find_first(root, role="check box", name="Match Whole Word", max_depth=4),
-        "regex": find_first(root, role="check box", name="Use Regular Expression", max_depth=4),
-        "tree": tree,
-    }
 
 
 DIALOG_ROLES: tuple[str, ...] = ("dialog", "alert", "frame", "window")
@@ -252,11 +298,24 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
         self.assertIsNotNone(fif["whole_word"])
         self.assertIsNotNone(regex_chk)
 
+        # Ensure search filter toggles start unchecked so literal query is deterministic
+        for opt_label, opt_chk in (
+            ("Match Case", fif["match_case"]),
+            ("Match Whole Word", fif["whole_word"]),
+            ("Use Regular Expression", regex_chk),
+        ):
+            if is_checked(opt_chk):
+                invoke_action(opt_chk, "Press")
+                wait_for(
+                    lambda c=opt_chk: not is_checked(c),
+                    timeout=2.0,
+                    interval=0.05,
+                    description=f"Find in Files '{opt_label}' unchecked",
+                )
+
         # 1. Literal query: MPI_Init
-        if is_checked(regex_chk):
-            invoke_action(regex_chk, "Press")
-        set_text(query_edit, "MPI_Init")
-        invoke_action(find_btn, "Press")
+        committed = submit_find_in_files_query(query_edit, find_btn, "MPI_Init")
+        self.assertEqual(committed, "MPI_Init")
         literal_hits = wait_for(
             lambda: verify_search_results(tree, expect_matches=True),
             timeout=10.0,
@@ -272,8 +331,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
         invoke_action(regex_chk, "Press")
         wait_for(lambda: is_checked(regex_chk), timeout=2.0, interval=0.05, description="Regex toggle checked")
         try:
-            set_text(query_edit, r"int\s+main")
-            invoke_action(find_btn, "Press")
+            committed_re = submit_find_in_files_query(query_edit, find_btn, r"int\s+main")
+            self.assertEqual(committed_re, r"int\s+main")
             regex_hits = wait_for(
                 lambda: verify_search_results(tree, expect_matches=True),
                 timeout=10.0,
@@ -293,8 +352,7 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
 
         # 3. No-match query (constructed dynamically so this test file never self-matches)
         no_match_query = "__gl_absent_" + f"{os.getpid()}_" + "z9x8y7__"
-        set_text(query_edit, no_match_query)
-        invoke_action(find_btn, "Press")
+        submit_find_in_files_query(query_edit, find_btn, no_match_query)
         wait_for(
             lambda: len(find_all(tree, role="table cell", max_depth=4)) == 0,
             timeout=8.0,
