@@ -55,6 +55,10 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/t
 # Find in Files search & Command Palette coverage (offline + live AT-SPI2)
 CI=true python3 -m unittest -v e2e/test_gui_search_and_palette_offline.py
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_search_and_palette.py
+
+# clangd LSP diagnostics, editor navigation, formatting & View toggles (offline + live AT-SPI2)
+CI=true python3 -m unittest -v e2e/test_gui_lsp_and_editor_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_lsp_and_editor.py
 ```
 
 ## 3. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
