@@ -51,6 +51,10 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 # Real OpenMP/MPI execution, DISASM, Registers, Call Stack & Watch (offline + live AT-SPI2)
 CI=true python3 -m unittest -v e2e/test_gui_hpc_execution_offline.py
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_hpc_execution.py
+
+# Find in Files search & Command Palette coverage (offline + live AT-SPI2)
+CI=true python3 -m unittest -v e2e/test_gui_search_and_palette_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_search_and_palette.py
 ```
 
 ## 3. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
