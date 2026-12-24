@@ -80,7 +80,11 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/t
 CI=true python3 -m unittest -v e2e/test_gui_backend_and_matrix_offline.py
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_backend_and_matrix.py
 
-# Exhaustive 12-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# HPC tools (Memory View, Evaluator, MPI/OpenMP/Threads, Compare Ranks, Caliper, MI trace, patch safety)
+CI=true python3 -m unittest -v e2e/test_gui_hpc_tools_and_patching_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_hpc_tools_and_patching.py
+
+# Exhaustive 13-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```

@@ -1,0 +1,65 @@
+"""Offline unit tests for e2e/test_gui_hpc_tools_and_patching.py (no live display required)."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+E2E_DIR = Path(__file__).resolve().parent
+REPO_ROOT = E2E_DIR.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from e2e.test_gui_hpc_tools_and_patching import (  # noqa: E402
+    check_trace_sanitized,
+    find_caliper_fixtures,
+    verify_evaluator_output,
+)
+
+
+class TestGuiHpcToolsAndPatchingOffline(unittest.TestCase):
+    """Covers Caliper fixture discovery, trace sanitization checks, and evaluator token verification."""
+
+    def test_find_caliper_fixtures_empty_and_populated(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-cali-disc-") as tmp:
+            root = Path(tmp)
+            self.assertEqual(find_caliper_fixtures(root), [])
+
+            nested = root / "hpc" / "caliper"
+            nested.mkdir(parents=True, exist_ok=True)
+            (nested / "matmul.cali").write_text("cali_version=2\n", encoding="utf-8")
+            (nested / "notes.txt").write_text("ignore me\n", encoding="utf-8")
+            (root / "top_level.cali").write_text("cali_version=2\n", encoding="utf-8")
+
+            found = find_caliper_fixtures(root)
+            rels = [p.relative_to(root).as_posix() for p in found]
+            self.assertEqual(rels, ["hpc/caliper/matmul.cali", "top_level.cali"])
+
+    def test_check_trace_sanitized_flags_user_home_and_accepts_redacted_trace(self) -> None:
+        leaked_path = "/" + "home" + "/alice/Projects/secret/main.c"
+        dirty_trace = f'~"#0 main () at {leaked_path}:12\\n"\n'
+        ok_dirty, leaks = check_trace_sanitized(dirty_trace)
+        self.assertFalse(ok_dirty)
+        self.assertGreaterEqual(len(leaks), 1)
+        self.assertIn("alice", leaks[0])
+
+        clean_trace = (
+            "# GridLock Sanitized GDB/MI Trace\n"
+            '~"#0 main () at <HOME>/Projects/gridlock-testbed/hpc/c/mpi_halo.c:42\\n"\n'
+            '100^done,value="3"\n'
+        )
+        ok_clean, leaks_clean = check_trace_sanitized(clean_trace)
+        self.assertTrue(ok_clean)
+        self.assertEqual(leaks_clean, [])
+
+    def test_verify_evaluator_output_matches_expected_tokens(self) -> None:
+        self.assertTrue(verify_evaluator_output("1 + 2\n  => $1 = 3\n", "3"))
+        self.assertTrue(verify_evaluator_output("Rank 0: argc = 1 (int)", "1"))
+        self.assertFalse(verify_evaluator_output("1 + 2\n  => 42\n", "3"))
+        self.assertFalse(verify_evaluator_output("", "3"))
+
+
+if __name__ == "__main__":
+    unittest.main()
