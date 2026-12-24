@@ -85,3 +85,6 @@ Run `./scripts/reset_testbed.sh` before starting a fresh test pass.
 - [ ] **OpenMP Runtime Parity**: verify thread/barrier/task inspection across `omp-libgomp` (GNU `libgomp`) and `omp-libomp` (LLVM `libomp` / OMPD).
 - [ ] **Local Transport Matrix**: verify `ompi-ucx-local` (`UCX_TLS=sm,tcp,self`) and `ompi-ofi-local` (`FI_PROVIDER`) smoke runs complete cleanly without hangs.
 - [ ] **Headless `--batch-script` Assertions**: run `.gridlock/batch_smoke.lua` via `--batch-script` (or `--gridlock <path>` in `scripts/run_matrix.sh`) and verify `BATCH_SMOKE_RESULT: PASS` on valid runs and non-zero exit with `BATCH_SMOKE_RESULT: FAIL (...)` when an assertion is intentionally mismatched.
+- [ ] **Headless Selenium AT-SPI GUI E2E**:
+  - [ ] Run `CI=true make gui-e2e-dry-run` and verify offline selector/path contract tests pass and prerequisite readiness prints cleanly.
+  - [ ] When `selenium-webdriver-at-spi-run`, `kwin_wayland`, and Python `Appium-Python-Client`/`selenium` are installed, run `./scripts/run_gui_e2e.sh --gridlock <path>` and verify `test_smoke_gui.py` validates Main Window, Run/Stop, Server Rack, and Git Dock via `ACCESSIBILITY_ID` (`objectName`).

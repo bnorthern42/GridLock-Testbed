@@ -142,6 +142,23 @@ GRIDLOCK_EXPECT_RANKS=4 GRIDLOCK_EXPECT_OMP_THREADS=2 \
   gridlock --batch-script .gridlock/batch_smoke.lua
 ```
 
+## Headless GUI E2E Testing (Selenium AT-SPI)
+
+A black-box Qt6 Widgets GUI E2E harness lives under `e2e/selenium_atspi/` and drives an unmodified `gridlock` binary via Linux AT-SPI2 (`ACCESSIBILITY_ID` / Qt `objectName`) inside a virtual `kwin_wayland` session using `selenium-webdriver-at-spi`:
+
+```bash
+# Run offline selector/path contract tests and print host readiness (READY vs SKIP)
+CI=true make gui-e2e-dry-run
+
+# Run live headless GUI E2E tests (gracefully skips live GUI if prerequisites are missing)
+CI=true make gui-e2e
+
+# Launch explicitly against a GridLock binary with optional WebM recording
+./scripts/run_gui_e2e.sh --gridlock /path/to/gridlock --record-video build/gui_e2e.webm
+```
+
+See [e2e/selenium_atspi/README.md](e2e/selenium_atspi/README.md) for Python venv setup and the Qt6 `setObjectName()` contract.
+
 ## Companion QA Documents
 
 - [CHECKLIST.md](CHECKLIST.md): Button-by-button and pane-by-pane GridLock QA pass/fail checklist.
