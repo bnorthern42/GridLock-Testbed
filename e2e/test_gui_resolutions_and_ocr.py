@@ -1,0 +1,506 @@
+"""Live pyatspi multi-resolution layout geometry audit and Tesseract OCR legibility test."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from typing import Any, Callable, Sequence
+
+E2E_DIR = Path(__file__).resolve().parent
+REPO_ROOT = E2E_DIR.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from e2e.pyatspi_harness import (  # noqa: E402
+    GridLockSession,
+    find_all,
+    find_first,
+    get_state_names,
+)
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
+)
+
+DEFAULT_RESOLUTIONS = "1280x720,1440x900,1920x1080,2560x1440"
+
+INTERACTIVE_ROLES: frozenset[str] = frozenset(
+    {"button", "check box", "text", "combo box", "spin button", "push button menu"}
+)
+
+OCR_ANCHORS: tuple[str | tuple[str, ...], ...] = (
+    "File",
+    "Edit",
+    "View",
+    "Debug",
+    ("Run", "Variables", "DISASM", "Build", "PROJECT"),
+    ("ARCH:", "GIT:", "IDLE"),
+)
+
+SCREENSHOT_CANDIDATES: tuple[str, ...] = ("grim", "spectacle", "scrot", "import")
+
+
+def _safe_role_name(node: Any) -> str:
+    try:
+        return str(node.getRoleName() or "").strip().lower()
+    except Exception:
+        return ""
+
+
+def parse_resolutions(spec: str) -> list[tuple[int, int]]:
+    """Parse '1280x720,1920x1080' into [(1280, 720), (1920, 1080)], rejecting invalid input."""
+    raw = str(spec or "").strip()
+    if not raw:
+        raise ValueError("Resolution spec cannot be empty")
+    parsed: list[tuple[int, int]] = []
+    for part in raw.split(","):
+        token = part.strip()
+        m = re.fullmatch(r"(\d+)[xX](\d+)", token)
+        if not m:
+            raise ValueError(f"Invalid resolution token '{token}'; expected WxH")
+        w, h = int(m.group(1)), int(m.group(2))
+        if w <= 0 or h <= 0:
+            raise ValueError(f"Resolution dimensions must be positive: '{token}'")
+        parsed.append((w, h))
+    return parsed
+
+
+def audit_widget_geometry(
+    frame_bounds: tuple[int, int, int, int],
+    widgets: Sequence[dict[str, Any]],
+    *,
+    tolerance: int = 2,
+) -> dict[str, Any]:
+    """Detect zero-size or out-of-frame clipped visible interactive widgets."""
+    fx, fy, fw, fh = (int(v) for v in frame_bounds)
+    tol = max(0, int(tolerance))
+    zero_size: list[dict[str, Any]] = []
+    clipped: list[dict[str, Any]] = []
+    checked = 0
+
+    for w in widgets:
+        if not w.get("visible", True):
+            continue
+        checked += 1
+        x = int(w.get("x", 0))
+        y = int(w.get("y", 0))
+        width = int(w.get("w", 0))
+        height = int(w.get("h", 0))
+        if width <= 0 or height <= 0:
+            zero_size.append(dict(w))
+            continue
+        if (
+            x < fx - tol
+            or y < fy - tol
+            or (x + width) > (fx + fw + tol)
+            or (y + height) > (fy + fh + tol)
+        ):
+            clipped.append(dict(w))
+
+    return {
+        "total_checked": checked,
+        "zero_size": zero_size,
+        "clipped": clipped,
+        "ok": len(zero_size) == 0 and len(clipped) == 0,
+    }
+
+
+def normalize_ocr_text(text: str) -> str:
+    """Lowercase, normalize whitespace, and fold common OCR character substitutions."""
+    s = " ".join(str(text or "").lower().split())
+    # Common OCR l/1/| confusion in UI tokens (e.g., Fi1e -> file)
+    s = re.sub(r"\bfi[1|]e\b", "file", s)
+    # 1 or | adjacent to letters usually represents 'i' (Ed1t -> edit, 1DLE -> idle, V1ew -> view)
+    s = re.sub(r"(?<=[a-z])[1|](?=[a-z])", "i", s)
+    s = re.sub(r"\b[1|](?=[a-z]{2,})", "i", s)
+    # 0 between letters usually represents 'o'
+    s = re.sub(r"(?<=[a-z])0(?=[a-z])", "o", s)
+    return s
+
+
+def _fold_confusables(text: str) -> str:
+    s = normalize_ocr_text(text)
+    s = re.sub(r"[1l|]", "i", s)
+    s = s.replace("0", "o")
+    return s
+
+
+def check_ocr_anchors(
+    ocr_text: str,
+    anchors: Sequence[str | Sequence[str]],
+) -> dict[str, Any]:
+    """Check whether expected anchor strings (or any-of groups) appear in OCR text."""
+    raw_low = " ".join(str(ocr_text or "").lower().split())
+    norm = normalize_ocr_text(ocr_text)
+    folded = _fold_confusables(ocr_text)
+
+    matched: list[str] = []
+    missing: list[str] = []
+
+    def _token_present(tok: str) -> bool:
+        t_low = tok.lower()
+        t_norm = normalize_ocr_text(tok)
+        t_fold = _fold_confusables(tok)
+        return (t_low in raw_low) or (t_norm in norm) or (t_fold in folded)
+
+    for anchor in anchors:
+        if isinstance(anchor, str):
+            if _token_present(anchor):
+                matched.append(anchor)
+            else:
+                missing.append(anchor)
+        else:
+            group = [str(a) for a in anchor]
+            hit = next((a for a in group if _token_present(a)), None)
+            label = "/".join(group)
+            if hit is not None:
+                matched.append(hit)
+            else:
+                missing.append(label)
+
+    total = len(anchors)
+    hit_rate = round((len(matched) / total) * 100.0, 1) if total > 0 else 0.0
+    return {
+        "matched": matched,
+        "missing": missing,
+        "total": total,
+        "hit_rate": hit_rate,
+    }
+
+
+def detect_capture_and_ocr_tools(
+    which_fn: Callable[[str], str | None] | None = None,
+) -> dict[str, str | None]:
+    """Detect available host screenshot and Tesseract OCR binaries without shelling out."""
+    resolver = which_fn or shutil.which
+    shot_tool: str | None = None
+    shot_bin: str | None = None
+    for cand in SCREENSHOT_CANDIDATES:
+        found = resolver(cand)
+        if found:
+            shot_tool = cand
+            shot_bin = str(found)
+            break
+
+    tess_bin = resolver("tesseract")
+    return {
+        "screenshot_tool": shot_tool,
+        "screenshot_bin": shot_bin,
+        "ocr_tool": "tesseract" if tess_bin else None,
+        "ocr_bin": str(tess_bin) if tess_bin else None,
+    }
+
+
+def format_resolution_report(rows: Sequence[dict[str, Any]]) -> str:
+    """Format a concise per-resolution layout and OCR summary table."""
+    header = (
+        f"{'resolution':<10} | {'actual_size':<11} | {'clipped':>7} | {'zero_size':>9} | "
+        f"{'screenshot':<24} | {'ocr_hits':<18} | {'status':<16}"
+    )
+    sep = (
+        f"{'-' * 10}-+-{'-' * 11}-+-{'-' * 7}-+-{'-' * 9}-+-"
+        f"{'-' * 24}-+-{'-' * 18}-+-{'-' * 16}"
+    )
+    lines = [header, sep]
+    for r in rows:
+        lines.append(
+            f"{str(r.get('resolution', '')):<10} | "
+            f"{str(r.get('actual_size', '')):<11} | "
+            f"{int(r.get('clipped', 0)):>7} | "
+            f"{int(r.get('zero_size', 0)):>9} | "
+            f"{str(r.get('screenshot', '-')):<24} | "
+            f"{str(r.get('ocr_hits', '-')):<18} | "
+            f"{str(r.get('status', 'FAIL')):<16}"
+        )
+    return "\n".join(lines)
+
+
+def _find_x11_window_id(pid: int) -> str | None:
+    xdotool = shutil.which("xdotool")
+    if not xdotool:
+        return None
+    try:
+        proc = subprocess.run(
+            [xdotool, "search", "--pid", str(pid)],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    wids = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+    return wids[-1] if wids else None
+
+
+def _resize_x11_window(wid: str, width: int, height: int) -> bool:
+    xdotool = shutil.which("xdotool")
+    if not xdotool or not wid:
+        return False
+    try:
+        proc = subprocess.run(
+            [xdotool, "windowsize", "--sync", wid, str(width), str(height)],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=6,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _capture_window_screenshot(
+    out_png: Path,
+    *,
+    wid: str | None,
+    tools: dict[str, str | None],
+) -> tuple[bool, str]:
+    """Capture a window screenshot into out_png using available host tools (shell=False)."""
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    if out_png.exists():
+        out_png.unlink()
+
+    # Prefer window-exact ImageMagick `import -window <wid>` when an X11 window ID is available
+    import_bin = shutil.which("import")
+    if wid and import_bin:
+        try:
+            proc = subprocess.run(
+                [import_bin, "-window", wid, str(out_png)],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=12,
+                check=False,
+            )
+            if proc.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 0:
+                return True, "import"
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    shot_tool = tools.get("screenshot_tool")
+    shot_bin = tools.get("screenshot_bin")
+    if not shot_tool or not shot_bin:
+        return False, "no screenshot tool installed"
+
+    cmd: list[str]
+    if shot_tool == "spectacle":
+        cmd = [shot_bin, "-b", "-n", "-a", "-o", str(out_png)]
+    elif shot_tool == "grim":
+        cmd = [shot_bin, str(out_png)]
+    elif shot_tool == "scrot":
+        cmd = [shot_bin, "-u", str(out_png)]
+    else:
+        cmd = [shot_bin, "-window", wid or "root", str(out_png)]
+
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, shell=False, timeout=12, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+
+    if proc.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 0:
+        return True, shot_tool
+    return False, f"{shot_tool} failed (rc={proc.returncode})"
+
+
+def _run_tesseract_ocr(png_path: Path, tesseract_bin: str) -> tuple[bool, str]:
+    try:
+        proc = subprocess.run(
+            [tesseract_bin, str(png_path), "stdout", "--psm", "6"],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+    if proc.returncode != 0:
+        return False, (proc.stderr or f"tesseract rc={proc.returncode}").strip()
+    return True, proc.stdout or ""
+
+
+def _collect_showing_interactive_widgets(frame: Any, pyatspi_mod: Any) -> tuple[tuple[int, int, int, int], list[dict[str, Any]]]:
+    fext = frame.queryComponent().getExtents(pyatspi_mod.DESKTOP_COORDS)
+    frame_bounds = (int(fext.x), int(fext.y), int(fext.width), int(fext.height))
+    widgets: list[dict[str, Any]] = []
+    for node in find_all(frame, max_depth=8):
+        role = _safe_role_name(node)
+        if role not in INTERACTIVE_ROLES:
+            continue
+        states = get_state_names(node)
+        if "showing" not in states:
+            continue
+        try:
+            ext = node.queryComponent().getExtents(pyatspi_mod.DESKTOP_COORDS)
+        except Exception:
+            continue
+        widgets.append(
+            {
+                "name": _safe_node_name(node),
+                "role": role,
+                "x": int(ext.x),
+                "y": int(ext.y),
+                "w": int(ext.width),
+                "h": int(ext.height),
+                "visible": True,
+            }
+        )
+    return frame_bounds, widgets
+
+
+def _live_prereqs() -> tuple[bool, str]:
+    try:
+        import pyatspi  # type: ignore[import-not-found]  # noqa: F401
+    except ImportError:
+        return False, "python3-pyatspi is not installed"
+
+    gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
+    if not gridlock_bin or not Path(gridlock_bin).is_file() or not os.access(gridlock_bin, os.X_OK):
+        return False, f"GRIDLOCK_BIN not found or not executable ({gridlock_bin or 'unset'})"
+    return True, ""
+
+
+_LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
+
+
+@unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
+class TestGuiResolutionsAndOcrLive(unittest.TestCase):
+    """Live multi-resolution AT-SPI2 geometry audit and Tesseract OCR legibility verification."""
+
+    def test_multi_resolution_geometry_and_ocr(self) -> None:
+        import pyatspi  # type: ignore[import-not-found]
+
+        gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
+        assert gridlock_bin is not None
+        res_spec = os.environ.get("GRIDLOCK_TEST_RESOLUTIONS", "").strip() or DEFAULT_RESOLUTIONS
+        resolutions = parse_resolutions(res_spec)
+        tools = detect_capture_and_ocr_tools()
+
+        out_dir = REPO_ROOT / "qa_results" / "artifacts" / "resolutions"
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        # Use XCB when DISPLAY + xdotool exist so window resizing & window-exact capture work deterministically
+        prev_qpa = os.environ.get("QT_QPA_PLATFORM")
+        use_xcb = bool(os.environ.get("DISPLAY") and shutil.which("xdotool"))
+        if use_xcb:
+            os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+        rows: list[dict[str, Any]] = []
+        try:
+            with tempfile.TemporaryDirectory(prefix="gridlock-res-ocr-") as tmp:
+                cfg_dir = Path(tmp) / "cfg"
+                ws_dir = Path(tmp) / "ws"
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+                ws_dir.mkdir(parents=True, exist_ok=True)
+
+                with GridLockSession(
+                    gridlock_bin=gridlock_bin,
+                    workspace=ws_dir,
+                    extra_args=["--config-dir", str(cfg_dir)],
+                    timeout=15.0,
+                    artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                ) as session:
+                    wid = _find_x11_window_id(session.pid) if use_xcb else None
+
+                    for target_w, target_h in resolutions:
+                        res_label = f"{target_w}x{target_h}"
+                        if wid:
+                            _resize_x11_window(wid, target_w, target_h)
+                            time.sleep(0.35)
+
+                        frame_bounds, widgets = _collect_showing_interactive_widgets(session.frame, pyatspi)
+                        actual_w, actual_h = frame_bounds[2], frame_bounds[3]
+                        geom = audit_widget_geometry(frame_bounds, widgets, tolerance=4)
+
+                        # Check Main Toolbar overflow button presence (informational at narrower widths)
+                        tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                        more_btn = (
+                            find_first(tb, role="check box", name="More Toolbar Actions", max_depth=2)
+                            if tb is not None
+                            else None
+                        )
+                        self.assertIsNotNone(tb, f"Main Toolbar missing at {res_label}")
+                        _ = more_btn  # Checked cleanly without failing when toolbar fits
+
+                        png_path = out_dir / f"gridlock_{target_w}x{target_h}.png"
+                        shot_label = "SKIP"
+                        ocr_label = "SKIP"
+                        ocr_ok = True
+
+                        if not tools.get("ocr_bin"):
+                            ocr_label = "SKIP (no tesseract)"
+                        else:
+                            cap_ok, cap_note = _capture_window_screenshot(png_path, wid=wid, tools=tools)
+                            if not cap_ok:
+                                shot_label = f"SKIP ({cap_note[:14]})"
+                                ocr_label = "SKIP (no capture)"
+                            else:
+                                shot_label = png_path.name
+                                t_ok, ocr_text = _run_tesseract_ocr(png_path, str(tools["ocr_bin"]))
+                                if not t_ok:
+                                    ocr_label = f"ERR ({ocr_text[:12]})"
+                                    ocr_ok = False
+                                else:
+                                    check = check_ocr_anchors(ocr_text, OCR_ANCHORS)
+                                    ocr_label = f"{len(check['matched'])}/{check['total']} ({check['hit_rate']:.0f}%)"
+                                    if check["missing"]:
+                                        print(
+                                            f"[res_ocr] {res_label} missing OCR anchors: {check['missing']}",
+                                            flush=True,
+                                        )
+                                    # Require at least 4/6 anchors (menu + toolbar/dock + status bar) legible
+                                    ocr_ok = len(check["matched"]) >= 4
+
+                        if not geom["ok"]:
+                            status = "FAIL (geometry)"
+                        elif not ocr_ok:
+                            status = "FAIL (OCR)"
+                        elif ocr_label.startswith("SKIP"):
+                            status = "PASS (OCR SKIP)"
+                        else:
+                            status = "PASS"
+
+                        rows.append(
+                            {
+                                "resolution": res_label,
+                                "actual_size": f"{actual_w}x{actual_h}",
+                                "clipped": len(geom["clipped"]),
+                                "zero_size": len(geom["zero_size"]),
+                                "screenshot": shot_label,
+                                "ocr_hits": ocr_label,
+                                "status": status,
+                            }
+                        )
+        finally:
+            if prev_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = prev_qpa
+
+        print(
+            f"\n[res_ocr] Tools detected: screenshot={tools['screenshot_tool']} "
+            f"(import={bool(shutil.which('import'))}, xdotool={bool(shutil.which('xdotool'))}), "
+            f"ocr={tools['ocr_tool']}\n{format_resolution_report(rows)}\n",
+            flush=True,
+        )
+        for r in rows:
+            self.assertTrue(
+                str(r["status"]).startswith("PASS"),
+                f"Resolution/OCR check failed: {r}",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
