@@ -1,0 +1,133 @@
+"""Offline unit tests for e2e/test_gui_plugins_and_snippets.py (no live display required)."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+E2E_DIR = Path(__file__).resolve().parent
+REPO_ROOT = E2E_DIR.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from e2e.test_gui_plugins_and_snippets import (  # noqa: E402
+    create_temp_lua_workspace,
+    detect_hot_reload_banner,
+    verify_plugin_reports_accessible,
+)
+
+
+class _MockStateVal:
+    def __init__(self, nick: str) -> None:
+        self.value_nick = nick
+
+    def __str__(self) -> str:
+        return self.value_nick
+
+
+class _MockStateSet:
+    def __init__(self, states: list[str]) -> None:
+        self._states = [_MockStateVal(s) for s in states]
+
+    def getStates(self) -> list[_MockStateVal]:
+        return list(self._states)
+
+
+class _MockNode:
+    def __init__(
+        self,
+        name: str,
+        role: str,
+        children: list[_MockNode] | None = None,
+        states: list[str] | None = None,
+    ) -> None:
+        self.name = name
+        self._role = role
+        self._children = children or []
+        self._states = _MockStateSet(states if states is not None else ["enabled"])
+
+    def getRoleName(self) -> str:
+        return self._role
+
+    @property
+    def childCount(self) -> int:
+        return len(self._children)
+
+    def __len__(self) -> int:
+        return len(self._children)
+
+    def __getitem__(self, idx: int) -> _MockNode:
+        return self._children[idx]
+
+    def getState(self) -> _MockStateSet:
+        return self._states
+
+
+class TestGuiPluginsAndSnippetsOffline(unittest.TestCase):
+    """Validates temp Lua/snippet workspace creation, Plugin Reports check, and Hot-Reload banner detection."""
+
+    def test_create_temp_lua_workspace_writes_valid_and_malformed_lua(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-lua-ws-") as tmp:
+            ws = create_temp_lua_workspace(tmp, valid=True)
+            self.assertTrue(ws["config_dir"].is_dir())
+            self.assertTrue(ws["workspace_dir"].is_dir())
+            self.assertTrue(ws["init_lua"].is_file())
+            self.assertTrue(ws["snippets_toml"].is_file())
+            self.assertTrue(ws["source_file"].is_file())
+            valid_lua = ws["init_lua"].read_text(encoding="utf-8")
+            self.assertIn("gridlock", valid_lua.lower())
+            self.assertNotIn("{{{", valid_lua)
+
+            bad = create_temp_lua_workspace(tmp, valid=False)
+            bad_lua = bad["init_lua"].read_text(encoding="utf-8")
+            self.assertIn("{{{", bad_lua)
+
+    def test_verify_plugin_reports_accessible_passes_and_rejects_incomplete_panel(self) -> None:
+        panel = _MockNode(
+            "Plugin Reports",
+            "panel",
+            [
+                _MockNode("Pop Out Plugin Reports", "button"),
+                _MockNode("PLUGIN REPORTS", "label"),
+                _MockNode("Close PLUGIN REPORTS", "button"),
+            ],
+        )
+        info = verify_plugin_reports_accessible(panel)
+        self.assertEqual(info["pop_out"].name, "Pop Out Plugin Reports")
+        self.assertEqual(info["close"].name, "Close PLUGIN REPORTS")
+
+        broken = _MockNode("Plugin Reports", "panel", [_MockNode("PLUGIN REPORTS", "label")])
+        with self.assertRaises(AssertionError):
+            verify_plugin_reports_accessible(broken)
+
+    def test_detect_hot_reload_banner_returns_only_hot_reload_button(self) -> None:
+        sb_with_banner = _MockNode(
+            "",
+            "status bar",
+            [
+                _MockNode("Hot-Reload Now", "button"),
+                _MockNode("Restart GridLock Now", "button"),
+            ],
+        )
+        btn = detect_hot_reload_banner(sb_with_banner)
+        self.assertIsNotNone(btn)
+        assert btn is not None
+        self.assertEqual(btn.name, "Hot-Reload Now")
+
+        sb_only_restart = _MockNode(
+            "",
+            "status bar",
+            [
+                _MockNode("Restart GridLock Now", "button"),
+            ],
+        )
+        self.assertIsNone(detect_hot_reload_banner(sb_only_restart))
+
+        sb_empty = _MockNode("", "status bar", [])
+        self.assertIsNone(detect_hot_reload_banner(sb_empty))
+
+
+if __name__ == "__main__":
+    unittest.main()

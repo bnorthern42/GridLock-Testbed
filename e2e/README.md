@@ -59,6 +59,10 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/t
 # clangd LSP diagnostics, editor navigation, formatting & View toggles (offline + live AT-SPI2)
 CI=true python3 -m unittest -v e2e/test_gui_lsp_and_editor_offline.py
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_lsp_and_editor.py
+
+# Isolated Lua init.lua reload, plugins dock & snippets UI (offline + live AT-SPI2)
+CI=true python3 -m unittest -v e2e/test_gui_plugins_and_snippets_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_plugins_and_snippets.py
 ```
 
 ## 3. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
