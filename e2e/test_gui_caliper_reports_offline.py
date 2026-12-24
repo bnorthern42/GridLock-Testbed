@@ -13,6 +13,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.test_gui_caliper_reports import (  # noqa: E402
+    verify_caliper_compare_deltas,
     verify_caliper_tab_populated,
     write_sample_caliper_file,
 )
@@ -50,8 +51,16 @@ class TestGuiCaliperReportsOffline(unittest.TestCase):
             valid_text = valid_path.read_text(encoding="utf-8")
             self.assertIn("mpi_halo_exchange", valid_text)
             self.assertIn("compute_stencil", valid_text)
-            self.assertIn("time.inclusive.duration", valid_text)
+            self.assertIn("avg#inclusive#sum#time.duration", valid_text)
+            self.assertIn("time.offset", valid_text)
             self.assertIn("__rec=ctx", valid_text)
+
+            cmp_path = write_sample_caliper_file(tmp_path, valid=True, variant="compare")
+            self.assertTrue(cmp_path.is_file())
+            self.assertNotEqual(valid_path, cmp_path)
+            cmp_text = cmp_path.read_text(encoding="utf-8")
+            self.assertIn("mpi_halo_exchange", cmp_text)
+            self.assertIn("0.950", cmp_text)
 
             bad_path = write_sample_caliper_file(tmp_path, valid=False)
             self.assertTrue(bad_path.is_file())
@@ -86,6 +95,35 @@ class TestGuiCaliperReportsOffline(unittest.TestCase):
         partial = _MockNode("", "table", [_MockNode("main/mpi_halo_exchange", "table cell")])
         with self.assertRaises(AssertionError):
             verify_caliper_tab_populated(partial, ["mpi_halo_exchange", "compute_stencil"])
+
+    def test_verify_caliper_compare_deltas_checks_regions_and_delta_percentages(self) -> None:
+        cmp_table = _MockNode(
+            "",
+            "table",
+            [
+                _MockNode("main/mpi_halo_exchange", "table cell"),
+                _MockNode("870.000", "table cell"),
+                _MockNode("1920.000", "table cell"),
+                _MockNode("+1050.000", "table cell"),
+                _MockNode("+120.7%", "table cell"),
+                _MockNode("main/compute_stencil", "table cell"),
+                _MockNode("3770.000", "table cell"),
+                _MockNode("4320.000", "table cell"),
+                _MockNode("+550.000", "table cell"),
+                _MockNode("+14.6%", "table cell"),
+            ],
+        )
+        res = verify_caliper_compare_deltas(cmp_table, ["mpi_halo_exchange", "compute_stencil"])
+        self.assertGreaterEqual(len(res["deltas"]), 2)
+        self.assertIn("+120.7%", res["deltas"])
+
+        no_deltas = _MockNode(
+            "",
+            "table",
+            [_MockNode("main/mpi_halo_exchange", "table cell"), _MockNode("main/compute_stencil", "table cell")],
+        )
+        with self.assertRaises(AssertionError):
+            verify_caliper_compare_deltas(no_deltas, ["mpi_halo_exchange", "compute_stencil"])
 
 
 if __name__ == "__main__":
