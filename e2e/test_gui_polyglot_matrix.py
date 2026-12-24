@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -230,7 +231,9 @@ class TestGuiPolyglotMatrixLive(unittest.TestCase):
                 cfg_dir.mkdir(parents=True, exist_ok=True)
                 ws_dir.mkdir(parents=True, exist_ok=True)
                 extra_args = [*spec["extra_args"], "--config-dir", str(cfg_dir)]
-                abs_target = (REPO_ROOT / spec["target"]).resolve()
+                src_target = (REPO_ROOT / spec["target"]).resolve()
+                iso_target = ws_dir / src_target.name
+                shutil.copy2(src_target, iso_target)
                 row = {
                     "language": spec["language"],
                     "target": spec["target"],
@@ -243,7 +246,7 @@ class TestGuiPolyglotMatrixLive(unittest.TestCase):
                 with GridLockSession(
                     gridlock_bin=gridlock_bin,
                     workspace=ws_dir,
-                    target=abs_target,
+                    target=iso_target,
                     extra_args=extra_args,
                     timeout=15.0,
                     artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",

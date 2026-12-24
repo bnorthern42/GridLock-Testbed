@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -227,10 +229,19 @@ class TestGuiHpcExecutionLive(unittest.TestCase):
             verify_target_present(session.frame, "hpc_c_mpi_halo (build/bin)")
 
     def test_02_openmp_breakpoint_stepping_disasm_and_registers(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="gridlock-hpc-omp-")
+        self.addCleanup(tmp.cleanup)
+        cfg_dir = Path(tmp.name) / "cfg"
+        ws_dir = Path(tmp.name) / "ws"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        ws_dir.mkdir(parents=True, exist_ok=True)
+        iso_omp = ws_dir / "hpc_c_omp_parallel"
+        shutil.copy2((REPO_ROOT / "build" / "bin" / "hpc_c_omp_parallel").resolve(), iso_omp)
         with GridLockSession(
             gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
-            workspace=REPO_ROOT,
-            target="build/bin/hpc_c_omp_parallel",
+            workspace=ws_dir,
+            target=iso_omp,
+            extra_args=["--config-dir", str(cfg_dir)],
             timeout=15.0,
             artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
         ) as session:
@@ -246,6 +257,16 @@ class TestGuiHpcExecutionLive(unittest.TestCase):
                 run_btn = find_first(tb, role="button", name="Run", max_depth=2)
                 step_over = find_first(tb, role="button", name="Step Over", max_depth=2)
                 step_into = find_first(tb, role="push button menu", name="Step Into", max_depth=2)
+                if step_into is None:
+                    step_into = next(
+                        (
+                            n
+                            for n in find_all(tb, role="push button menu", max_depth=2)
+                            if find_first(n, role="menu item", name="Step Instruction (stepi)", max_depth=4)
+                            is not None
+                        ),
+                        None,
+                    )
                 self.assertIsNotNone(run_btn)
                 self.assertIsNotNone(step_over)
                 self.assertIsNotNone(step_into)
@@ -325,11 +346,19 @@ class TestGuiHpcExecutionLive(unittest.TestCase):
                 _stop_session_if_active(session.frame)
 
     def test_03_mpi_two_rank_merged_stack_watch_and_program_output(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="gridlock-hpc-mpi-")
+        self.addCleanup(tmp.cleanup)
+        cfg_dir = Path(tmp.name) / "cfg"
+        ws_dir = Path(tmp.name) / "ws"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        ws_dir.mkdir(parents=True, exist_ok=True)
+        iso_mpi = ws_dir / "hpc_c_mpi_halo"
+        shutil.copy2((REPO_ROOT / "build" / "bin" / "hpc_c_mpi_halo").resolve(), iso_mpi)
         with GridLockSession(
             gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
-            workspace=REPO_ROOT,
-            target="build/bin/hpc_c_mpi_halo",
-            extra_args=["--ranks", "2"],
+            workspace=ws_dir,
+            target=iso_mpi,
+            extra_args=["--ranks", "2", "--config-dir", str(cfg_dir)],
             timeout=15.0,
             artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
         ) as session:
