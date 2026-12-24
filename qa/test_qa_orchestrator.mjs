@@ -452,3 +452,83 @@ test("Web Dashboard GET / and GET /api/config expose GRIDLOCK_BIN input, profile
         cleanupTempWorkspace(dir);
     }
 });
+
+test("Web Dashboard GET /api/run/stream rejects invalid suite/profile, streams SSE start/log/done events, and wires EventSource + Stop Run in HTML", async () => {
+    const { dir, dbPath, artifactsDir } = makeTempWorkspace();
+    try {
+        const server = createDashboardServer({ dbPath, artifactsDir, runnerPath: RUNNER_PATH });
+        await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const address = server.address();
+        const port = typeof address === "object" && address ? address.port : 0;
+        assert.ok(port > 0);
+
+        try {
+            // 1. Validation guards
+            const badSuiteRes = await httpRequest(port, "GET", "/api/run/stream?suite=invalid");
+            assert.equal(badSuiteRes.statusCode, 400);
+
+            const badProfileRes = await httpRequest(
+                port,
+                "GET",
+                `/api/run/stream?suite=matrix&profile=${encodeURIComponent("../bad;id")}`
+            );
+            assert.equal(badProfileRes.statusCode, 400);
+
+            // 2. Live SSE streaming on fastest non-destructive suite (validate + dry_run=1)
+            const sseRes = await httpRequest(
+                port,
+                "GET",
+                "/api/run/stream?suite=validate&dry_run=1"
+            );
+            assert.equal(sseRes.statusCode, 200);
+            assert.match(String(sseRes.headers["content-type"]), /text\/event-stream/);
+
+            const blocks = sseRes.bodyText
+                .split(/\r?\n\r?\n/)
+                .map((b) => b.trim())
+                .filter(Boolean);
+            const events = [];
+            for (const block of blocks) {
+                let evName = "message";
+                const dataLines = [];
+                for (const line of block.split(/\r?\n/)) {
+                    if (line.startsWith("event:")) evName = line.slice(6).trim();
+                    else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+                }
+                if (dataLines.length > 0) {
+                    events.push({ event: evName, data: JSON.parse(dataLines.join("\n")) });
+                }
+            }
+
+            const startEv = events.find((e) => e.event === "start");
+            assert.ok(startEv, "Expected SSE 'start' event");
+            assert.equal(startEv.data.suite, "validate");
+
+            const logEvents = events.filter((e) => e.event === "log");
+            assert.ok(logEvents.length >= 1, "Expected at least one SSE 'log' event");
+            for (const le of logEvents) {
+                assert.ok(le.data.stream === "stdout" || le.data.stream === "stderr");
+                assert.equal(typeof le.data.chunk, "string");
+            }
+
+            const doneEv = events.find((e) => e.event === "done");
+            assert.ok(doneEv, "Expected SSE 'done' event");
+            assert.equal(doneEv.data.ok, true);
+            assert.equal(doneEv.data.exit_code, 0);
+            assert.equal(typeof doneEv.data.run_id, "number");
+            assert.ok(doneEv.data.run_id > 0);
+
+            // 3. UI wiring check for EventSource, status badge, and Stop Run button
+            const htmlRes = await httpRequest(port, "GET", "/");
+            assert.equal(htmlRes.statusCode, 200);
+            assert.match(htmlRes.bodyText, /new EventSource\(/);
+            assert.match(htmlRes.bodyText, /id="runStatus"/);
+            assert.match(htmlRes.bodyText, /id="stopBtn"/);
+            assert.match(htmlRes.bodyText, /Stop Run/);
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+        }
+    } finally {
+        cleanupTempWorkspace(dir);
+    }
+});

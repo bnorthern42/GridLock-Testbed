@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { openQaDb } from "./db.mjs";
@@ -112,6 +112,14 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     font-weight: 600;
   }
   button.primary:disabled { opacity: 0.6; cursor: wait; }
+  button.danger {
+    background: #b91c1c;
+    border-color: #991b1b;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  button.danger:disabled { opacity: 0.45; cursor: not-allowed; }
+  .stderr-chunk { color: #fca5a5; }
   main {
     padding: 1.25rem 1.5rem;
     max-width: 1440px;
@@ -239,6 +247,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 
     <label><input type="checkbox" id="dryRunCheck"> Dry Run</label>
     <button class="primary" id="runBtn" type="button">Run Suite</button>
+    <button class="danger" id="stopBtn" type="button" disabled>Stop Run</button>
     <span class="status-msg" id="runStatus"></span>
   </div>
 </header>
@@ -285,6 +294,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <script>
   let activeRunId = null;
   let activeCaseId = null;
+  let activeEventSource = null;
 
   function esc(str) {
     return String(str ?? "")
@@ -407,52 +417,128 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       "<h3>STDERR</h3><pre>" + esc(tc.stderr || "(empty)") + "</pre>";
   }
 
-  document.getElementById("runBtn").addEventListener("click", async () => {
-    const btn = document.getElementById("runBtn");
+  function setRunControlsBusy(busy) {
+    document.getElementById("runBtn").disabled = busy;
+    document.getElementById("stopBtn").disabled = !busy;
+  }
+
+  function appendLiveChunk(stream, chunk) {
+    const pre = document.getElementById("liveLogPre");
+    if (!pre) return;
+    const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 24;
+    const span = document.createElement("span");
+    if (stream === "stderr") {
+      span.className = "stderr-chunk";
+    }
+    span.textContent = chunk;
+    pre.appendChild(span);
+    if (atBottom) {
+      pre.scrollTop = pre.scrollHeight;
+    }
+  }
+
+  document.getElementById("stopBtn").addEventListener("click", () => {
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+    document.getElementById("runStatus").textContent = "Stopped";
+    setRunControlsBusy(false);
+  });
+
+  document.getElementById("runBtn").addEventListener("click", () => {
     const statusEl = document.getElementById("runStatus");
     const suite = document.getElementById("suiteSelect").value;
     const profile = document.getElementById("profileSelect").value;
     const gridlockBin = document.getElementById("gridlockBinInput").value.trim();
     const dryRun = document.getElementById("dryRunCheck").checked;
 
-    btn.disabled = true;
-    statusEl.textContent = "Running " + suite + (profile ? " (" + profile + ")" : "") + "...";
-    try {
-      const res = await fetch("/api/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          suite,
-          profile,
-          gridlock_bin: gridlockBin,
-          dry_run: dryRun,
-        }),
-      });
-      const out = await res.json();
-      const livePanel = document.getElementById("liveRunPanel");
-      const liveOut = document.getElementById("liveRunOutput");
-      livePanel.style.display = "block";
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
 
-      if (!res.ok) {
-        statusEl.textContent = "Error: " + (out.error || res.status);
-        liveOut.innerHTML = "<pre>" + esc(out.error || "Request failed") + "</pre>";
-      } else {
-        statusEl.textContent =
-          "Finished Run #" + out.run_id + " (exit=" + out.exit_code + ")";
-        liveOut.innerHTML =
-          "<div class='meta-bar'>Run #" + esc(out.run_id) + " | exit_code=" + esc(out.exit_code) + "</div>" +
-          "<h3>STDOUT</h3><pre>" + esc(out.stdout || "(empty)") + "</pre>" +
-          "<h3>STDERR</h3><pre>" + esc(out.stderr || "(empty)") + "</pre>";
+    const livePanel = document.getElementById("liveRunPanel");
+    const liveOut = document.getElementById("liveRunOutput");
+    livePanel.style.display = "block";
+    liveOut.innerHTML =
+      "<div class='meta-bar' id='liveRunMeta'>Streaming " + esc(suite) +
+      (profile ? " (" + esc(profile) + ")" : "") + "...</div>" +
+      "<pre id='liveLogPre'></pre>";
+
+    setRunControlsBusy(true);
+    statusEl.textContent = "Running...";
+
+    const params = new URLSearchParams();
+    params.set("suite", suite);
+    if (profile) params.set("profile", profile);
+    if (gridlockBin) params.set("gridlock_bin", gridlockBin);
+    if (dryRun) params.set("dry_run", "1");
+
+    const es = new EventSource("/api/run/stream?" + params.toString());
+    activeEventSource = es;
+
+    es.addEventListener("start", (ev) => {
+      try {
+        const info = JSON.parse(ev.data);
+        const meta = document.getElementById("liveRunMeta");
+        if (meta) {
+          meta.textContent =
+            "Suite: " + info.suite +
+            (info.profile ? " | Profile: " + info.profile : "") +
+            (info.dry_run ? " | Mode: dry-run" : " | Mode: live");
+        }
+      } catch {
+        // Ignore parse error
+      }
+    });
+
+    es.addEventListener("log", (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        appendLiveChunk(msg.stream, msg.chunk || "");
+      } catch {
+        appendLiveChunk("stdout", ev.data || "");
+      }
+    });
+
+    es.addEventListener("done", async (ev) => {
+      es.close();
+      if (activeEventSource === es) activeEventSource = null;
+      setRunControlsBusy(false);
+      try {
+        const done = JSON.parse(ev.data);
+        statusEl.textContent = done.ok
+          ? "Passed (exit 0)"
+          : "Failed (exit " + done.exit_code + ")";
         await loadRuns(true);
-        if (out.run_id) {
-          await selectRun(out.run_id);
+        if (done.run_id) {
+          await selectRun(done.run_id);
+        }
+      } catch {
+        statusEl.textContent = "Completed";
+        await loadRuns(true);
+      }
+    });
+
+    es.addEventListener("error", (ev) => {
+      if (ev && ev.data) {
+        try {
+          const err = JSON.parse(ev.data);
+          appendLiveChunk("stderr", "\n[error] " + (err.message || "stream error") + "\n");
+        } catch {
+          // Ignore
         }
       }
-    } catch (err) {
-      statusEl.textContent = "Request failed: " + err.message;
-    } finally {
-      btn.disabled = false;
-    }
+      if (activeEventSource === es) {
+        es.close();
+        activeEventSource = null;
+        setRunControlsBusy(false);
+        if (statusEl.textContent === "Running...") {
+          statusEl.textContent = "Stream disconnected";
+        }
+      }
+    });
   });
 
   loadConfig();
@@ -641,6 +727,156 @@ export function createDashboardServer(options = {}) {
                 } finally {
                     db.close();
                 }
+                return;
+            }
+
+            if (method === "GET" && rawPathOnly === "/api/run/stream") {
+                const rawQuery = qIndex >= 0 ? rawUrl.slice(qIndex + 1) : "";
+                const params = new URLSearchParams(rawQuery);
+                const suite = (params.get("suite") || "").trim();
+                if (!ALLOWED_SUITES.includes(suite)) {
+                    sendJson(res, 400, {
+                        error: `Invalid suite. Allowed suites: ${ALLOWED_SUITES.join(", ")}`,
+                    });
+                    return;
+                }
+
+                const rawProfile = (params.get("profile") || "").trim();
+                if (rawProfile && (!PROFILE_PATTERN.test(rawProfile) || rawProfile.includes(".."))) {
+                    sendJson(res, 400, {
+                        error: "Invalid profile: must contain only [a-zA-Z0-9._-] without '..'",
+                    });
+                    return;
+                }
+
+                const gridlockBin = (params.get("gridlock_bin") || "").trim();
+                const dryRunRaw = (params.get("dry_run") || "").trim().toLowerCase();
+                const dryRun = dryRunRaw === "1" || dryRunRaw === "true";
+
+                res.writeHead(200, {
+                    "Content-Type": "text/event-stream; charset=utf-8",
+                    "Cache-Control": "no-cache, no-transform",
+                    Connection: "keep-alive",
+                    "X-Accel-Buffering": "no",
+                });
+
+                let closed = false;
+                let childExited = false;
+                let killTimer = null;
+                let stdoutBuf = "";
+
+                const sendSse = (eventName, dataObj) => {
+                    if (closed || res.writableEnded) return;
+                    res.write(`event: ${eventName}\ndata: ${JSON.stringify(dataObj)}\n\n`);
+                };
+
+                const endStream = () => {
+                    if (closed) return;
+                    closed = true;
+                    if (!res.writableEnded) {
+                        res.end();
+                    }
+                };
+
+                sendSse("start", {
+                    suite,
+                    profile: rawProfile,
+                    dry_run: dryRun,
+                    gridlock_bin: gridlockBin,
+                });
+
+                const args = [
+                    runnerPath,
+                    "--suite",
+                    suite,
+                    "--db",
+                    dbPath,
+                    "--artifacts-dir",
+                    artifactsDir,
+                ];
+                if (rawProfile) {
+                    args.push("--profile", rawProfile);
+                }
+                if (gridlockBin) {
+                    args.push("--gridlock", gridlockBin);
+                }
+                if (dryRun) {
+                    args.push("--dry-run");
+                }
+
+                const childEnv = { ...process.env, CI: "true", GIT_PAGER: "cat" };
+                if (params.has("gridlock_bin")) {
+                    childEnv.GRIDLOCK_BIN = gridlockBin;
+                }
+
+                const child = spawn(process.execPath, args, {
+                    cwd: workspaceRoot,
+                    env: childEnv,
+                    shell: false,
+                });
+
+                const clearKillTimer = () => {
+                    if (killTimer) {
+                        clearTimeout(killTimer);
+                        killTimer = null;
+                    }
+                };
+
+                child.stdout.on("data", (buf) => {
+                    const text = buf.toString("utf8");
+                    stdoutBuf += text;
+                    sendSse("log", { stream: "stdout", chunk: text });
+                });
+
+                child.stderr.on("data", (buf) => {
+                    const text = buf.toString("utf8");
+                    sendSse("log", { stream: "stderr", chunk: text });
+                });
+
+                child.on("error", (err) => {
+                    childExited = true;
+                    clearKillTimer();
+                    sendSse("error", { message: err.message });
+                    endStream();
+                });
+
+                child.on("close", (code, signal) => {
+                    childExited = true;
+                    clearKillTimer();
+                    let runId = null;
+                    const idMatch = /Run ID\s*:\s*([0-9]+)/.exec(stdoutBuf);
+                    if (idMatch) {
+                        runId = Number(idMatch[1]);
+                    }
+                    sendSse("done", {
+                        ok: code === 0,
+                        exit_code: code,
+                        signal: signal || null,
+                        run_id: runId,
+                    });
+                    endStream();
+                });
+
+                res.on("close", () => {
+                    closed = true;
+                    if (!childExited) {
+                        try {
+                            child.kill("SIGTERM");
+                        } catch {
+                            // Ignore if already exited
+                        }
+                        killTimer = setTimeout(() => {
+                            if (!childExited) {
+                                try {
+                                    child.kill("SIGKILL");
+                                } catch {
+                                    // Ignore if already exited
+                                }
+                            }
+                        }, 2000);
+                        killTimer.unref();
+                    }
+                });
                 return;
             }
 

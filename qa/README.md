@@ -36,7 +36,17 @@ bazel run //qa:web_dashboard
 bazel run //qa:web_dashboard -- --host 127.0.0.1 --port 8090
 ```
 
-In the Web Dashboard, `GRIDLOCK_BIN` is pre-populated automatically via `GET /api/config` when the sibling `../Gridlock/bazel-bin/gridlock` binary is present. Select any suite (and optional Matrix Profile), click **Run Suite** to view immediate `stdout`/`stderr` output, or click any `PASS`, `FAIL`, or `SKIP` row in the Test Cases table to inspect full logs and captured PNG/WebM artifacts.
+In the Web Dashboard, `GRIDLOCK_BIN` is pre-populated automatically via `GET /api/config` when the sibling `../Gridlock/bazel-bin/gridlock` binary is present. Select any suite (and optional Matrix Profile), click **Run Suite** to stream live `stdout`/`stderr` line-by-line via Server-Sent Events (`GET /api/run/stream`), click **Stop Run** to cancel an in-progress suite cleanly (`SIGTERM` with `SIGKILL` fallback), or click any `PASS`, `FAIL`, or `SKIP` row in the Test Cases table to inspect full logs and captured PNG/WebM artifacts.
+
+## Live SSE Streaming API (`GET /api/run/stream`)
+
+- **Query parameters:** `suite` (`all|validate|matrix|lua|gui`), optional `profile` (`^[a-zA-Z0-9._-]+$`), optional `gridlock_bin`, optional `dry_run` (`1` or `true`).
+- **SSE Events (`text/event-stream`):**
+  - `event: start` -> `{ suite, profile, dry_run, gridlock_bin }`
+  - `event: log` -> `{ stream: "stdout" | "stderr", chunk }`
+  - `event: done` -> `{ ok, exit_code, signal, run_id }`
+  - `event: error` -> `{ message }`
+- **Cancellation:** Closing the `EventSource` (via **Stop Run** or client disconnect) sends `SIGTERM` to the spawned `qa_runner.mjs` process and escalates to `SIGKILL` after 2 seconds if still alive. `POST /api/run` remains available for single-request JSON automation.
 
 You can also invoke `./qa/qa_runner.mjs` and `./qa/web_dashboard.mjs` directly with `node` (Node.js 22.5+ / 24+).
 
