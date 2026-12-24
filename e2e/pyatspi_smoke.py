@@ -147,15 +147,34 @@ def _detect_git_commit(repo_root: Path) -> str:
     return "unknown"
 
 
-def _poll_gridlock_app(pyatspi_mod: Any, timeout_sec: float) -> Any | None:
+def _safe_app_pid(app: Any) -> int | None:
+    try:
+        fn = getattr(app, "get_process_id", None)
+        if callable(fn):
+            return int(fn())
+    except Exception:
+        return None
+    return None
+
+
+def _poll_gridlock_app(
+    pyatspi_mod: Any,
+    timeout_sec: float,
+    target_pid: int | None = None,
+) -> Any | None:
     deadline = time.monotonic() + timeout_sec
     while time.monotonic() < deadline:
         try:
             desktop = pyatspi_mod.Registry.getDesktop(0)
             for app in _safe_children(desktop):
-                app_name = _safe_node_name(app).lower()
-                if "gridlock" in app_name and len(_safe_children(app)) >= 1:
-                    return app
+                if target_pid is not None:
+                    app_pid = _safe_app_pid(app)
+                    if app_pid == target_pid and verify_main_window(app)[0]:
+                        return app
+                else:
+                    app_name = _safe_node_name(app).lower()
+                    if "gridlock" in app_name and verify_main_window(app)[0]:
+                        return app
         except Exception:
             # Ignore transient AT-SPI bus warnings (e.g. GetApplicationBusAddress)
             pass
@@ -218,6 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     status = "PASS"
     tree_payload: dict[str, Any] | None = None
     app_name = "(none)"
+    matched_pid: int | None = None
     total_nodes = 0
     unnamed_nodes = 0
 
@@ -249,20 +269,22 @@ def main(argv: list[str] | None = None) -> int:
                 text=True,
                 shell=False,
             )
-            app_node = _poll_gridlock_app(pyatspi_mod, args.timeout)
+            app_node = _poll_gridlock_app(pyatspi_mod, args.timeout, target_pid=proc.pid)
             if app_node is None:
                 status = "FAIL"
                 stderr_lines.append(
-                    f"[pyatspi_smoke] FAIL: Timed out after {args.timeout}s waiting for GridLock in AT-SPI2"
+                    f"[pyatspi_smoke] FAIL: Timed out after {args.timeout}s waiting for GridLock (pid={proc.pid}) in AT-SPI2"
                 )
             else:
                 app_name = _safe_node_name(app_node)
+                matched_pid = _safe_app_pid(app_node) or proc.pid
                 ok_win, win_msg = verify_main_window(app_node)
                 tree_dict, stats = dump_tree(app_node, max_depth=max(1, args.max_depth))
                 total_nodes = stats["total_nodes"]
                 unnamed_nodes = stats["unnamed_nodes"]
                 tree_payload = {
                     "app_name": app_name,
+                    "pid": matched_pid,
                     "main_window_ok": ok_win,
                     "main_window_message": win_msg,
                     "stats": stats,
@@ -335,6 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     print("", flush=True)
     print(f"Run ID: {run_id if run_id is not None else 'none'}", flush=True)
     print(f"app.name: {app_name}", flush=True)
+    print(f"pid: {matched_pid if matched_pid is not None else 'none'}", flush=True)
     print(f"total_nodes: {total_nodes}", flush=True)
     print(f"unnamed_nodes: {unnamed_nodes}", flush=True)
     print(f"status: {status}", flush=True)

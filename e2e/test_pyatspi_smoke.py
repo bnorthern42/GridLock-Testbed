@@ -16,6 +16,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.pyatspi_smoke import (  # noqa: E402
+    _poll_gridlock_app,
     dump_tree,
     resolve_gridlock_bin,
     verify_main_window,
@@ -26,13 +27,29 @@ from qa.db import open_qa_db  # noqa: E402
 class _MockNode:
     """Minimal mock mimicking a pyatspi.Accessible node."""
 
-    def __init__(self, name: str, role: str, children: list[_MockNode] | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        role: str,
+        children: list[_MockNode] | None = None,
+        pid: int | None = None,
+        raise_on_pid: bool = False,
+    ) -> None:
         self.name = name
         self._role = role
         self._children = children or []
+        self._pid = pid
+        self._raise_on_pid = raise_on_pid
 
     def getRoleName(self) -> str:
         return self._role
+
+    def get_process_id(self) -> int:
+        if self._raise_on_pid:
+            raise RuntimeError("stale AT-SPI2 peer")
+        if self._pid is None:
+            return -1
+        return self._pid
 
     @property
     def childCount(self) -> int:
@@ -175,6 +192,76 @@ class TestPyatspiSmoke(unittest.TestCase):
                 self.assertIn(tc["status"], ("PASS", "SKIP"))
                 self.assertIsInstance(tc["stdout"], str)
                 self.assertIsInstance(tc["stderr"], str)
+
+    def _make_mock_pyatspi(self, apps: list[_MockNode]):
+        desktop = _MockNode("desktop", "desktop frame", apps)
+
+        class _Registry:
+            @staticmethod
+            def getDesktop(_idx: int):
+                return desktop
+
+        class _Mod:
+            Registry = _Registry
+
+        return _Mod
+
+    def test_poll_gridlock_app_matches_target_pid_over_earlier_same_name_app(self) -> None:
+        older = _MockNode(
+            "gridlock",
+            "application",
+            [_MockNode("GridLock - old", "frame", [_MockNode("Menu", "menu bar")])],
+            pid=100,
+        )
+        spawned = _MockNode(
+            "gridlock",
+            "application",
+            [_MockNode("GridLock - new", "frame", [_MockNode("Menu", "menu bar")])],
+            pid=200,
+        )
+        mod = self._make_mock_pyatspi([older, spawned])
+        found = _poll_gridlock_app(mod, timeout_sec=0.05, target_pid=200)
+        self.assertIs(found, spawned)
+
+    def test_poll_gridlock_app_ignores_wrong_pid_without_name_fallback(self) -> None:
+        older = _MockNode(
+            "gridlock",
+            "application",
+            [_MockNode("GridLock - old", "frame", [_MockNode("Menu", "menu bar")])],
+            pid=100,
+        )
+        mod = self._make_mock_pyatspi([older])
+        found = _poll_gridlock_app(mod, timeout_sec=0.05, target_pid=200)
+        self.assertIsNone(found)
+
+    def test_poll_gridlock_app_skips_exception_in_get_process_id(self) -> None:
+        broken = _MockNode(
+            "gridlock",
+            "application",
+            [_MockNode("GridLock - stale", "frame", [_MockNode("Menu", "menu bar")])],
+            raise_on_pid=True,
+        )
+        spawned = _MockNode(
+            "gridlock",
+            "application",
+            [_MockNode("GridLock - live", "frame", [_MockNode("Menu", "menu bar")])],
+            pid=300,
+        )
+        mod = self._make_mock_pyatspi([broken, spawned])
+        found = _poll_gridlock_app(mod, timeout_sec=0.05, target_pid=300)
+        self.assertIs(found, spawned)
+
+    def test_poll_gridlock_app_falls_back_to_name_when_target_pid_is_none(self) -> None:
+        other = _MockNode("firefox", "application", [_MockNode("Browser", "frame")], pid=50)
+        app = _MockNode(
+            "GridLock",
+            "application",
+            [_MockNode("GridLock", "frame", [_MockNode("Menu", "menu bar")])],
+            pid=400,
+        )
+        mod = self._make_mock_pyatspi([other, app])
+        found = _poll_gridlock_app(mod, timeout_sec=0.05, target_pid=None)
+        self.assertIs(found, app)
 
 
 if __name__ == "__main__":
