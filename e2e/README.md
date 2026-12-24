@@ -96,7 +96,11 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/t
 CI=true python3 -m unittest -v e2e/test_gui_themes_offline.py
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_themes.py
 
-# Exhaustive 16-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Deep walkthrough of Execution Control Center (all sections/tabs + paused 2-rank MPI)
+CI=true python3 -m unittest -v e2e/test_gui_execution_center_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_execution_center.py
+
+# Exhaustive 17-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
