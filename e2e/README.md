@@ -84,7 +84,11 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/t
 CI=true python3 -m unittest -v e2e/test_gui_hpc_tools_and_patching_offline.py
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_hpc_tools_and_patching.py
 
-# Exhaustive 13-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Session persistence, layout recovery (ZEN/Redock/Reset), and negative error resilience (offline + live)
+CI=true python3 -m unittest -v e2e/test_gui_sessions_and_resilience_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_sessions_and_resilience.py
+
+# Exhaustive 14-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
