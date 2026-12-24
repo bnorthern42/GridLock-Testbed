@@ -14,9 +14,60 @@ if str(REPO_ROOT) not in sys.path:
 
 from e2e.test_gui_sessions_and_resilience import (  # noqa: E402
     detect_child_orphans,
+    find_visible_dialog,
     prepare_corrupt_config_dir,
     verify_session_file_created,
+    walk_and_trigger_menu,
 )
+
+
+class _MockStateVal:
+    def __init__(self, nick: str) -> None:
+        self.value_nick = nick
+
+    def __str__(self) -> str:
+        return self.value_nick
+
+
+class _MockStateSet:
+    def __init__(self, states: list[str]) -> None:
+        self._states = [_MockStateVal(s) for s in states]
+
+    def getStates(self) -> list[_MockStateVal]:
+        return list(self._states)
+
+
+class _MockNode:
+    def __init__(
+        self,
+        name: str,
+        role: str,
+        children: list[_MockNode] | None = None,
+        states: list[str] | None = None,
+    ) -> None:
+        self.name = name
+        self._role = role
+        self._children = children or []
+        self._states = _MockStateSet(states if states is not None else ["enabled"])
+
+    def getRoleName(self) -> str:
+        return self._role
+
+    def getState(self) -> _MockStateSet:
+        return self._states
+
+    @property
+    def childCount(self) -> int:
+        return len(self._children)
+
+    def getChildAtIndex(self, idx: int) -> _MockNode:
+        return self._children[idx]
+
+    def __len__(self) -> int:
+        return len(self._children)
+
+    def __getitem__(self, idx: int) -> _MockNode:
+        return self._children[idx]
 
 
 class TestGuiSessionsAndResilienceOffline(unittest.TestCase):
@@ -53,6 +104,85 @@ class TestGuiSessionsAndResilienceOffline(unittest.TestCase):
         self.assertEqual(detect_child_orphans(before, after_clean), [])
         leaked = detect_child_orphans(before, after_leaked)
         self.assertEqual(sorted(leaked), [(303, "mpirun"), (404, "prted")])
+
+    def test_find_visible_dialog_filters_by_title_and_visibility(self) -> None:
+        main_frame = _MockNode("GridLock", "frame", states=["enabled", "showing", "visible"])
+        hidden_dlg = _MockNode("Save Session Snapshot", "dialog", states=["enabled"])
+        other_dlg = _MockNode("Save Session", "dialog", states=["enabled", "showing", "visible"])
+        snap_dlg = _MockNode("Save Session Snapshot", "dialog", states=["enabled", "showing", "visible"])
+        app = _MockNode("gridlock", "application", [main_frame, hidden_dlg, other_dlg, snap_dlg])
+
+        found = find_visible_dialog(app, main_frame, title_contains="Save Session Snapshot")
+        self.assertIs(found, snap_dlg)
+        self.assertIsNone(find_visible_dialog(app, main_frame, title_contains="Nonexistent Dialog"))
+
+    def test_walk_and_trigger_menu_waits_for_lazy_submenu_population(self) -> None:
+        invoked: list[str] = []
+        leaf_item = _MockNode("Save Named Snapshot...", "menu item", states=["enabled", "showing"])
+
+        def _make_action(label: str, on_do=None):
+            class _Act:
+                nActions = 1
+
+                def getName(self, _i: int) -> str:
+                    return "Click"
+
+                def doAction(self, _i: int) -> bool:
+                    invoked.append(label)
+                    if on_do is not None:
+                        on_do()
+                    return True
+
+            return _Act()
+
+        leaf_item.queryAction = lambda: _make_action("Save Named Snapshot...")  # type: ignore[attr-defined]
+
+        # Popup starts empty; Session Snapshots populates it lazily after being triggered
+        popup = _MockNode("", "popup menu", [])
+        ss_item = _MockNode("Session Snapshots", "menu item", [popup])
+        ss_calls = {"n": 0}
+
+        def _populate_later() -> None:
+            ss_calls["n"] += 1
+            if leaf_item not in popup._children:
+                popup._children.append(leaf_item)
+
+        ss_item.queryAction = lambda: _make_action("Session Snapshots", _populate_later)  # type: ignore[attr-defined]
+
+        file_popup = _MockNode("", "popup menu", [])
+        file_item = _MockNode("File", "menu item", [file_popup])
+        file_item.queryAction = lambda: _make_action(
+            "File",
+            lambda: file_popup._children.append(ss_item) if ss_item not in file_popup._children else None,
+        )  # type: ignore[attr-defined]
+        menu_bar = _MockNode("", "menu bar", [file_item])
+
+        walk_and_trigger_menu(
+            menu_bar,
+            ("File", "Session Snapshots", "Save Named Snapshot..."),
+            step_timeout=1.0,
+            interval=0.01,
+        )
+        self.assertEqual(invoked, ["File", "Session Snapshots", "Save Named Snapshot..."])
+
+    def test_walk_and_trigger_menu_raises_timeout_on_missing_submenu_item(self) -> None:
+        file_item = _MockNode("File", "menu item", [])
+
+        class _NoopAct:
+            nActions = 1
+
+            def getName(self, _i: int) -> str:
+                return "Click"
+
+            def doAction(self, _i: int) -> bool:
+                return True
+
+        file_item.queryAction = lambda: _NoopAct()  # type: ignore[attr-defined]
+        menu_bar = _MockNode("", "menu bar", [file_item])
+
+        with self.assertRaises(TimeoutError) as ctx:
+            walk_and_trigger_menu(menu_bar, ("File", "Never Appears"), step_timeout=0.08, interval=0.01)
+        self.assertIn("Never Appears", str(ctx.exception))
 
 
 if __name__ == "__main__":

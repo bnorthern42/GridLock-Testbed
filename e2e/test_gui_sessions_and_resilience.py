@@ -10,7 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 E2E_DIR = Path(__file__).resolve().parent
 REPO_ROOT = E2E_DIR.parent
@@ -118,47 +118,132 @@ def _find_visible_dialogs(app: Any, main_frame: Any) -> list[Any]:
     return dialogs
 
 
+def find_visible_dialog(
+    app: Any,
+    main_frame: Any,
+    *,
+    title_contains: str | None = None,
+) -> Any | None:
+    """Return the first visible dialog (optionally matching case-insensitive title_contains)."""
+    needle = title_contains.strip().lower() if title_contains else None
+    for dlg in _find_visible_dialogs(app, main_frame):
+        if needle is None or needle in _safe_node_name(dlg).lower():
+            return dlg
+    return None
+
+
+def walk_and_trigger_menu(
+    menu_bar: Any,
+    menu_path: Sequence[str],
+    *,
+    step_timeout: float = 3.0,
+    interval: float = 0.05,
+) -> Any:
+    """Walk a Qt6 menu/submenu path waiting for lazy QMenu::aboutToShow population, then invoke leaf."""
+    if menu_bar is None:
+        raise AssertionError("Menu bar node is None")
+    path = [str(label) for label in menu_path if str(label)]
+    if not path:
+        raise ValueError("menu_path must not be empty")
+
+    cur = menu_bar
+    for idx, label in enumerate(path):
+        depth = 2 if idx == 0 else 5
+
+        def _find_child(parent_node: Any = cur, lbl: str = label, d: int = depth) -> Any | None:
+            found = find_first(parent_node, role="menu item", name=lbl, max_depth=d)
+            if found is None:
+                found = find_first(parent_node, role="menu", name=lbl, max_depth=d)
+            return found
+
+        nxt = wait_for(
+            _find_child,
+            timeout=step_timeout,
+            interval=interval,
+            description=f"menu entry '{label}' under '{' -> '.join(path[:idx]) or 'menu bar'}'",
+        )
+        cur = nxt
+        if idx < len(path) - 1:
+            try:
+                invoke_action(cur)
+            except Exception:
+                pass
+
+    invoke_action(cur)
+    return cur
+
+
 def _trigger_menu_subprocess(target_pid: int, *menu_path: str) -> subprocess.Popen[str]:
     snippet = "\n".join(
         [
             "import sys, pyatspi",
             "from e2e.pyatspi_smoke import _poll_gridlock_app",
-            "from e2e.pyatspi_harness import find_first, invoke_action",
+            "from e2e.pyatspi_harness import find_first, wait_for",
+            "from e2e.test_gui_sessions_and_resilience import walk_and_trigger_menu",
             "app = _poll_gridlock_app(pyatspi, 5.0, target_pid=int(sys.argv[1]))",
-            "cur = find_first(app[0], role='menu bar', max_depth=3)",
-            "path = sys.argv[2:]",
-            "for i, label in enumerate(path):",
-            "    depth = 2 if i == 0 else 5",
-            "    nxt = find_first(cur, role='menu item', name=label, max_depth=depth)",
-            "    if nxt is None:",
-            "        nxt = find_first(cur, role='menu', name=label, max_depth=depth)",
-            "    if nxt is None:",
-            "        sys.exit(3)",
-            "    cur = nxt",
-            "    if i < len(path) - 1:",
-            "        try:",
-            "            invoke_action(cur)",
-            "        except Exception:",
-            "            pass",
-            "invoke_action(cur)",
+            "mb = wait_for(lambda: find_first(app[0], role='menu bar', max_depth=3), timeout=3.0, interval=0.05, description='menu bar')",
+            "walk_and_trigger_menu(mb, sys.argv[2:], step_timeout=3.0, interval=0.05)",
         ]
     )
     return subprocess.Popen(
         [sys.executable, "-c", snippet, str(target_pid), *menu_path],
         cwd=str(REPO_ROOT),
         env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
         shell=False,
     )
 
 
-def _finish_helper(proc: subprocess.Popen[str]) -> None:
+def _finish_helper(proc: subprocess.Popen[str]) -> tuple[int | None, str]:
+    stderr_out = ""
     try:
-        proc.wait(timeout=3.0)
+        _, stderr_out = proc.communicate(timeout=3.0)
     except subprocess.TimeoutExpired:
         proc.kill()
-        proc.wait(timeout=2.0)
+        _, stderr_out = proc.communicate(timeout=2.0)
+    return proc.returncode, (stderr_out or "").strip()
+
+
+def _open_menu_dialog(
+    app: Any,
+    main_frame: Any,
+    target_pid: int,
+    *menu_path: str,
+    title_contains: str | None = None,
+    timeout: float = 6.0,
+    retries: int = 2,
+) -> tuple[Any, subprocess.Popen[str]]:
+    """Invoke a modal menu action in a helper subprocess and wait for its visible dialog."""
+    last_err = ""
+    attempts = max(1, int(retries))
+    for attempt in range(1, attempts + 1):
+        if _find_visible_dialogs(app, main_frame):
+            _dismiss_dialogs(app, main_frame)
+            time.sleep(0.15)
+        helper = _trigger_menu_subprocess(target_pid, *menu_path)
+        deadline = time.monotonic() + float(timeout)
+        while time.monotonic() < deadline:
+            dlg = find_visible_dialog(app, main_frame, title_contains=title_contains)
+            if dlg is not None:
+                return dlg, helper
+            rc = helper.poll()
+            if rc is not None:
+                _, err_txt = _finish_helper(helper)
+                # Re-check once in case dialog appeared right as helper exited
+                dlg = find_visible_dialog(app, main_frame, title_contains=title_contains)
+                if dlg is not None:
+                    return dlg, helper
+                last_err = f"attempt {attempt}/{attempts} helper rc={rc} stderr={err_txt!r}"
+                break
+            time.sleep(0.1)
+        else:
+            rc, err_txt = _finish_helper(helper)
+            last_err = f"attempt {attempt}/{attempts} timed out after {timeout:.1f}s (helper rc={rc} stderr={err_txt!r})"
+
+    label = title_contains or " -> ".join(menu_path)
+    raise TimeoutError(f"Timed out waiting for {label} dialog ({last_err})")
 
 
 def _dismiss_dialogs(app: Any, main_frame: Any) -> int:
@@ -264,10 +349,16 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 # Trigger File -> Save Session As... and save if Qt renders an in-app QFileDialog
                 save_helper = _trigger_menu_subprocess(session.pid, "File", "Save Session As...")
                 try:
-                    time.sleep(0.5)
-                    dlgs = _find_visible_dialogs(session.app, session.frame)
-                    if dlgs:
-                        dlg = dlgs[0]
+                    save_deadline = time.monotonic() + 2.5
+                    dlg = None
+                    while time.monotonic() < save_deadline:
+                        dlg = find_visible_dialog(session.app, session.frame, title_contains="Save Session")
+                        if dlg is not None:
+                            break
+                        if save_helper.poll() is not None:
+                            break
+                        time.sleep(0.1)
+                    if dlg is not None:
                         edits = find_all(dlg, role="text", max_depth=8)
                         save_btn = find_first(dlg, role="button", name="Save", max_depth=8)
                         if edits and save_btn is not None and is_enabled(save_btn):
@@ -283,20 +374,28 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                                 saved_session_path = explicit_save_target
                         else:
                             _dismiss_dialogs(session.app, session.frame)
+                            wait_for(
+                                lambda: len(_find_visible_dialogs(session.app, session.frame)) == 0,
+                                timeout=5.0,
+                                interval=0.1,
+                                description="Save Session As dialog dismissed",
+                            )
                 finally:
                     _finish_helper(save_helper)
 
                 # Always also save a named workspace snapshot (in-process QInputDialog -> .gridlock/sessions/<name>.toml)
-                snap_helper = _trigger_menu_subprocess(
-                    session.pid, "File", "Session Snapshots", "Save Named Snapshot..."
+                dlg, snap_helper = _open_menu_dialog(
+                    session.app,
+                    session.frame,
+                    session.pid,
+                    "File",
+                    "Session Snapshots",
+                    "Save Named Snapshot...",
+                    title_contains="Save Session Snapshot",
+                    timeout=6.0,
+                    retries=2,
                 )
                 try:
-                    dlg = wait_for(
-                        lambda: (ds[0] if (ds := _find_visible_dialogs(session.app, session.frame)) else None),
-                        timeout=5.0,
-                        interval=0.1,
-                        description="Save Session Snapshot dialog",
-                    )
                     edits = find_all(dlg, role="text", max_depth=6)
                     ok_btn = find_first(dlg, role="button", name="OK", max_depth=6)
                     self.assertGreater(len(edits), 0, "Expected text input in Save Session Snapshot dialog")
