@@ -195,9 +195,18 @@ def get_state_names(node: Any) -> set[str]:
         return names
 
     for st in raw_states:
-        text = str(st).strip().lower()
-        if text.startswith("state_"):
-            text = text[len("state_") :]
+        nick = getattr(st, "value_nick", None)
+        vname = getattr(st, "value_name", None)
+        if nick:
+            text = str(nick).strip().lower()
+        elif vname:
+            text = str(vname).strip().lower()
+        else:
+            text = str(st).strip().lower()
+        for prefix in ("atspi_state_", "state_"):
+            if text.startswith(prefix):
+                text = text[len(prefix) :]
+        text = text.replace("_", "-")
         if text:
             names.add(text)
     return names

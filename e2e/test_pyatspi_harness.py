@@ -258,6 +258,45 @@ class TestPyatspiHarness(unittest.TestCase):
         self.assertTrue(is_checked(rec_chk))
         self.assertFalse(is_checked(run_btn))
 
+    def test_state_helpers_handle_gi_enum_value_nick_and_value_name(self) -> None:
+        class _GiStateEnum:
+            def __init__(self, numeric: str, value_nick: str | None = None, value_name: str | None = None) -> None:
+                self._numeric = numeric
+                if value_nick is not None:
+                    self.value_nick = value_nick
+                if value_name is not None:
+                    self.value_name = value_name
+
+            def __str__(self) -> str:
+                return self._numeric
+
+        class _GiStateSet:
+            def __init__(self, vals: list[_GiStateEnum]) -> None:
+                self._vals = vals
+
+            def getStates(self) -> list[_GiStateEnum]:
+                return list(self._vals)
+
+        node_with_nick = _MockNode("SOURCE", "check box")
+        node_with_nick._states = _GiStateSet(  # type: ignore[assignment]
+            [
+                _GiStateEnum("8", value_nick="enabled", value_name="ATSPI_STATE_ENABLED"),
+                _GiStateEnum("4", value_nick="checked", value_name="ATSPI_STATE_CHECKED"),
+            ]
+        )
+        self.assertTrue(is_enabled(node_with_nick))
+        self.assertTrue(is_checked(node_with_nick))
+
+        node_with_name_only = _MockNode("Run", "button")
+        node_with_name_only._states = _GiStateSet(  # type: ignore[assignment]
+            [
+                _GiStateEnum("8", value_name="ATSPI_STATE_ENABLED"),
+            ]
+        )
+        self.assertIn("enabled", get_state_names(node_with_name_only))
+        self.assertTrue(is_enabled(node_with_name_only))
+        self.assertFalse(is_checked(node_with_name_only))
+
     def test_gridlock_session_lifecycle_pid_match_and_failure_artifact_capture(self) -> None:
         frame = self._build_sample_tree()
         app_node = _MockNode("gridlock", "application", [frame], pid=4242)
