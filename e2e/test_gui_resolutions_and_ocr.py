@@ -66,6 +66,8 @@ DOCK_MIN_WIDTH = 160
 DOCK_MIN_HEIGHT = 100
 CENTER_MIN_WIDTH = 360
 CENTER_MIN_HEIGHT = 200
+DEFAULT_TERMINAL_LOAD_TIMEOUT = 6.0
+SHELL_BASENAMES: frozenset[str] = frozenset({"bash", "zsh", "sh", "fish", "dash", "ksh", "tcsh", "csh"})
 
 
 def _safe_role_name(node: Any) -> str:
@@ -391,6 +393,156 @@ def format_tab_ocr_report(rows: Sequence[dict[str, Any]]) -> str:
     for r in rows:
         lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
     return "\n".join(lines)
+
+
+def _list_child_shell_commands(pid: int | None) -> list[str]:
+    """Return command lines of child shell processes spawned under pid."""
+    if not pid or pid <= 0:
+        return []
+    ps_bin = shutil.which("ps")
+    if not ps_bin:
+        return []
+    try:
+        proc = subprocess.run(
+            [ps_bin, "-o", "args=", "--ppid", str(pid)],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if proc.returncode != 0:
+        return []
+    shells: list[str] = []
+    for raw_line in (proc.stdout or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        first = line.split()[0].lstrip("-")
+        if Path(first).name.lower() in SHELL_BASENAMES:
+            shells.append(line)
+    return shells
+
+
+def _probe_terminal_state(frame: Any) -> dict[str, Any]:
+    """Inspect the active Terminal dock widget via AT-SPI2 for visibility and rendered text."""
+    if frame is None:
+        return {"widget_ready": False, "text": ""}
+
+    container: Any | None = None
+    new_tab_btn = find_first(frame, role="button", name="New Terminal Tab", max_depth=12)
+    if new_tab_btn is not None:
+        try:
+            container = new_tab_btn.parent
+        except Exception:
+            container = None
+    if container is None:
+        term_tabs = find_first(frame, role="page tab list", name_regex=r"^Terminal\s+\d+$", max_depth=12)
+        if term_tabs is not None:
+            try:
+                container = term_tabs.parent
+            except Exception:
+                container = None
+    if container is None:
+        return {"widget_ready": False, "text": ""}
+
+    term_node: Any | None = None
+    for role_cand in ("terminal", "text", "document text"):
+        found = find_first(container, role=role_cand, max_depth=8)
+        if found is not None:
+            term_node = found
+            break
+    if term_node is None:
+        return {"widget_ready": False, "text": ""}
+
+    states = get_state_names(term_node)
+    widget_ready = "showing" in states
+    if widget_ready:
+        try:
+            ext = term_node.queryComponent().getExtents(0)
+            if int(ext.width) <= 0 or int(ext.height) <= 0:
+                widget_ready = False
+        except Exception:
+            pass
+
+    text = ""
+    try:
+        ti = term_node.queryText()
+        count = int(ti.characterCount)
+        if count > 0:
+            text = str(ti.getText(0, min(count, 4096)) or "")
+    except Exception:
+        text = ""
+
+    return {"widget_ready": widget_ready, "text": text}
+
+
+def wait_for_terminal_loaded(
+    frame: Any,
+    *,
+    pid: int | None = None,
+    timeout: float = DEFAULT_TERMINAL_LOAD_TIMEOUT,
+    interval: float = 0.2,
+    probe_fn: Callable[[], dict[str, Any]] | None = None,
+    shell_children_fn: Callable[[], list[str]] | None = None,
+) -> dict[str, Any]:
+    """Wait up to timeout seconds for the Terminal widget to appear and render initial prompt/output."""
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    start = time.monotonic()
+    poll_interval = max(0.01, float(interval))
+    probe = probe_fn or (lambda: _probe_terminal_state(frame))
+    shells_probe = shell_children_fn or (lambda: _list_child_shell_commands(pid))
+
+    last_widget_ready = False
+    last_text = ""
+
+    while True:
+        state = probe() or {}
+        last_widget_ready = bool(state.get("widget_ready", False))
+        last_text = str(state.get("text", "") or "")
+        stripped = last_text.strip()
+        if last_widget_ready and stripped:
+            elapsed = round(time.monotonic() - start, 3)
+            return {
+                "loaded": True,
+                "timed_out": False,
+                "widget_ready": True,
+                "char_count": len(stripped),
+                "text_preview": stripped[:160],
+                "elapsed_s": elapsed,
+                "shell_children": shells_probe(),
+                "reason": "ok",
+            }
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(poll_interval)
+
+    elapsed = round(time.monotonic() - start, 3)
+    shells = shells_probe()
+    if not last_widget_ready:
+        reason = f"Terminal content widget did not become visible within {timeout:.1f}s timeout"
+    elif shells:
+        reason = (
+            f"Terminal stayed blank (0 chars rendered) after {timeout:.1f}s timeout "
+            f"despite running child shell(s): {shells}"
+        )
+    else:
+        reason = (
+            f"Terminal stayed blank (0 chars rendered, no child shell detected) "
+            f"after {timeout:.1f}s timeout"
+        )
+    return {
+        "loaded": False,
+        "timed_out": True,
+        "widget_ready": last_widget_ready,
+        "char_count": len(last_text.strip()),
+        "text_preview": last_text.strip()[:160],
+        "elapsed_s": elapsed,
+        "shell_children": shells,
+        "reason": reason,
+    }
 
 
 def format_resolution_report(rows: Sequence[dict[str, Any]]) -> str:
@@ -1104,7 +1256,24 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                             anchors = spec["anchors"]
 
                             _select_bottom_tab_with_category(session.frame, tab_name, cat_name)
-                            time.sleep(0.35)
+                            term_load: dict[str, Any] | None = None
+                            if tab_name == "Terminal":
+                                raw_to = os.environ.get("GRIDLOCK_TERMINAL_LOAD_TIMEOUT", "").strip()
+                                term_timeout = float(raw_to) if raw_to else DEFAULT_TERMINAL_LOAD_TIMEOUT
+                                term_load = wait_for_terminal_loaded(
+                                    session.frame,
+                                    pid=session.pid,
+                                    timeout=term_timeout,
+                                    interval=0.2,
+                                )
+                                print(
+                                    f"[tab_ocr] Terminal load wait: loaded={term_load['loaded']} "
+                                    f"elapsed={term_load['elapsed_s']:.2f}s chars={term_load['char_count']} "
+                                    f"shells={term_load['shell_children']} reason={term_load['reason']}",
+                                    flush=True,
+                                )
+                            else:
+                                time.sleep(0.35)
 
                             png_path = out_dir / f"tab_{slug}.png"
                             shot_label = "SKIP"
@@ -1133,6 +1302,10 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                                         missing_label = ", ".join(chk["missing"]) if chk["missing"] else "-"
                                         min_req = max(2, chk["total"] - 1)
                                         status = "PASS" if len(chk["matched"]) >= min_req else "FAIL (OCR)"
+
+                            if term_load is not None and not term_load["loaded"]:
+                                missing_label = term_load["reason"]
+                                status = "FAIL (terminal load timeout)"
 
                             rows.append(
                                 {

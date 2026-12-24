@@ -23,6 +23,7 @@ from e2e.test_gui_resolutions_and_ocr import (  # noqa: E402
     format_tab_ocr_report,
     normalize_ocr_text,
     parse_resolutions,
+    wait_for_terminal_loaded,
 )
 
 
@@ -271,6 +272,50 @@ class TestGuiResolutionsAndOcrOffline(unittest.TestCase):
         self.assertIn("tab_memory_view.png", table)
         self.assertIn("PASS (OCR SKIP)", table)
         self.assertEqual(len(table.splitlines()), 5)
+
+    def test_wait_for_terminal_loaded_succeeds_when_prompt_appears_before_timeout(self) -> None:
+        polls = iter(["", "   ", "user@host:~/ws$ "])
+        result = wait_for_terminal_loaded(
+            frame=None,
+            timeout=1.0,
+            interval=0.01,
+            probe_fn=lambda: {"widget_ready": True, "text": next(polls, "user@host:~/ws$ ")},
+            shell_children_fn=lambda: ["/usr/bin/zsh"],
+        )
+        self.assertTrue(result["loaded"])
+        self.assertFalse(result["timed_out"])
+        self.assertTrue(result["widget_ready"])
+        self.assertGreater(result["char_count"], 0)
+        self.assertIn("user@host", result["text_preview"])
+        self.assertEqual(result["shell_children"], ["/usr/bin/zsh"])
+
+    def test_wait_for_terminal_loaded_times_out_on_blank_terminal_with_running_shell(self) -> None:
+        result = wait_for_terminal_loaded(
+            frame=None,
+            timeout=0.08,
+            interval=0.02,
+            probe_fn=lambda: {"widget_ready": True, "text": ""},
+            shell_children_fn=lambda: ["/usr/bin/zsh"],
+        )
+        self.assertFalse(result["loaded"])
+        self.assertTrue(result["timed_out"])
+        self.assertTrue(result["widget_ready"])
+        self.assertEqual(result["char_count"], 0)
+        self.assertEqual(result["shell_children"], ["/usr/bin/zsh"])
+        self.assertIn("blank", result["reason"].lower())
+
+    def test_wait_for_terminal_loaded_times_out_when_widget_missing(self) -> None:
+        result = wait_for_terminal_loaded(
+            frame=None,
+            timeout=0.06,
+            interval=0.02,
+            probe_fn=lambda: {"widget_ready": False, "text": ""},
+            shell_children_fn=lambda: [],
+        )
+        self.assertFalse(result["loaded"])
+        self.assertTrue(result["timed_out"])
+        self.assertFalse(result["widget_ready"])
+        self.assertIn("widget", result["reason"].lower())
 
 
 if __name__ == "__main__":
