@@ -71,6 +71,14 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/t
 # Full 17-dialog menu audit (offline + live AT-SPI2)
 CI=true python3 -m unittest -v e2e/test_gui_all_dialogs_offline.py
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_all_dialogs.py
+
+# Polyglot 7-language debug smoke matrix (set GRIDLOCK_FULL_MATRIX=1 for every binary)
+CI=true python3 -m unittest -v e2e/test_gui_polyglot_matrix_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_polyglot_matrix.py
+
+# Exhaustive 11-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 ## 3. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)

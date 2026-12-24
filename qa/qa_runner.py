@@ -26,7 +26,16 @@ if str(FALLBACK_REPO_ROOT) not in sys.path:
 
 from qa.db import QaDatabase, open_qa_db  # noqa: E402
 
-ALLOWED_SUITES: tuple[str, ...] = ("all", "validate", "matrix", "lua", "gui", "pyatspi", "pyatspi-full")
+ALLOWED_SUITES: tuple[str, ...] = (
+    "all",
+    "validate",
+    "matrix",
+    "lua",
+    "gui",
+    "pyatspi",
+    "pyatspi-full",
+    "pyatspi-exhaustive",
+)
 PROFILE_PATTERN = re.compile(r"^[a-zA-Z0-9._-]+$")
 MATRIX_PROFILES: tuple[str, ...] = (
     "ompi5-pmix",
@@ -495,17 +504,21 @@ def _run_pyatspi_full_suite(
     db_path: Path,
     artifacts_dir: Path,
     timeout_sec: int,
+    mode: str = "full",
 ) -> None:
-    _log(f"[qa_runner] Running suite: pyatspi-full (dry_run={dry_run})")
+    suite_label = "pyatspi-exhaustive" if mode == "exhaustive" else "pyatspi-full"
+    _log(f"[qa_runner] Running suite: {suite_label} (dry_run={dry_run})")
     script = str(repo_root / "e2e" / "run_all_gui_tests.py")
     run_rel_dir = f"run_{run_id}"
     run_art_dir = artifacts_dir / run_rel_dir
     run_art_dir.mkdir(parents=True, exist_ok=True)
-    summary_json = run_art_dir / "pyatspi_full_summary.json"
+    summary_json = run_art_dir / f"{suite_label.replace('-', '_')}_summary.json"
 
     args = [
         sys.executable,
         script,
+        "--mode",
+        mode,
         "--workspace",
         str(repo_root),
         "--db",
@@ -523,7 +536,8 @@ def _run_pyatspi_full_suite(
     if dry_run:
         args.append("--dry-run")
 
-    rc, stdout, stderr, dur = _exec_cmd(args, cwd=repo_root, timeout_sec=(timeout_sec * 4) + 30)
+    suite_mult = 11 if mode == "exhaustive" else 4
+    rc, stdout, stderr, dur = _exec_cmd(args, cwd=repo_root, timeout_sec=(timeout_sec * suite_mult) + 60)
     recorded = 0
     if summary_json.is_file():
         try:
@@ -538,7 +552,7 @@ def _run_pyatspi_full_suite(
                     run_id=run_id,
                     suite="gui_e2e",
                     name=str(item["name"]),
-                    profile="pyatspi-full:dry-run" if dry_run else "pyatspi-full",
+                    profile=f"{suite_label}:dry-run" if dry_run else suite_label,
                     status=status,
                     duration_ms=int(item.get("duration_ms", 0)),
                     stdout=str(item.get("stdout", "")),
@@ -552,15 +566,15 @@ def _run_pyatspi_full_suite(
         db.insert_test_case(
             run_id=run_id,
             suite="gui_e2e",
-            name="pyatspi-full",
-            profile="pyatspi-full:dry-run" if dry_run else "pyatspi-full",
+            name=suite_label,
+            profile=f"{suite_label}:dry-run" if dry_run else suite_label,
             status="PASS" if rc == 0 else "FAIL",
             duration_ms=dur,
             stdout=stdout,
             stderr=stderr,
         )
 
-    _log(f"[qa_runner] Suite pyatspi-full finished (exit={rc}, suites={recorded or 1}, {dur} ms)")
+    _log(f"[qa_runner] Suite {suite_label} finished (exit={rc}, suites={recorded or 1}, {dur} ms)")
 
 
 def run_qa_orchestrator(
@@ -615,7 +629,11 @@ def run_qa_orchestrator(
             _run_pyatspi_suite(db, run_id, root, dry_run, resolved_gl, resolved_art, timeout_sec)
         if suite == "pyatspi-full":
             _run_pyatspi_full_suite(
-                db, run_id, root, dry_run, resolved_gl, resolved_db, resolved_art, timeout_sec
+                db, run_id, root, dry_run, resolved_gl, resolved_db, resolved_art, timeout_sec, mode="full"
+            )
+        if suite == "pyatspi-exhaustive":
+            _run_pyatspi_full_suite(
+                db, run_id, root, dry_run, resolved_gl, resolved_db, resolved_art, timeout_sec, mode="exhaustive"
             )
 
         total_ms = int((time.monotonic() - t0) * 1000)

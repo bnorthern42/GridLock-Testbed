@@ -38,6 +38,17 @@ GUI_SUITES: tuple[tuple[str, str], ...] = (
     ("test_gui_edge_cases", "e2e/test_gui_edge_cases.py"),
 )
 
+EXHAUSTIVE_GUI_SUITES: tuple[tuple[str, str], ...] = (
+    *GUI_SUITES,
+    ("test_gui_hpc_execution", "e2e/test_gui_hpc_execution.py"),
+    ("test_gui_search_and_palette", "e2e/test_gui_search_and_palette.py"),
+    ("test_gui_lsp_and_editor", "e2e/test_gui_lsp_and_editor.py"),
+    ("test_gui_plugins_and_snippets", "e2e/test_gui_plugins_and_snippets.py"),
+    ("test_gui_git_vcs", "e2e/test_gui_git_vcs.py"),
+    ("test_gui_all_dialogs", "e2e/test_gui_all_dialogs.py"),
+    ("test_gui_polyglot_matrix", "e2e/test_gui_polyglot_matrix.py"),
+)
+
 
 def _classify_unittest_result(returncode: int, combined_output: str) -> str:
     if returncode != 0:
@@ -58,9 +69,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--no-db", action="store_true", help="Skip SQLite persistence")
     parser.add_argument("--dry-run", action="store_true", help="Verify suites without launching live GUI")
-    parser.add_argument("--timeout", type=int, default=120, help="Per-suite timeout in seconds")
+    parser.add_argument(
+        "--mode",
+        default="full",
+        choices=("full", "exhaustive"),
+        help="Suite tier: 'full' (4 core suites) or 'exhaustive' (all 11 suites)",
+    )
+    parser.add_argument("--timeout", type=int, default=180, help="Per-suite timeout in seconds")
     parser.add_argument("--summary-json", default=None, help="Optional JSON summary output path")
     args = parser.parse_args(argv)
+
+    selected_suites = EXHAUSTIVE_GUI_SUITES if args.mode == "exhaustive" else GUI_SUITES
+    profile_base = "pyatspi-exhaustive" if args.mode == "exhaustive" else "pyatspi-full"
 
     workspace = Path(args.workspace).resolve() if args.workspace else resolve_workspace_root()
     db_path = Path(args.db).resolve() if args.db else (workspace / "qa_results" / "results.db")
@@ -83,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     t0_all = time.monotonic()
     suite_results: list[dict[str, Any]] = []
 
-    for suite_name, rel_path in GUI_SUITES:
+    for suite_name, rel_path in selected_suites:
         script_path = workspace / rel_path
         t0 = time.monotonic()
         if args.dry_run:
@@ -191,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
                     run_id=run_id,
                     suite="gui_e2e",
                     name=item["name"],
-                    profile="pyatspi-full:dry-run" if args.dry_run else "pyatspi-full",
+                    profile=f"{profile_base}:dry-run" if args.dry_run else profile_base,
                     status=item["status"],
                     duration_ms=item["duration_ms"],
                     stdout=item["stdout"],

@@ -288,6 +288,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <option value="gui">gui</option>
           <option value="pyatspi">pyatspi</option>
           <option value="pyatspi-full">pyatspi-full</option>
+          <option value="pyatspi-exhaustive">pyatspi-exhaustive</option>
         </select>
       </div>
       <div class="field">
