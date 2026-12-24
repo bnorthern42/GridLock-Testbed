@@ -1,0 +1,1259 @@
+#!/usr/bin/env python3
+"""Offline QA Report Generator with Inline SVG & Gnuplot Charts (qa/report_gen.py).
+
+Strictly Python 3 standard library plus optional system `gnuplot` CLI invocation
+(shell=False). Generates self-contained dark-mode HTML reports, structured JSON,
+flat CSV, and portable Gnuplot scripts/data/PNG charts directly from SQLite
+(qa_results/results.db) with zero external JS/CSS/CDN dependencies.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import html
+import io
+import json
+import math
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Sequence
+
+QA_DIR = Path(__file__).resolve().parent
+FALLBACK_REPO_ROOT = QA_DIR.parent
+if str(FALLBACK_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(FALLBACK_REPO_ROOT))
+
+from qa.db import QaDatabase, open_qa_db  # noqa: E402
+
+STATUS_COLORS: dict[str, str] = {
+    "PASS": "#22c55e",
+    "FAIL": "#ef4444",
+    "SKIP": "#f59e0b",
+}
+
+
+def resolve_workspace_root() -> Path:
+    ws = os.environ.get("BUILD_WORKSPACE_DIRECTORY", "").strip()
+    if ws:
+        return Path(ws).resolve()
+    return FALLBACK_REPO_ROOT.resolve()
+
+
+def _as_connection(conn_or_db: sqlite3.Connection | QaDatabase) -> sqlite3.Connection:
+    if isinstance(conn_or_db, QaDatabase):
+        conn = conn_or_db.conn
+    else:
+        conn = conn_or_db
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _safe_esc(value: Any) -> str:
+    return html.escape(str(value if value is not None else ""), quote=True)
+
+
+def _sanitize_gnuplot_str(value: Any, max_len: int = 36) -> str:
+    """Strip control/shell-sensitive characters before writing to a gnuplot script."""
+    text = str(value if value is not None else "")
+    text = re.sub(r"[\r\n\t\x00-\x1f\x7f]+", " ", text)
+    for ch in ("`", '"', "'", "\\", "$", ";"):
+        text = text.replace(ch, "_")
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > max_len:
+        text = text[: max_len - 3] + "..."
+    return text or "(unnamed)"
+
+
+def _parse_pipe_tables(test_cases: Sequence[dict[str, Any]]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Extract structured polyglot and dialog summary tables from test stdout when present."""
+    polyglot_rows: list[dict[str, str]] = []
+    dialog_rows: list[dict[str, str]] = []
+
+    for tc in test_cases:
+        stdout = str(tc.get("stdout") or "")
+        if "|" not in stdout:
+            continue
+        lines = [ln.strip() for ln in stdout.splitlines()]
+        mode: str | None = None
+        headers: list[str] = []
+
+        for line in lines:
+            if not line or "|" not in line:
+                mode = None
+                headers = []
+                continue
+            parts = [p.strip() for p in line.strip("|").split("|")]
+            if all(re.fullmatch(r"[-:\s]+", p or "-") for p in parts):
+                continue
+            lower_parts = [p.lower() for p in parts]
+
+            if {"language", "target", "status"}.issubset(set(lower_parts)):
+                mode = "polyglot"
+                headers = lower_parts
+                continue
+            if ("dialog_name" in lower_parts or "dialog" in lower_parts) and {
+                "opened",
+                "controls",
+                "closed",
+            }.issubset(set(lower_parts)):
+                mode = "dialog"
+                headers = ["dialog_name" if h == "dialog" else h for h in lower_parts]
+                continue
+
+            if mode == "polyglot" and len(parts) >= len(headers):
+                row = {headers[i]: parts[i] for i in range(len(headers))}
+                polyglot_rows.append(row)
+            elif mode == "dialog" and len(parts) >= len(headers):
+                row = {headers[i]: parts[i] for i in range(len(headers))}
+                dialog_rows.append(row)
+
+    return polyglot_rows, dialog_rows
+
+
+def compute_regression_diff(
+    prev_cases: Sequence[dict[str, Any]],
+    curr_cases: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    """Compare previous and current test cases to classify regressions, fixes, and duration deltas."""
+    prev_map: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for tc in prev_cases:
+        key = (str(tc.get("suite", "")), str(tc.get("name", "")), str(tc.get("profile", "")))
+        prev_map[key] = dict(tc)
+
+    regressions: list[dict[str, Any]] = []
+    fixed: list[dict[str, Any]] = []
+    new_cases: list[dict[str, Any]] = []
+    changed: list[dict[str, Any]] = []
+    entries: list[dict[str, Any]] = []
+    unchanged_count = 0
+    seen_keys: set[tuple[str, str, str]] = set()
+    total_duration_delta_ms = 0
+
+    for tc in curr_cases:
+        key = (str(tc.get("suite", "")), str(tc.get("name", "")), str(tc.get("profile", "")))
+        seen_keys.add(key)
+        curr_status = str(tc.get("status", ""))
+        curr_ms = int(tc.get("duration_ms", 0) or 0)
+        prev = prev_map.get(key)
+
+        if prev is None:
+            entry = {
+                "suite": key[0],
+                "name": key[1],
+                "profile": key[2],
+                "prev_status": None,
+                "curr_status": curr_status,
+                "classification": "NEW",
+                "duration_delta_ms": None,
+            }
+            new_cases.append(entry)
+            entries.append(entry)
+            continue
+
+        prev_status = str(prev.get("status", ""))
+        prev_ms = int(prev.get("duration_ms", 0) or 0)
+        delta_ms = curr_ms - prev_ms
+        total_duration_delta_ms += delta_ms
+
+        if prev_status == "PASS" and curr_status == "FAIL":
+            classification = "REGRESSION"
+        elif prev_status == "FAIL" and curr_status == "PASS":
+            classification = "FIXED"
+        elif prev_status == curr_status:
+            classification = "UNCHANGED"
+            unchanged_count += 1
+        else:
+            classification = "CHANGED"
+
+        entry = {
+            "suite": key[0],
+            "name": key[1],
+            "profile": key[2],
+            "prev_status": prev_status,
+            "curr_status": curr_status,
+            "classification": classification,
+            "duration_delta_ms": delta_ms,
+        }
+        entries.append(entry)
+        if classification == "REGRESSION":
+            regressions.append(entry)
+        elif classification == "FIXED":
+            fixed.append(entry)
+        elif classification == "CHANGED":
+            changed.append(entry)
+
+    removed_cases: list[dict[str, Any]] = []
+    for key, prev in prev_map.items():
+        if key not in seen_keys:
+            removed_cases.append(
+                {
+                    "suite": key[0],
+                    "name": key[1],
+                    "profile": key[2],
+                    "prev_status": str(prev.get("status", "")),
+                    "curr_status": None,
+                    "classification": "REMOVED",
+                    "duration_delta_ms": None,
+                }
+            )
+
+    return {
+        "regressions": regressions,
+        "fixed": fixed,
+        "changed": changed,
+        "new_cases": new_cases,
+        "removed_cases": removed_cases,
+        "unchanged_count": unchanged_count,
+        "total_duration_delta_ms": total_duration_delta_ms,
+        "entries": entries,
+    }
+
+
+def _fetch_cases_with_artifacts(
+    conn: sqlite3.Connection,
+    run_id: int,
+    suite: str | None = None,
+) -> list[dict[str, Any]]:
+    if suite:
+        tc_rows = conn.execute(
+            "SELECT * FROM test_cases WHERE run_id = ? AND suite = ? ORDER BY id ASC",
+            (int(run_id), suite),
+        ).fetchall()
+    else:
+        tc_rows = conn.execute(
+            "SELECT * FROM test_cases WHERE run_id = ? ORDER BY id ASC",
+            (int(run_id),),
+        ).fetchall()
+
+    art_rows = conn.execute(
+        """
+        SELECT a.*
+        FROM artifacts a
+        JOIN test_cases tc ON tc.id = a.test_case_id
+        WHERE tc.run_id = ?
+        ORDER BY a.id ASC
+        """,
+        (int(run_id),),
+    ).fetchall()
+
+    by_case: dict[int, dict[str, Any]] = {}
+    ordered: list[dict[str, Any]] = []
+    for row in tc_rows:
+        item = dict(row)
+        item["artifacts"] = []
+        by_case[int(item["id"])] = item
+        ordered.append(item)
+
+    for art in art_rows:
+        parent = by_case.get(int(art["test_case_id"]))
+        if parent is not None:
+            parent["artifacts"].append(dict(art))
+
+    return ordered
+
+
+def _find_previous_run_id(
+    conn: sqlite3.Connection,
+    run_id: int,
+    curr_suites: set[str],
+    suite_filter: str | None = None,
+) -> int | None:
+    prev_rows = conn.execute(
+        "SELECT id FROM runs WHERE id < ? ORDER BY id DESC LIMIT 30",
+        (int(run_id),),
+    ).fetchall()
+    if not prev_rows:
+        return None
+
+    if suite_filter:
+        for row in prev_rows:
+            pid = int(row["id"])
+            cnt = conn.execute(
+                "SELECT COUNT(*) AS c FROM test_cases WHERE run_id = ? AND suite = ?",
+                (pid, suite_filter),
+            ).fetchone()
+            if cnt and int(cnt["c"]) > 0:
+                return pid
+        return None
+
+    if curr_suites:
+        for row in prev_rows:
+            pid = int(row["id"])
+            s_rows = conn.execute(
+                "SELECT DISTINCT suite FROM test_cases WHERE run_id = ?",
+                (pid,),
+            ).fetchall()
+            prev_suites = {str(r["suite"]) for r in s_rows}
+            if prev_suites == curr_suites or (prev_suites & curr_suites):
+                return pid
+
+    return int(prev_rows[0]["id"])
+
+
+def build_run_metrics(
+    conn: sqlite3.Connection | QaDatabase,
+    run_id: int | None = None,
+    *,
+    suite: str | None = None,
+    trend_limit: int = 20,
+) -> dict[str, Any]:
+    """Compute run metrics, historical pass-rate trend, regression diff, and parsed tables."""
+    db_conn = _as_connection(conn)
+    suite_filter = (suite or "").strip() or None
+    clamped_limit = max(1, min(200, int(trend_limit)))
+
+    if run_id is None:
+        latest = db_conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+        if latest is None:
+            return {
+                "run_id": None,
+                "run": None,
+                "previous_run_id": None,
+                "suite_filter": suite_filter,
+                "pass_count": 0,
+                "fail_count": 0,
+                "skip_count": 0,
+                "total_count": 0,
+                "total_duration_ms": 0,
+                "pass_rate": 0.0,
+                "test_cases": [],
+                "trend": [],
+                "regression_diff": compute_regression_diff([], []),
+                "polyglot_summary": [],
+                "dialog_summary": [],
+            }
+        run_row = dict(latest)
+        resolved_id = int(run_row["id"])
+    else:
+        found = db_conn.execute("SELECT * FROM runs WHERE id = ?", (int(run_id),)).fetchone()
+        if found is None:
+            raise LookupError(f"Run {run_id} not found")
+        run_row = dict(found)
+        resolved_id = int(run_row["id"])
+
+    curr_cases = _fetch_cases_with_artifacts(db_conn, resolved_id, suite=suite_filter)
+    pass_count = sum(1 for tc in curr_cases if tc["status"] == "PASS")
+    fail_count = sum(1 for tc in curr_cases if tc["status"] == "FAIL")
+    skip_count = sum(1 for tc in curr_cases if tc["status"] == "SKIP")
+    total_count = len(curr_cases)
+
+    executed = pass_count + fail_count
+    pass_rate = round((pass_count / executed) * 100.0, 1) if executed > 0 else 0.0
+
+    case_duration_sum = sum(int(tc.get("duration_ms", 0) or 0) for tc in curr_cases)
+    if suite_filter is not None:
+        total_duration_ms = case_duration_sum
+    else:
+        run_dur = int(run_row.get("duration_ms", 0) or 0)
+        total_duration_ms = run_dur if run_dur > 0 else case_duration_sum
+
+    curr_suites = {str(tc["suite"]) for tc in curr_cases}
+    prev_run_id = _find_previous_run_id(db_conn, resolved_id, curr_suites, suite_filter=suite_filter)
+    prev_cases = (
+        _fetch_cases_with_artifacts(db_conn, prev_run_id, suite=suite_filter)
+        if prev_run_id is not None
+        else []
+    )
+    reg_diff = compute_regression_diff(prev_cases, curr_cases)
+
+    # Annotate test cases with regression classification for table/CSV convenience
+    diff_lookup = {
+        (e["suite"], e["name"], e["profile"]): e for e in reg_diff["entries"]
+    }
+    for tc in curr_cases:
+        d_entry = diff_lookup.get((str(tc["suite"]), str(tc["name"]), str(tc["profile"])))
+        tc["regression_status"] = d_entry["classification"] if d_entry else "NEW"
+        tc["duration_delta_ms"] = d_entry["duration_delta_ms"] if d_entry else None
+
+    # Historical trend across last N runs (oldest -> newest)
+    if suite_filter:
+        trend_rows = db_conn.execute(
+            """
+            SELECT
+                r.id AS run_id,
+                r.timestamp,
+                r.git_commit,
+                SUM(CASE WHEN tc.status = 'PASS' THEN 1 ELSE 0 END) AS pass_count,
+                SUM(CASE WHEN tc.status = 'FAIL' THEN 1 ELSE 0 END) AS fail_count,
+                SUM(CASE WHEN tc.status = 'SKIP' THEN 1 ELSE 0 END) AS skip_count,
+                COALESCE(SUM(tc.duration_ms), 0) AS duration_ms
+            FROM runs r
+            JOIN test_cases tc ON tc.run_id = r.id
+            WHERE tc.suite = ?
+            GROUP BY r.id
+            ORDER BY r.id DESC
+            LIMIT ?
+            """,
+            (suite_filter, clamped_limit),
+        ).fetchall()
+    else:
+        trend_rows = db_conn.execute(
+            """
+            SELECT
+                id AS run_id,
+                timestamp,
+                git_commit,
+                total_passed AS pass_count,
+                total_failed AS fail_count,
+                total_skipped AS skip_count,
+                duration_ms
+            FROM runs
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (clamped_limit,),
+        ).fetchall()
+
+    trend: list[dict[str, Any]] = []
+    for row in reversed(trend_rows):
+        p_cnt = int(row["pass_count"] or 0)
+        f_cnt = int(row["fail_count"] or 0)
+        s_cnt = int(row["skip_count"] or 0)
+        ex = p_cnt + f_cnt
+        rate = round((p_cnt / ex) * 100.0, 1) if ex > 0 else 0.0
+        trend.append(
+            {
+                "run_id": int(row["run_id"]),
+                "timestamp": str(row["timestamp"]),
+                "git_commit": str(row["git_commit"]),
+                "pass_count": p_cnt,
+                "fail_count": f_cnt,
+                "skip_count": s_cnt,
+                "pass_rate": rate,
+                "duration_ms": int(row["duration_ms"] or 0),
+            }
+        )
+
+    polyglot_summary, dialog_summary = _parse_pipe_tables(curr_cases)
+
+    return {
+        "run_id": resolved_id,
+        "run": run_row,
+        "previous_run_id": prev_run_id,
+        "suite_filter": suite_filter,
+        "pass_count": pass_count,
+        "fail_count": fail_count,
+        "skip_count": skip_count,
+        "total_count": total_count,
+        "total_duration_ms": total_duration_ms,
+        "pass_rate": pass_rate,
+        "test_cases": curr_cases,
+        "trend": trend,
+        "regression_diff": reg_diff,
+        "polyglot_summary": polyglot_summary,
+        "dialog_summary": dialog_summary,
+    }
+
+
+def render_svg_donut(
+    pass_count: int,
+    fail_count: int,
+    skip_count: int,
+    *,
+    title: str = "Pass / Fail / Skip Breakdown",
+) -> str:
+    """Render an offline inline SVG donut chart for test status counts."""
+    p = max(0, int(pass_count))
+    f = max(0, int(fail_count))
+    s = max(0, int(skip_count))
+    total = p + f + s
+    executed = p + f
+    pass_rate = round((p / executed) * 100.0, 1) if executed > 0 else 0.0
+
+    cx, cy, r = 92.0, 108.0, 56.0
+    circ = 2.0 * math.pi * r
+    segments: list[str] = []
+
+    if total == 0:
+        segments.append(
+            f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="#334155" stroke-width="20"/>'
+        )
+        center_main = "0%"
+        center_sub = "No tests"
+    else:
+        offset = 0.0
+        for label, count, color in (
+            ("PASS", p, STATUS_COLORS["PASS"]),
+            ("FAIL", f, STATUS_COLORS["FAIL"]),
+            ("SKIP", s, STATUS_COLORS["SKIP"]),
+        ):
+            if count <= 0:
+                continue
+            seg_len = (count / total) * circ
+            segments.append(
+                f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{color}" '
+                f'stroke-width="20" stroke-dasharray="{seg_len:.2f} {circ:.2f}" '
+                f'stroke-dashoffset="{-offset:.2f}" transform="rotate(-90 {cx} {cy})">'
+                f"<title>{label}: {count}</title></circle>"
+            )
+            offset += seg_len
+        center_main = f"{pass_rate:.1f}%"
+        center_sub = f"{total} total"
+
+    safe_title = _safe_esc(title)
+    return (
+        f'<svg viewBox="0 0 340 200" width="100%" height="200" role="img" aria-label="{safe_title}">'
+        f'<rect x="0" y="0" width="340" height="200" rx="10" fill="#0f172a"/>'
+        f'<text x="16" y="26" fill="#e2e8f0" font-size="13" font-weight="700">{safe_title}</text>'
+        + "".join(segments)
+        + f'<text x="{cx}" y="{cy + 4}" text-anchor="middle" fill="#f8fafc" font-size="19" font-weight="700">{_safe_esc(center_main)}</text>'
+        + f'<text x="{cx}" y="{cy + 22}" text-anchor="middle" fill="#94a3b8" font-size="11">{_safe_esc(center_sub)}</text>'
+        + f'<rect x="186" y="64" width="12" height="12" rx="3" fill="{STATUS_COLORS["PASS"]}"/>'
+        + f'<text x="206" y="74" fill="#cbd5e1" font-size="12">PASS: {p}</text>'
+        + f'<rect x="186" y="96" width="12" height="12" rx="3" fill="{STATUS_COLORS["FAIL"]}"/>'
+        + f'<text x="206" y="106" fill="#cbd5e1" font-size="12">FAIL: {f}</text>'
+        + f'<rect x="186" y="128" width="12" height="12" rx="3" fill="{STATUS_COLORS["SKIP"]}"/>'
+        + f'<text x="206" y="138" fill="#cbd5e1" font-size="12">SKIP: {s}</text>'
+        + "</svg>"
+    )
+
+
+def render_svg_duration_bars(
+    test_cases: Sequence[dict[str, Any]],
+    *,
+    max_bars: int = 12,
+    title: str = "Test Duration (seconds, slowest first)",
+) -> str:
+    """Render an offline horizontal SVG bar chart sorted slowest-first."""
+    sorted_cases = sorted(
+        test_cases,
+        key=lambda tc: (-int(tc.get("duration_ms", 0) or 0), str(tc.get("name", ""))),
+    )[: max(1, int(max_bars))]
+
+    safe_title = _safe_esc(title)
+    if not sorted_cases:
+        return (
+            f'<svg viewBox="0 0 540 120" width="100%" height="120" role="img" aria-label="{safe_title}">'
+            f'<rect x="0" y="0" width="540" height="120" rx="10" fill="#0f172a"/>'
+            f'<text x="16" y="26" fill="#e2e8f0" font-size="13" font-weight="700">{safe_title}</text>'
+            f'<text x="270" y="72" text-anchor="middle" fill="#94a3b8" font-size="12">No test cases recorded.</text>'
+            "</svg>"
+        )
+
+    row_h = 24
+    top_pad = 40
+    height = top_pad + len(sorted_cases) * row_h + 16
+    label_x = 16
+    bar_x = 200
+    bar_max_w = 265
+    max_ms = max(1, max(int(tc.get("duration_ms", 0) or 0) for tc in sorted_cases))
+
+    parts = [
+        f'<svg viewBox="0 0 540 {height}" width="100%" height="{height}" role="img" aria-label="{safe_title}">',
+        f'<rect x="0" y="0" width="540" height="{height}" rx="10" fill="#0f172a"/>',
+        f'<text x="16" y="25" fill="#e2e8f0" font-size="13" font-weight="700">{safe_title}</text>',
+    ]
+
+    for idx, tc in enumerate(sorted_cases):
+        y = top_pad + idx * row_h
+        ms = max(0, int(tc.get("duration_ms", 0) or 0))
+        secs = ms / 1000.0
+        raw_label = f"{tc.get('suite', '')}:{tc.get('name', '')}".strip(":")
+        if len(raw_label) > 26:
+            raw_label = raw_label[:23] + "..."
+        color = STATUS_COLORS.get(str(tc.get("status", "")), "#38bdf8")
+        bar_w = max(3.0, (ms / max_ms) * bar_max_w) if ms > 0 else 3.0
+
+        parts.append(
+            f'<text x="{label_x}" y="{y + 13}" fill="#cbd5e1" font-size="11">{_safe_esc(raw_label)}</text>'
+        )
+        parts.append(
+            f'<rect x="{bar_x}" y="{y + 2}" width="{bar_w:.1f}" height="14" rx="3" fill="{color}">'
+            f"<title>{_safe_esc(raw_label)}: {secs:.3f}s ({_safe_esc(tc.get('status', ''))})</title></rect>"
+        )
+        parts.append(
+            f'<text x="{bar_x + bar_max_w + 10}" y="{y + 13}" fill="#94a3b8" font-size="11">{secs:.2f}s</text>'
+        )
+
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def render_svg_trend_line(
+    trend: Sequence[dict[str, Any]],
+    *,
+    title: str = "Historical Pass-Rate Trend (%)",
+) -> str:
+    """Render an offline inline SVG polyline chart for historical run pass rates."""
+    safe_title = _safe_esc(title)
+    w, h = 540, 200
+    if not trend:
+        return (
+            f'<svg viewBox="0 0 {w} {h}" width="100%" height="{h}" role="img" aria-label="{safe_title}">'
+            f'<rect x="0" y="0" width="{w}" height="{h}" rx="10" fill="#0f172a"/>'
+            f'<text x="16" y="25" fill="#e2e8f0" font-size="13" font-weight="700">{safe_title}</text>'
+            f'<text x="{w // 2}" y="{h // 2 + 6}" text-anchor="middle" fill="#94a3b8" font-size="12">No run history available.</text>'
+            "</svg>"
+        )
+
+    left, right, top, bottom = 46.0, 22.0, 42.0, 32.0
+    plot_w = w - left - right
+    plot_h = h - top - bottom
+
+    parts = [
+        f'<svg viewBox="0 0 {w} {h}" width="100%" height="{h}" role="img" aria-label="{safe_title}">',
+        f'<rect x="0" y="0" width="{w}" height="{h}" rx="10" fill="#0f172a"/>',
+        f'<text x="16" y="25" fill="#e2e8f0" font-size="13" font-weight="700">{safe_title}</text>',
+    ]
+
+    for pct in (0, 50, 100):
+        gy = top + plot_h * (1.0 - pct / 100.0)
+        parts.append(
+            f'<line x1="{left:.1f}" y1="{gy:.1f}" x2="{w - right:.1f}" y2="{gy:.1f}" '
+            'stroke="#1e293b" stroke-width="1"/>'
+        )
+        parts.append(
+            f'<text x="{left - 8:.1f}" y="{gy + 4:.1f}" text-anchor="end" fill="#64748b" font-size="10">{pct}%</text>'
+        )
+
+    n = len(trend)
+    coords: list[tuple[float, float, dict[str, Any]]] = []
+    for idx, item in enumerate(trend):
+        rate = max(0.0, min(100.0, float(item.get("pass_rate", 0.0) or 0.0)))
+        x = left + (plot_w * 0.5 if n == 1 else (idx / (n - 1)) * plot_w)
+        y = top + plot_h * (1.0 - rate / 100.0)
+        coords.append((x, y, item))
+
+    poly_points = " ".join(f"{x:.1f},{y:.1f}" for x, y, _ in coords)
+    parts.append(
+        f'<polyline fill="none" stroke="#38bdf8" stroke-width="2.5" points="{poly_points}"/>'
+    )
+
+    label_step = max(1, math.ceil(n / 8))
+    for idx, (x, y, item) in enumerate(coords):
+        rate = float(item.get("pass_rate", 0.0) or 0.0)
+        dot_color = "#22c55e" if rate >= 99.9 else ("#f59e0b" if rate >= 50.0 else "#ef4444")
+        rid = item.get("run_id", idx + 1)
+        parts.append(
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{dot_color}" stroke="#0f172a" stroke-width="1.5">'
+            f"<title>Run #{_safe_esc(rid)}: {rate:.1f}%</title></circle>"
+        )
+        if idx % label_step == 0 or idx == n - 1:
+            parts.append(
+                f'<text x="{x:.1f}" y="{h - 10}" text-anchor="middle" fill="#94a3b8" font-size="10">#{_safe_esc(rid)}</text>'
+            )
+
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def generate_gnuplot_script(
+    metrics: dict[str, Any],
+    *,
+    output_prefix: str = "report_run_latest",
+    terminal: str = "pngcairo",
+) -> str:
+    """Build a self-contained dark-mode Gnuplot script using inline heredoc datablocks."""
+    run_id = metrics.get("run_id")
+    run_label = f"Run #{run_id}" if run_id is not None else "No Runs"
+    safe_prefix = re.sub(r"[^a-zA-Z0-9._-]", "_", output_prefix)
+
+    term_lower = terminal.lower()
+    if term_lower == "svg":
+        term_line = "set terminal svg size 1400,920 noenhanced font 'Sans,11' background rgb '#0b1120'"
+        out_file = f"{safe_prefix}_gnuplot.svg"
+    elif term_lower == "dumb":
+        term_line = "set terminal dumb size 100,34"
+        out_file = ""
+    else:
+        term_line = "set terminal pngcairo size 1400,920 noenhanced font 'Sans,11' background rgb '#0b1120'"
+        out_file = f"{safe_prefix}_gnuplot.png"
+
+    pass_cnt = int(metrics.get("pass_count", 0) or 0)
+    fail_cnt = int(metrics.get("fail_count", 0) or 0)
+    skip_cnt = int(metrics.get("skip_count", 0) or 0)
+    status_max = max(1, pass_cnt, fail_cnt, skip_cnt)
+
+    # Top 12 slowest test cases
+    sorted_cases = sorted(
+        metrics.get("test_cases") or [],
+        key=lambda tc: (-int(tc.get("duration_ms", 0) or 0), str(tc.get("name", ""))),
+    )[:12]
+    dur_lines: list[str] = []
+    max_dur_s = 0.1
+    if sorted_cases:
+        for idx, tc in enumerate(sorted_cases):
+            secs = max(0.0, int(tc.get("duration_ms", 0) or 0) / 1000.0)
+            max_dur_s = max(max_dur_s, secs)
+            lbl = _sanitize_gnuplot_str(f"{tc.get('suite', '')}:{tc.get('name', '')}".strip(":"), 24)
+            color_hex = STATUS_COLORS.get(str(tc.get("status", "")), "#38bdf8").lstrip("#")
+            dur_lines.append(f'{idx} "{lbl}" {secs:.4f} 0x{color_hex}')
+    else:
+        dur_lines.append('0 "(no tests)" 0.0000 0x64748b')
+
+    # Trend series
+    trend = metrics.get("trend") or []
+    trend_lines: list[str] = []
+    if trend:
+        for idx, item in enumerate(trend):
+            rid = _sanitize_gnuplot_str(f"#{item.get('run_id', idx + 1)}", 12)
+            rate = max(0.0, min(100.0, float(item.get("pass_rate", 0.0) or 0.0)))
+            trend_lines.append(f'{idx} "{rid}" {rate:.1f}')
+    else:
+        trend_lines.append('0 "#0" 0.0')
+
+    reg = metrics.get("regression_diff") or {}
+    reg_cnt = len(reg.get("regressions") or [])
+    fix_cnt = len(reg.get("fixed") or [])
+    pass_rate = float(metrics.get("pass_rate", 0.0) or 0.0)
+    dur_s = (int(metrics.get("total_duration_ms", 0) or 0)) / 1000.0
+    title_str = _sanitize_gnuplot_str(
+        f"GridLock QA Report - {run_label} | Pass Rate: {pass_rate:.1f}% | Duration: {dur_s:.2f}s | Regressions: {reg_cnt} | Fixed: {fix_cnt}",
+        120,
+    )
+
+    out_stmt = f"set output '{out_file}'" if out_file else "# stdout terminal"
+    lines = [
+        "# Auto-generated offline Gnuplot report script by qa/report_gen.py",
+        term_line,
+        out_stmt,
+        "set border lc rgb '#475569'",
+        "set key textcolor rgb '#e2e8f0'",
+        "set tics textcolor rgb '#cbd5e1'",
+        "set title textcolor rgb '#f8fafc'",
+        "set xlabel textcolor rgb '#94a3b8'",
+        "set ylabel textcolor rgb '#94a3b8'",
+        "set grid ytics lc rgb '#1e293b' lw 1",
+        "",
+        "$STATUS << EOD",
+        f'0 "PASS" {pass_cnt} 0x22c55e',
+        f'1 "FAIL" {fail_cnt} 0xef4444',
+        f'2 "SKIP" {skip_cnt} 0xf59e0b',
+        "EOD",
+        "",
+        "$DURATIONS << EOD",
+        *dur_lines,
+        "EOD",
+        "",
+        "$TREND << EOD",
+        *trend_lines,
+        "EOD",
+        "",
+        f'set multiplot title "{title_str}" font "Sans,14" textcolor rgb "#f8fafc"',
+        "",
+        "# Panel 1 (Top-Left): Status Breakdown",
+        "set origin 0.0, 0.50",
+        "set size 0.48, 0.45",
+        'set title "Pass / Fail / Skip Counts"',
+        "set style fill solid 0.85 border -1",
+        "set boxwidth 0.55",
+        "set xrange [-0.6:2.6]",
+        f"set yrange [0:{status_max * 1.25:.2f}]",
+        "set ylabel 'Test Cases'",
+        "unset xlabel",
+        "unset key",
+        "plot $STATUS using 1:3:4:xtic(2) with boxes lc rgb variable, \\",
+        "     $STATUS using 1:($3):3 with labels offset 0,0.8 tc rgb '#f8fafc' notitle",
+        "",
+        "# Panel 2 (Top-Right): Slowest Test Durations",
+        "set origin 0.49, 0.48",
+        "set size 0.50, 0.47",
+        "set bmargin 7",
+        'set title "Test Case Duration (seconds, slowest first)"',
+        "set boxwidth 0.65",
+        f"set xrange [-0.6:{max(0, len(dur_lines) - 1) + 0.6:.1f}]",
+        f"set yrange [0:{max_dur_s * 1.25:.4f}]",
+        "set ylabel 'Seconds'",
+        "set xtics rotate by -35 left font 'Sans,8'",
+        "plot $DURATIONS using 1:3:4:xtic(2) with boxes lc rgb variable notitle",
+        "",
+        "# Panel 3 (Bottom Full-Width): Historical Pass-Rate Trend",
+        "set bmargin",
+        "set origin 0.0, 0.02",
+        "set size 0.99, 0.44",
+        'set title "Historical Pass-Rate Trend (%)"',
+        "set xtics norotate center font 'Sans,10'",
+        f"set xrange [-0.5:{max(0, len(trend_lines) - 1) + 0.5:.1f}]",
+        "set yrange [0:108]",
+        "set xlabel 'Run ID'",
+        "set ylabel 'Pass Rate (%)'",
+        "plot $TREND using 1:3:xtic(2) with linespoints lw 2.5 pt 7 ps 1.4 lc rgb '#38bdf8' notitle, \\",
+        "     $TREND using 1:3:(sprintf('%.0f%%', $3)) with labels offset 0,0.9 tc rgb '#e2e8f0' font 'Sans,9' notitle",
+        "",
+        "unset multiplot",
+        "unset output",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _write_gnuplot_data_files(metrics: dict[str, Any], out_dir: Path, prefix: str) -> list[Path]:
+    """Write TSV .dat files alongside the .gp script for ad-hoc gnuplot exploration."""
+    durations_path = out_dir / f"{prefix}_durations.dat"
+    trend_path = out_dir / f"{prefix}_trend.dat"
+
+    sorted_cases = sorted(
+        metrics.get("test_cases") or [],
+        key=lambda tc: (-int(tc.get("duration_ms", 0) or 0), str(tc.get("name", ""))),
+    )
+    dur_rows = ["# index\tsuite\tname\tstatus\tduration_s"]
+    for idx, tc in enumerate(sorted_cases):
+        secs = max(0.0, int(tc.get("duration_ms", 0) or 0) / 1000.0)
+        s_name = _sanitize_gnuplot_str(tc.get("suite", ""), 32)
+        t_name = _sanitize_gnuplot_str(tc.get("name", ""), 64)
+        st = _sanitize_gnuplot_str(tc.get("status", ""), 12)
+        dur_rows.append(f"{idx}\t{s_name}\t{t_name}\t{st}\t{secs:.4f}")
+    durations_path.write_text("\n".join(dur_rows) + "\n", encoding="utf-8")
+
+    trend_rows = ["# index\trun_id\tpass_rate_pct\tduration_s"]
+    for idx, item in enumerate(metrics.get("trend") or []):
+        rid = int(item.get("run_id", idx + 1) or 0)
+        rate = float(item.get("pass_rate", 0.0) or 0.0)
+        secs = max(0.0, int(item.get("duration_ms", 0) or 0) / 1000.0)
+        trend_rows.append(f"{idx}\t{rid}\t{rate:.1f}\t{secs:.4f}")
+    trend_path.write_text("\n".join(trend_rows) + "\n", encoding="utf-8")
+
+    return [durations_path, trend_path]
+
+
+def render_gnuplot_reports(
+    metrics: dict[str, Any],
+    out_dir: str | Path,
+    *,
+    gnuplot_bin: str | None = None,
+    terminal: str = "pngcairo",
+) -> dict[str, Any]:
+    """Write .gp script + .dat files and render PNG/SVG chart when gnuplot is available."""
+    target_dir = Path(out_dir).resolve()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    run_id = metrics.get("run_id")
+    prefix = f"report_run_{run_id}" if run_id is not None else "report_run_latest"
+
+    script_text = generate_gnuplot_script(metrics, output_prefix=prefix, terminal=terminal)
+    script_path = target_dir / f"{prefix}.gp"
+    script_path.write_text(script_text, encoding="utf-8")
+    data_files = _write_gnuplot_data_files(metrics, target_dir, prefix)
+
+    resolved_gp = gnuplot_bin if gnuplot_bin is not None else shutil.which("gnuplot")
+    result: dict[str, Any] = {
+        "script_path": str(script_path),
+        "data_files": [str(p) for p in data_files],
+        "png_path": None,
+        "svg_path": None,
+        "rendered": False,
+        "gnuplot_bin": resolved_gp,
+        "error": None,
+    }
+    if not resolved_gp or not Path(resolved_gp).is_file():
+        result["error"] = "gnuplot binary not found"
+        return result
+
+    try:
+        proc = subprocess.run(
+            [str(resolved_gp), str(script_path)],
+            cwd=str(target_dir),
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        result["error"] = str(exc)
+        return result
+
+    if proc.returncode != 0:
+        result["error"] = (proc.stderr or proc.stdout or f"gnuplot exited {proc.returncode}").strip()
+        return result
+
+    if terminal.lower() == "svg":
+        svg_path = target_dir / f"{prefix}_gnuplot.svg"
+        if svg_path.is_file():
+            result["svg_path"] = str(svg_path)
+            result["rendered"] = True
+    else:
+        png_path = target_dir / f"{prefix}_gnuplot.png"
+        if png_path.is_file():
+            result["png_path"] = str(png_path)
+            result["rendered"] = True
+    return result
+
+
+def render_gnuplot_png_bytes(
+    metrics: dict[str, Any],
+    *,
+    gnuplot_bin: str | None = None,
+) -> bytes | None:
+    """Render a Gnuplot multiplot PNG in a temporary directory and return raw PNG bytes."""
+    resolved_gp = gnuplot_bin if gnuplot_bin is not None else shutil.which("gnuplot")
+    if not resolved_gp:
+        return None
+    with tempfile.TemporaryDirectory(prefix="gridlock-gnuplot-") as tmp:
+        res = render_gnuplot_reports(metrics, Path(tmp), gnuplot_bin=resolved_gp, terminal="pngcairo")
+        if res["rendered"] and res["png_path"]:
+            return Path(res["png_path"]).read_bytes()
+    return None
+
+
+def _render_summary_table_html(title: str, rows: Sequence[dict[str, str]]) -> str:
+    if not rows:
+        return ""
+    cols = list(rows[0].keys())
+    head = "".join(f"<th>{_safe_esc(c)}</th>" for c in cols)
+    body_rows = []
+    for row in rows:
+        cells = "".join(f"<td>{_safe_esc(row.get(c, ''))}</td>" for c in cols)
+        body_rows.append(f"<tr>{cells}</tr>")
+    return (
+        f'<section class="panel"><h2>{_safe_esc(title)}</h2>'
+        f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead>'
+        f'<tbody>{"".join(body_rows)}</tbody></table></div></section>'
+    )
+
+
+def generate_html_report(metrics: dict[str, Any]) -> str:
+    """Generate a standalone, offline-safe dark-mode HTML report with inline SVG charts."""
+    run_id = metrics.get("run_id")
+    run_info = metrics.get("run") or {}
+    run_title = f"Run #{run_id}" if run_id is not None else "No Runs"
+    pass_cnt = int(metrics.get("pass_count", 0) or 0)
+    fail_cnt = int(metrics.get("fail_count", 0) or 0)
+    skip_cnt = int(metrics.get("skip_count", 0) or 0)
+    pass_rate = float(metrics.get("pass_rate", 0.0) or 0.0)
+    dur_ms = int(metrics.get("total_duration_ms", 0) or 0)
+
+    donut_svg = render_svg_donut(pass_cnt, fail_cnt, skip_cnt)
+    bars_svg = render_svg_duration_bars(metrics.get("test_cases") or [])
+    trend_svg = render_svg_trend_line(metrics.get("trend") or [])
+
+    reg_diff = metrics.get("regression_diff") or {}
+    regressions = reg_diff.get("regressions") or []
+    fixed = reg_diff.get("fixed") or []
+    prev_id = metrics.get("previous_run_id")
+
+    reg_items: list[str] = []
+    for item in regressions:
+        delta = item.get("duration_delta_ms")
+        delta_txt = f" ({delta:+d} ms)" if isinstance(delta, int) else ""
+        reg_items.append(
+            f'<li><span class="badge FAIL">REGRESSION</span> '
+            f'<strong>{_safe_esc(item.get("suite"))} / {_safe_esc(item.get("name"))}</strong>'
+            f'{_safe_esc(delta_txt)}</li>'
+        )
+    for item in fixed:
+        delta = item.get("duration_delta_ms")
+        delta_txt = f" ({delta:+d} ms)" if isinstance(delta, int) else ""
+        reg_items.append(
+            f'<li><span class="badge PASS">FIXED</span> '
+            f'<strong>{_safe_esc(item.get("suite"))} / {_safe_esc(item.get("name"))}</strong>'
+            f'{_safe_esc(delta_txt)}</li>'
+        )
+
+    if prev_id is None:
+        reg_html = '<p class="muted">No previous run available for regression comparison.</p>'
+    elif not reg_items:
+        reg_html = (
+            f'<p class="muted">Compared against Run #{_safe_esc(prev_id)}: '
+            f'0 regressions, 0 newly fixed, {int(reg_diff.get("unchanged_count", 0))} unchanged.</p>'
+        )
+    else:
+        reg_html = (
+            f'<p class="muted">Compared against Run #{_safe_esc(prev_id)}: '
+            f'{len(regressions)} regression(s), {len(fixed)} fixed.</p>'
+            f'<ul class="diff-list">{"".join(reg_items)}</ul>'
+        )
+
+    polyglot_html = _render_summary_table_html(
+        "Polyglot Language Summary", metrics.get("polyglot_summary") or []
+    )
+    dialog_html = _render_summary_table_html(
+        "Dialog Audit Summary", metrics.get("dialog_summary") or []
+    )
+
+    tc_rows_html: list[str] = []
+    for tc in metrics.get("test_cases") or []:
+        st = str(tc.get("status", ""))
+        reg_st = str(tc.get("regression_status", ""))
+        reg_badge = ""
+        if reg_st == "REGRESSION":
+            reg_badge = ' <span class="badge FAIL">REGRESSION</span>'
+        elif reg_st == "FIXED":
+            reg_badge = ' <span class="badge PASS">FIXED</span>'
+
+        arts = tc.get("artifacts") or []
+        art_links = (
+            ", ".join(f"<code>{_safe_esc(a.get('file_path', ''))}</code>" for a in arts)
+            if arts
+            else "-"
+        )
+        secs = (int(tc.get("duration_ms", 0) or 0)) / 1000.0
+        stdout_esc = _safe_esc(tc.get("stdout") or "(empty)")
+        stderr_esc = _safe_esc(tc.get("stderr") or "(empty)")
+
+        tc_rows_html.append(
+            "<tr>"
+            f"<td><span class=\"badge {_safe_esc(st)}\">{_safe_esc(st)}</span>{reg_badge}</td>"
+            f"<td>{_safe_esc(tc.get('suite', ''))}</td>"
+            f"<td><strong>{_safe_esc(tc.get('name', ''))}</strong>"
+            f"<div class=\"muted\">{_safe_esc(tc.get('profile', ''))}</div></td>"
+            f"<td>{secs:.2f}s</td>"
+            f"<td>{art_links}</td>"
+            "<td>"
+            "<details><summary>Inspect STDOUT / STDERR</summary>"
+            f"<div class=\"log-label\">STDOUT</div><pre class=\"console\">{stdout_esc}</pre>"
+            f"<div class=\"log-label\">STDERR</div><pre class=\"console stderr\">{stderr_esc}</pre>"
+            "</details>"
+            "</td>"
+            "</tr>"
+        )
+
+    if not tc_rows_html:
+        tc_rows_html.append('<tr><td colspan="6" class="muted">No test cases recorded.</td></tr>')
+
+    meta_line = (
+        f"Commit: {_safe_esc(run_info.get('git_commit', 'unknown'))} | "
+        f"Timestamp: {_safe_esc(run_info.get('timestamp', '-'))} | "
+        f"Host: {_safe_esc(run_info.get('host_os', '-'))}"
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GridLock QA Report - {_safe_esc(run_title)}</title>
+<style>
+  :root {{
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #2c3a4f;
+    --text: #f1f5f9; --muted: #94a3b8; --pass: #22c55e; --fail: #ef4444; --skip: #f59e0b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }}
+  header {{ background: var(--surface); border-bottom: 1px solid var(--border); padding: 1.1rem 1.5rem; }}
+  header h1 {{ margin: 0 0 0.25rem 0; font-size: 1.25rem; }}
+  main {{ max-width: 1440px; margin: 0 auto; padding: 1.25rem 1.5rem 2.5rem; display: grid; gap: 1.2rem; }}
+  .muted {{ color: var(--muted); font-size: 0.85rem; }}
+  .kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.9rem; }}
+  .kpi {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1.1rem; }}
+  .kpi .label {{ color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }}
+  .kpi .val {{ font-size: 1.6rem; font-weight: 700; margin-top: 0.2rem; }}
+  .charts-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; }}
+  .panel {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.15rem; }}
+  .panel h2 {{ margin: 0 0 0.75rem 0; font-size: 1rem; }}
+  .table-wrap {{ overflow-x: auto; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 0.87rem; }}
+  th, td {{ text-align: left; padding: 0.55rem 0.65rem; border-bottom: 1px solid var(--border); vertical-align: top; }}
+  th {{ background: var(--surface-2); color: var(--muted); font-weight: 600; }}
+  .badge {{ display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.74rem; font-weight: 700; }}
+  .badge.PASS {{ background: rgba(34, 197, 94, 0.18); color: var(--pass); }}
+  .badge.FAIL {{ background: rgba(239, 68, 68, 0.2); color: var(--fail); }}
+  .badge.SKIP {{ background: rgba(245, 158, 11, 0.2); color: var(--skip); }}
+  .diff-list {{ list-style: none; padding: 0; margin: 0.5rem 0 0 0; display: grid; gap: 0.4rem; }}
+  details summary {{ cursor: pointer; color: #38bdf8; font-weight: 600; }}
+  .log-label {{ font-size: 0.74rem; color: var(--muted); margin-top: 0.45rem; font-weight: 700; }}
+  pre.console {{ margin: 0.25rem 0 0 0; background: #050a14; border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem; font-family: var(--mono); font-size: 0.78rem; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; }}
+  pre.stderr {{ color: #fca5a5; }}
+</style>
+</head>
+<body>
+<header>
+  <h1>GridLock QA Report - {_safe_esc(run_title)}</h1>
+  <div class="muted">{meta_line}</div>
+</header>
+<main>
+  <section class="kpi-grid">
+    <div class="kpi"><div class="label">Pass Rate</div><div class="val">{pass_rate:.1f}%</div></div>
+    <div class="kpi"><div class="label">Passed</div><div class="val" style="color:var(--pass)">{pass_cnt}</div></div>
+    <div class="kpi"><div class="label">Failed</div><div class="val" style="color:var(--fail)">{fail_cnt}</div></div>
+    <div class="kpi"><div class="label">Skipped</div><div class="val" style="color:var(--skip)">{skip_cnt}</div></div>
+    <div class="kpi"><div class="label">Duration</div><div class="val">{dur_ms / 1000.0:.2f}s</div></div>
+  </section>
+
+  <section class="charts-grid">
+    <div class="panel">{donut_svg}</div>
+    <div class="panel">{trend_svg}</div>
+  </section>
+
+  <section class="panel">{bars_svg}</section>
+
+  <section class="panel">
+    <h2>Run-over-Run Regression Diff</h2>
+    {reg_html}
+  </section>
+
+  {polyglot_html}
+  {dialog_html}
+
+  <section class="panel">
+    <h2>Test Cases ({len(metrics.get("test_cases") or [])})</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Status</th><th>Suite</th><th>Test Case</th><th>Duration</th><th>Artifacts</th><th>Logs</th></tr>
+        </thead>
+        <tbody>
+          {"".join(tc_rows_html)}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>
+"""
+
+
+def generate_json_report(metrics: dict[str, Any]) -> str:
+    """Serialize structured run metrics, regression diff, and test cases as JSON."""
+    return json.dumps(metrics, indent=2, sort_keys=False) + "\n"
+
+
+def generate_csv_report(metrics: dict[str, Any]) -> str:
+    """Serialize test cases for a run as a flat CSV document."""
+    run_info = metrics.get("run") or {}
+    run_id = metrics.get("run_id")
+    buf = io.StringIO()
+    fieldnames = [
+        "run_id",
+        "timestamp",
+        "git_commit",
+        "suite",
+        "name",
+        "profile",
+        "status",
+        "duration_ms",
+        "duration_s",
+        "artifacts",
+        "regression_status",
+        "duration_delta_ms",
+    ]
+    writer = csv.DictWriter(buf, fieldnames=fieldnames)
+    writer.writeheader()
+    for tc in metrics.get("test_cases") or []:
+        ms = int(tc.get("duration_ms", 0) or 0)
+        arts = ";".join(str(a.get("file_path", "")) for a in (tc.get("artifacts") or []))
+        delta = tc.get("duration_delta_ms")
+        writer.writerow(
+            {
+                "run_id": run_id if run_id is not None else "",
+                "timestamp": run_info.get("timestamp", ""),
+                "git_commit": run_info.get("git_commit", ""),
+                "suite": tc.get("suite", ""),
+                "name": tc.get("name", ""),
+                "profile": tc.get("profile", ""),
+                "status": tc.get("status", ""),
+                "duration_ms": ms,
+                "duration_s": f"{ms / 1000.0:.3f}",
+                "artifacts": arts,
+                "regression_status": tc.get("regression_status", ""),
+                "duration_delta_ms": "" if delta is None else str(delta),
+            }
+        )
+    return buf.getvalue()
+
+
+def export_reports(
+    db_path: str | Path,
+    out_dir: str | Path,
+    *,
+    run_id: int | None = None,
+    fmt: str = "all",
+    suite: str | None = None,
+    trend_limit: int = 20,
+    gnuplot_bin: str | None = None,
+) -> dict[str, Any]:
+    """Generate requested report formats from SQLite and write them to out_dir."""
+    target_dir = Path(out_dir).resolve()
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    with open_qa_db(db_path) as db:
+        metrics = build_run_metrics(db.conn, run_id, suite=suite, trend_limit=trend_limit)
+
+    resolved_id = metrics["run_id"]
+    prefix = f"report_run_{resolved_id}" if resolved_id is not None else "report_run_latest"
+    written: list[str] = []
+    gnuplot_info: dict[str, Any] | None = None
+
+    formats = {"html", "json", "csv", "gnuplot"} if fmt == "all" else {fmt}
+    if "html" in formats:
+        p = target_dir / f"{prefix}.html"
+        p.write_text(generate_html_report(metrics), encoding="utf-8")
+        written.append(str(p))
+    if "json" in formats:
+        p = target_dir / f"{prefix}.json"
+        p.write_text(generate_json_report(metrics), encoding="utf-8")
+        written.append(str(p))
+    if "csv" in formats:
+        p = target_dir / f"{prefix}.csv"
+        p.write_text(generate_csv_report(metrics), encoding="utf-8")
+        written.append(str(p))
+    if "gnuplot" in formats:
+        gnuplot_info = render_gnuplot_reports(metrics, target_dir, gnuplot_bin=gnuplot_bin)
+        written.append(gnuplot_info["script_path"])
+        written.extend(gnuplot_info["data_files"])
+        if gnuplot_info["png_path"]:
+            written.append(gnuplot_info["png_path"])
+
+    return {
+        "run_id": resolved_id,
+        "written": written,
+        "gnuplot": gnuplot_info,
+        "metrics": metrics,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Generate offline HTML, JSON, CSV, and Gnuplot QA reports from SQLite."
+    )
+    parser.add_argument("--run-id", type=int, default=None, help="Run ID to export (default: latest)")
+    parser.add_argument(
+        "--db",
+        default="qa_results/results.db",
+        help="Path to SQLite DB (default: qa_results/results.db)",
+    )
+    parser.add_argument(
+        "--out-dir",
+        default="qa_results/reports",
+        help="Output directory (default: qa_results/reports)",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("html", "json", "csv", "gnuplot", "all"),
+        default="all",
+        help="Report format(s) to generate (default: all)",
+    )
+    parser.add_argument("--suite", default=None, help="Optional suite filter")
+    parser.add_argument("--trend-limit", type=int, default=20, help="Number of historical runs in trend")
+    args = parser.parse_args(argv)
+
+    root = resolve_workspace_root()
+    db_path = Path(args.db)
+    if not db_path.is_absolute():
+        db_path = (root / db_path).resolve()
+    out_dir = Path(args.out_dir)
+    if not out_dir.is_absolute():
+        out_dir = (root / out_dir).resolve()
+
+    try:
+        res = export_reports(
+            db_path=db_path,
+            out_dir=out_dir,
+            run_id=args.run_id,
+            fmt=args.format,
+            suite=args.suite,
+            trend_limit=args.trend_limit,
+        )
+    except LookupError as exc:
+        print(f"[report_gen] ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"[report_gen] Run ID: {res['run_id']}")
+    for path in res["written"]:
+        print(f"[report_gen] Wrote : {path}")
+    gp = res.get("gnuplot")
+    if gp and not gp.get("rendered") and gp.get("error"):
+        print(f"[report_gen] Gnuplot note: {gp['error']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

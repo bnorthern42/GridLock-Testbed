@@ -15,6 +15,7 @@ import mimetypes
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -35,6 +36,17 @@ from qa.qa_runner import (  # noqa: E402
     PROFILE_PATTERN,
     detect_sibling_gridlock_bin,
     resolve_workspace_root,
+)
+from qa.report_gen import (  # noqa: E402
+    build_run_metrics,
+    generate_csv_report,
+    generate_gnuplot_script,
+    generate_html_report,
+    generate_json_report,
+    render_gnuplot_png_bytes,
+    render_svg_donut,
+    render_svg_duration_bars,
+    render_svg_trend_line,
 )
 
 MAX_OUTPUT_BYTES = 512 * 1024
@@ -256,6 +268,40 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   .media-card img, .media-card video { width: 100%; border-radius: 5px; display: block; margin-top: 0.4rem; }
   a.art-link { color: var(--accent); text-decoration: none; }
   a.art-link:hover { text-decoration: underline; }
+  .export-bar { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }
+  a.export-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+  a.export-btn:hover { background: var(--surface-hover); }
+  a.export-btn.disabled { opacity: 0.45; pointer-events: none; }
+  .charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 1rem;
+    margin-bottom: 0.9rem;
+  }
+  .chart-box {
+    background: #0b1222;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.5rem;
+  }
+  .diff-strip {
+    background: #0b1222;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.85rem;
+  }
 </style>
 </head>
 <body>
@@ -349,6 +395,25 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </div>
 
   <section class="panel">
+    <h2>
+      <span>Reports &amp; Charts</span>
+      <span class="export-bar" id="exportLinks">
+        <a class="export-btn disabled" id="dlHtml" href="#" target="_blank">Download HTML</a>
+        <a class="export-btn disabled" id="dlJson" href="#" target="_blank">Download JSON</a>
+        <a class="export-btn disabled" id="dlCsv" href="#" target="_blank">Download CSV</a>
+        <a class="export-btn disabled" id="dlGnuplot" href="#" target="_blank">Download Gnuplot (.gp)</a>
+        <a class="export-btn disabled" id="dlGnuplotPng" href="#" target="_blank">Gnuplot PNG</a>
+      </span>
+    </h2>
+    <div class="charts-grid">
+      <div class="chart-box" id="chartDonut"></div>
+      <div class="chart-box" id="chartTrend"></div>
+    </div>
+    <div class="chart-box" id="chartDurations" style="margin-bottom:0.9rem;"></div>
+    <div class="diff-strip" id="regressionSummary">Select a run to view run-over-run regression diffs and exportable reports.</div>
+  </section>
+
+  <section class="panel">
     <h2>Test Case &amp; Visual Failure Inspector (STDOUT / STDERR)</h2>
     <div id="inspectorContent">Select any test case above (PASS, FAIL, or SKIP) to inspect full STDOUT, STDERR, screenshots, and WebM recordings.</div>
   </section>
@@ -433,12 +498,74 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     if ((selectLatest || activeRunId === null) && runs.length > 0) {
       await selectRun(runs[0].id);
+    } else if (runs.length === 0) {
+      await loadRunMetrics(null);
+    }
+  }
+
+  function updateExportLinks(runId, gnuplotAvailable) {
+    const links = [
+      ["dlHtml", runId ? "/api/report/" + runId + "?format=html&download=1" : "#"],
+      ["dlJson", runId ? "/api/report/" + runId + "?format=json&download=1" : "#"],
+      ["dlCsv", runId ? "/api/report/" + runId + "?format=csv&download=1" : "#"],
+      ["dlGnuplot", runId ? "/api/report/" + runId + "?format=gnuplot&download=1" : "#"],
+      ["dlGnuplotPng", runId && gnuplotAvailable ? "/api/report/" + runId + "?format=gnuplot_png" : "#"],
+    ];
+    for (const [id, href] of links) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.href = href;
+      if (href === "#") el.classList.add("disabled");
+      else el.classList.remove("disabled");
+    }
+  }
+
+  async function loadRunMetrics(runId) {
+    try {
+      const qs = runId ? "?run_id=" + encodeURIComponent(runId) : "";
+      const res = await fetch("/api/metrics" + qs);
+      if (!res.ok) return;
+      const data = await res.json();
+      const svgs = data.svgs || {};
+      const m = data.metrics || {};
+      document.getElementById("chartDonut").innerHTML = svgs.donut || "";
+      document.getElementById("chartTrend").innerHTML = svgs.trend_line || "";
+      document.getElementById("chartDurations").innerHTML = svgs.duration_bars || "";
+      updateExportLinks(m.run_id, Boolean(data.gnuplot_available));
+
+      const diff = m.regression_diff || {};
+      const regs = diff.regressions || [];
+      const fixed = diff.fixed || [];
+      const prevId = m.previous_run_id;
+      const regBox = document.getElementById("regressionSummary");
+      if (!m.run_id) {
+        regBox.textContent = "No runs recorded yet.";
+      } else if (!prevId) {
+        regBox.textContent = "Run #" + m.run_id + ": no previous run available for regression diff.";
+      } else {
+        let html = "<strong>Run #" + esc(m.run_id) + " vs Run #" + esc(prevId) + ":</strong> " +
+          "<span class='badge FAIL'>" + regs.length + " REGRESSION</span> " +
+          "<span class='badge PASS'>" + fixed.length + " FIXED</span> " +
+          "<span class='meta-line'>(" + esc(diff.unchanged_count ?? 0) + " unchanged)</span>";
+        if (regs.length > 0) {
+          html += "<div style='margin-top:0.35rem;'>Regressions: " +
+            regs.map(r => "<code>" + esc(r.suite + "/" + r.name) + "</code>").join(", ") + "</div>";
+        }
+        if (fixed.length > 0) {
+          html += "<div style='margin-top:0.25rem;'>Fixed: " +
+            fixed.map(f => "<code>" + esc(f.suite + "/" + f.name) + "</code>").join(", ") + "</div>";
+        }
+        regBox.innerHTML = html;
+      }
+    } catch {
+      // Ignore transient chart errors
     }
   }
 
   async function selectRun(runId) {
     activeRunId = runId;
     document.getElementById("casesHeading").textContent = "Test Cases (Run #" + runId + ")";
+    loadRunMetrics(runId);
     const res = await fetch("/api/runs/" + runId);
     if (!res.ok) return;
     const detail = await res.json();
@@ -742,11 +869,119 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(200, detail)
             return
 
+        if raw_path == "/api/metrics":
+            self._handle_metrics(raw_url)
+            return
+
+        report_match = re.match(r"^/api/report/([0-9]+)$", raw_path)
+        if report_match:
+            self._handle_report(int(report_match.group(1)), raw_url)
+            return
+
         if raw_path == "/api/run/stream":
             self._handle_sse_stream(raw_url)
             return
 
         self._send_json(404, {"error": "Not found"})
+
+    def _handle_metrics(self, raw_url: str) -> None:
+        qs = parse_qs(urlparse(raw_url).query, keep_blank_values=True)
+        suite = (qs.get("suite", [""])[0] or "").strip() or None
+        limit_raw = (qs.get("limit", ["20"])[0] or "20").strip()
+        run_id_raw = (qs.get("run_id", [""])[0] or "").strip()
+
+        try:
+            limit = max(1, min(200, int(limit_raw)))
+        except ValueError:
+            self._send_json(400, {"error": "Invalid limit parameter"})
+            return
+
+        run_id: int | None = None
+        if run_id_raw:
+            try:
+                run_id = int(run_id_raw)
+            except ValueError:
+                self._send_json(400, {"error": "Invalid run_id parameter"})
+                return
+
+        with open_qa_db(self.server.db_path) as db:
+            try:
+                metrics = build_run_metrics(db.conn, run_id, suite=suite, trend_limit=limit)
+            except LookupError as exc:
+                self._send_json(404, {"error": str(exc)})
+                return
+
+        svgs = {
+            "donut": render_svg_donut(
+                metrics["pass_count"], metrics["fail_count"], metrics["skip_count"]
+            ),
+            "duration_bars": render_svg_duration_bars(metrics["test_cases"]),
+            "trend_line": render_svg_trend_line(metrics["trend"]),
+        }
+        self._send_json(
+            200,
+            {
+                "metrics": metrics,
+                "svgs": svgs,
+                "gnuplot_available": bool(shutil.which("gnuplot")),
+            },
+        )
+
+    def _handle_report(self, run_id: int, raw_url: str) -> None:
+        qs = parse_qs(urlparse(raw_url).query, keep_blank_values=True)
+        fmt = (qs.get("format", ["html"])[0] or "html").strip().lower()
+        download_raw = (qs.get("download", [""])[0] or "").strip().lower()
+        disposition = "attachment" if download_raw in ("1", "true") else "inline"
+
+        if fmt not in ("html", "json", "csv", "gnuplot", "gnuplot_png"):
+            self._send_json(
+                400,
+                {"error": f"Invalid format '{fmt}'. Expected html, json, csv, gnuplot, or gnuplot_png"},
+            )
+            return
+
+        with open_qa_db(self.server.db_path) as db:
+            try:
+                metrics = build_run_metrics(db.conn, run_id)
+            except LookupError as exc:
+                self._send_json(404, {"error": str(exc)})
+                return
+
+        if fmt == "html":
+            body = generate_html_report(metrics).encode("utf-8")
+            ctype = "text/html; charset=utf-8"
+            fname = f"report_run_{run_id}.html"
+        elif fmt == "json":
+            body = generate_json_report(metrics).encode("utf-8")
+            ctype = "application/json; charset=utf-8"
+            fname = f"report_run_{run_id}.json"
+        elif fmt == "csv":
+            body = generate_csv_report(metrics).encode("utf-8")
+            ctype = "text/csv; charset=utf-8"
+            fname = f"report_run_{run_id}.csv"
+        elif fmt == "gnuplot":
+            body = generate_gnuplot_script(metrics, output_prefix=f"report_run_{run_id}").encode(
+                "utf-8"
+            )
+            ctype = "text/plain; charset=utf-8"
+            fname = f"report_run_{run_id}.gp"
+        else:
+            png_data = render_gnuplot_png_bytes(metrics)
+            if png_data is None:
+                self._send_json(503, {"error": "gnuplot is not installed or failed to render PNG"})
+                return
+            body = png_data
+            ctype = "image/png"
+            fname = f"report_run_{run_id}_gnuplot.png"
+
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Disposition", f'{disposition}; filename="{fname}"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self) -> None:
         raw_path = (self.path or "/").split("?", 1)[0]

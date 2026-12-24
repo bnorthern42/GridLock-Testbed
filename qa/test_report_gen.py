@@ -1,0 +1,440 @@
+"""Offline unit and contract tests for qa/report_gen.py and dashboard report endpoints."""
+
+from __future__ import annotations
+
+import csv
+import http.client
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+QA_DIR = Path(__file__).resolve().parent
+REPO_ROOT = QA_DIR.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from qa.db import open_qa_db  # noqa: E402
+from qa.report_gen import (  # noqa: E402
+    build_run_metrics,
+    compute_regression_diff,
+    generate_csv_report,
+    generate_gnuplot_script,
+    generate_html_report,
+    generate_json_report,
+    render_gnuplot_reports,
+    render_svg_donut,
+    render_svg_duration_bars,
+    render_svg_trend_line,
+)
+from qa.web_dashboard import create_dashboard_server  # noqa: E402
+
+
+def _http_get(port: int, raw_path: str) -> tuple[int, dict[str, str], bytes]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    try:
+        conn.request("GET", raw_path)
+        resp = conn.getresponse()
+        data = resp.read()
+        headers = {k.lower(): v for k, v in resp.getheaders()}
+        return resp.status, headers, data
+    finally:
+        conn.close()
+
+
+class TestReportGenerator(unittest.TestCase):
+    """Covers run metrics, regression diffs, SVG charts, HTML/JSON/CSV/gnuplot exports, and HTTP routes."""
+
+    def _seed_two_runs(self, db_path: Path) -> tuple[int, int]:
+        polyglot_stdout = (
+            "language | target | stopped | disasm | registers | status\n"
+            "c | c17_demo | yes | 0x401120 | 16 | PASS\n"
+            "cpp | cpp23_demo | yes | 0x401240 | 16 | PASS\n"
+            "rust | rust_demo | yes | 0x402000 | 16 | PASS\n"
+        )
+        dialog_stdout = (
+            "dialog_name | opened | controls | closed\n"
+            "Preferences | yes | 14 | yes\n"
+            "About GridLock | yes | 2 | yes\n"
+        )
+        with open_qa_db(db_path) as db:
+            run1 = db.create_run(
+                timestamp="2026-12-23T10:00:00Z",
+                git_commit="aaaa111",
+                gridlock_bin="../Gridlock/bazel-bin/gridlock",
+                host_os="linux-x86_64",
+            )
+            db.insert_test_case(
+                run_id=run1,
+                suite="validate",
+                name="zero-em-dashes",
+                profile="fast",
+                status="PASS",
+                duration_ms=100,
+                stdout="PASS",
+                stderr="",
+            )
+            db.insert_test_case(
+                run_id=run1,
+                suite="gui_e2e",
+                name="test_git_dock",
+                profile="atspi",
+                status="FAIL",
+                duration_ms=1200,
+                stdout="opening git dock",
+                stderr="timeout",
+            )
+            db.insert_test_case(
+                run_id=run1,
+                suite="matrix",
+                name="ompi5-pmix",
+                profile="ompi5-pmix",
+                status="PASS",
+                duration_ms=800,
+                stdout="PASS",
+                stderr="",
+            )
+            db.finalize_run(run1, duration_ms=2100)
+
+            run2 = db.create_run(
+                timestamp="2026-12-24T10:00:00Z",
+                git_commit="bbbb222",
+                gridlock_bin="../Gridlock/bazel-bin/gridlock",
+                host_os="linux-x86_64",
+            )
+            db.insert_test_case(
+                run_id=run2,
+                suite="validate",
+                name="zero-em-dashes",
+                profile="fast",
+                status="PASS",
+                duration_ms=120,
+                stdout="PASS",
+                stderr="",
+            )
+            db.insert_test_case(
+                run_id=run2,
+                suite="gui_e2e",
+                name="test_git_dock",
+                profile="atspi",
+                status="PASS",
+                duration_ms=950,
+                stdout=polyglot_stdout + "\n" + dialog_stdout,
+                stderr="",
+            )
+            fail_id = db.insert_test_case(
+                run_id=run2,
+                suite="matrix",
+                name="ompi5-pmix",
+                profile="ompi5-pmix",
+                status="FAIL",
+                duration_ms=1500,
+                stdout="stdout <script>alert(1)</script> payload",
+                stderr="stderr <script>alert('xss')</script> boom",
+            )
+            db.insert_test_case(
+                run_id=run2,
+                suite="matrix",
+                name="mpich-hydra",
+                profile="mpich-hydra",
+                status="SKIP",
+                duration_ms=5,
+                stdout="not installed",
+                stderr="",
+            )
+            db.insert_artifact(fail_id, "screenshot", "run_2/fail.png")
+            db.finalize_run(run2, duration_ms=2575)
+            return run1, run2
+
+    def test_build_run_metrics_counts_pass_rate_and_empty_edge_cases(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-rep-metrics-") as tmp:
+            db_path = Path(tmp) / "results.db"
+            # Empty DB must not raise ZeroDivisionError
+            with open_qa_db(db_path) as db:
+                empty = build_run_metrics(db.conn, None)
+                self.assertIsNone(empty["run_id"])
+                self.assertEqual(empty["pass_count"], 0)
+                self.assertEqual(empty["fail_count"], 0)
+                self.assertEqual(empty["skip_count"], 0)
+                self.assertEqual(empty["pass_rate"], 0.0)
+                self.assertEqual(empty["total_duration_ms"], 0)
+
+                # Run with only SKIP cases (zero executed) must produce 0.0 pass_rate
+                skip_only_id = db.create_run(timestamp="2026-12-24T00:00:00Z", git_commit="skip1")
+                db.insert_test_case(
+                    run_id=skip_only_id,
+                    suite="matrix",
+                    name="intel-mpi",
+                    status="SKIP",
+                    duration_ms=4,
+                )
+                db.finalize_run(skip_only_id, duration_ms=4)
+                skip_metrics = build_run_metrics(db.conn, skip_only_id)
+                self.assertEqual(skip_metrics["pass_count"], 0)
+                self.assertEqual(skip_metrics["fail_count"], 0)
+                self.assertEqual(skip_metrics["skip_count"], 1)
+                self.assertEqual(skip_metrics["pass_rate"], 0.0)
+
+                with self.assertRaises(LookupError):
+                    build_run_metrics(db.conn, 99999)
+
+            db_path2 = Path(tmp) / "seeded.db"
+            _, run2 = self._seed_two_runs(db_path2)
+            with open_qa_db(db_path2) as db:
+                m = build_run_metrics(db.conn, run2)
+                self.assertEqual(m["run_id"], run2)
+                self.assertEqual(m["pass_count"], 2)
+                self.assertEqual(m["fail_count"], 1)
+                self.assertEqual(m["skip_count"], 1)
+                self.assertEqual(m["total_duration_ms"], 2575)
+                self.assertAlmostEqual(m["pass_rate"], 66.7, places=1)
+                self.assertEqual(len(m["trend"]), 2)
+                self.assertEqual(len(m["polyglot_summary"]), 3)
+                self.assertEqual(len(m["dialog_summary"]), 2)
+
+    def test_compute_regression_diff_detects_regressions_fixed_and_deltas(self) -> None:
+        prev_cases = [
+            {"suite": "validate", "name": "a", "profile": "", "status": "PASS", "duration_ms": 100},
+            {"suite": "gui_e2e", "name": "b", "profile": "p1", "status": "FAIL", "duration_ms": 500},
+            {"suite": "matrix", "name": "c", "profile": "p2", "status": "PASS", "duration_ms": 300},
+            {"suite": "lua", "name": "removed_one", "profile": "", "status": "PASS", "duration_ms": 50},
+        ]
+        curr_cases = [
+            {"suite": "validate", "name": "a", "profile": "", "status": "PASS", "duration_ms": 110},
+            {"suite": "gui_e2e", "name": "b", "profile": "p1", "status": "PASS", "duration_ms": 400},
+            {"suite": "matrix", "name": "c", "profile": "p2", "status": "FAIL", "duration_ms": 650},
+            {"suite": "matrix", "name": "new_one", "profile": "", "status": "SKIP", "duration_ms": 5},
+        ]
+        diff = compute_regression_diff(prev_cases, curr_cases)
+        self.assertEqual([r["name"] for r in diff["regressions"]], ["c"])
+        self.assertEqual(diff["regressions"][0]["duration_delta_ms"], 350)
+        self.assertEqual([f["name"] for f in diff["fixed"]], ["b"])
+        self.assertEqual(diff["fixed"][0]["duration_delta_ms"], -100)
+        self.assertEqual(diff["unchanged_count"], 1)
+        self.assertEqual([n["name"] for n in diff["new_cases"]], ["new_one"])
+        self.assertEqual([r["name"] for r in diff["removed_cases"]], ["removed_one"])
+
+    def test_svg_renderers_are_valid_and_offline(self) -> None:
+        donut = render_svg_donut(10, 2, 3)
+        donut_empty = render_svg_donut(0, 0, 0)
+        bars = render_svg_duration_bars(
+            [
+                {"suite": "validate", "name": "fast_one", "status": "PASS", "duration_ms": 50},
+                {"suite": "gui_e2e", "name": "slow_<one>", "status": "FAIL", "duration_ms": 3400},
+            ]
+        )
+        bars_empty = render_svg_duration_bars([])
+        trend = render_svg_trend_line(
+            [
+                {"run_id": 1, "pass_rate": 50.0},
+                {"run_id": 2, "pass_rate": 75.0},
+                {"run_id": 3, "pass_rate": 100.0},
+            ]
+        )
+        trend_empty = render_svg_trend_line([])
+
+        for svg in (donut, donut_empty, bars, bars_empty, trend, trend_empty):
+            self.assertIn("<svg", svg)
+            self.assertIn("</svg>", svg)
+            self.assertNotIn("http://", svg)
+            self.assertNotIn("https://", svg)
+            self.assertNotIn("cdn", svg.lower())
+
+        # Slowest bar should appear before faster bar and escape angle brackets
+        self.assertIn("slow_&lt;one&gt;", bars)
+        self.assertLess(bars.index("slow_&lt;one&gt;"), bars.index("fast_one"))
+        self.assertIn("<polyline", trend)
+
+    def test_html_json_csv_exports_and_xss_escaping(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-rep-exports-") as tmp:
+            db_path = Path(tmp) / "results.db"
+            _, run2 = self._seed_two_runs(db_path)
+            with open_qa_db(db_path) as db:
+                db.insert_test_case(
+                    run_id=run2,
+                    suite="validate",
+                    name="evil_<script>alert(2)</script>_test",
+                    status="FAIL",
+                    duration_ms=15,
+                    stdout="ok",
+                    stderr="err",
+                )
+                db.finalize_run(run2, duration_ms=2590)
+                metrics = build_run_metrics(db.conn, run2)
+
+            html_doc = generate_html_report(metrics)
+            self.assertIn("<!DOCTYPE html>", html_doc)
+            self.assertNotIn("<script>alert(1)</script>", html_doc)
+            self.assertNotIn("<script>alert('xss')</script>", html_doc)
+            self.assertNotIn("<script>alert(2)</script>", html_doc)
+            self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html_doc)
+            self.assertIn("&lt;script&gt;alert(2)&lt;/script&gt;", html_doc)
+            self.assertIn("REGRESSION", html_doc)
+            self.assertIn("FIXED", html_doc)
+            self.assertIn("Polyglot", html_doc)
+            self.assertIn("Dialog", html_doc)
+            self.assertNotIn("http://", html_doc)
+            self.assertNotIn("https://", html_doc)
+
+            json_doc = generate_json_report(metrics)
+            parsed_json = json.loads(json_doc)
+            self.assertEqual(parsed_json["run_id"], run2)
+            self.assertEqual(parsed_json["fail_count"], 2)
+            self.assertGreaterEqual(len(parsed_json["test_cases"]), 5)
+
+            csv_doc = generate_csv_report(metrics)
+            rows = list(csv.DictReader(io.StringIO(csv_doc)))
+            self.assertEqual(len(rows), len(metrics["test_cases"]))
+            self.assertIn("ompi5-pmix", [r["name"] for r in rows])
+
+    def test_gnuplot_script_sanitization_and_rendering(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-rep-gp-") as tmp:
+            db_path = Path(tmp) / "results.db"
+            out_dir = Path(tmp) / "out"
+            _, run2 = self._seed_two_runs(db_path)
+            with open_qa_db(db_path) as db:
+                db.insert_test_case(
+                    run_id=run2,
+                    suite="validate",
+                    name='bad`id`"quote"\nline2',
+                    status="PASS",
+                    duration_ms=42,
+                )
+                db.finalize_run(run2, duration_ms=2617)
+                metrics = build_run_metrics(db.conn, run2)
+
+            gp_script = generate_gnuplot_script(metrics, output_prefix=f"report_run_{run2}")
+            self.assertIn("$STATUS << EOD", gp_script)
+            self.assertIn("$DURATIONS << EOD", gp_script)
+            self.assertIn("$TREND << EOD", gp_script)
+            self.assertIn("set multiplot", gp_script)
+            self.assertNotIn("`id`", gp_script)
+            self.assertNotIn("http://", gp_script)
+            self.assertNotIn("https://", gp_script)
+
+            # Graceful degradation when gnuplot binary is unavailable
+            fallback_res = render_gnuplot_reports(
+                metrics, out_dir / "no_gp", gnuplot_bin="/nonexistent/gnuplot-missing"
+            )
+            self.assertFalse(fallback_res["rendered"])
+            self.assertTrue(Path(fallback_res["script_path"]).is_file())
+            self.assertEqual(len(fallback_res["data_files"]), 2)
+            for df in fallback_res["data_files"]:
+                self.assertTrue(Path(df).is_file())
+
+            # Live render when gnuplot is installed on host
+            gp_bin = shutil.which("gnuplot")
+            if gp_bin:
+                live_res = render_gnuplot_reports(metrics, out_dir / "with_gp", gnuplot_bin=gp_bin)
+                self.assertTrue(live_res["rendered"], f"gnuplot failed: {live_res.get('error')}")
+                png_path = Path(live_res["png_path"])
+                self.assertTrue(png_path.is_file())
+                self.assertTrue(png_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_cli_generates_all_formats_and_dashboard_endpoints(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-rep-cli-") as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "results.db"
+            out_dir = tmp_path / "reports"
+            artifacts_dir = tmp_path / "artifacts"
+            _, run2 = self._seed_two_runs(db_path)
+
+            env = dict(os.environ)
+            env["CI"] = "true"
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(QA_DIR / "report_gen.py"),
+                    "--db",
+                    str(db_path),
+                    "--run-id",
+                    str(run2),
+                    "--out-dir",
+                    str(out_dir),
+                    "--format",
+                    "all",
+                ],
+                cwd=str(REPO_ROOT),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                proc.returncode,
+                0,
+                f"report_gen.py failed ({proc.returncode})\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+            )
+            self.assertTrue((out_dir / f"report_run_{run2}.html").is_file())
+            self.assertTrue((out_dir / f"report_run_{run2}.json").is_file())
+            self.assertTrue((out_dir / f"report_run_{run2}.csv").is_file())
+            self.assertTrue((out_dir / f"report_run_{run2}.gp").is_file())
+            if shutil.which("gnuplot"):
+                self.assertTrue((out_dir / f"report_run_{run2}_gnuplot.png").is_file())
+
+            # Verify dashboard HTTP endpoints /api/metrics and /api/report/<run_id>
+            server = create_dashboard_server(
+                host="127.0.0.1",
+                port=0,
+                db_path=db_path,
+                artifacts_dir=artifacts_dir,
+                workspace_root=REPO_ROOT,
+            )
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                status, _, body = _http_get(port, f"/api/metrics?run_id={run2}&limit=10")
+                self.assertEqual(status, 200)
+                payload = json.loads(body.decode("utf-8"))
+                self.assertEqual(payload["metrics"]["run_id"], run2)
+                self.assertIn("<svg", payload["svgs"]["donut"])
+                self.assertIn("<svg", payload["svgs"]["duration_bars"])
+                self.assertIn("<svg", payload["svgs"]["trend_line"])
+
+                status, headers, body = _http_get(port, f"/api/report/{run2}?format=html")
+                self.assertEqual(status, 200)
+                self.assertIn("text/html", headers.get("content-type", ""))
+                self.assertIn("<!DOCTYPE html>", body.decode("utf-8"))
+
+                status, headers, body = _http_get(port, f"/api/report/{run2}?format=json")
+                self.assertEqual(status, 200)
+                self.assertIn("application/json", headers.get("content-type", ""))
+                self.assertEqual(json.loads(body.decode("utf-8"))["run_id"], run2)
+
+                status, headers, body = _http_get(port, f"/api/report/{run2}?format=csv")
+                self.assertEqual(status, 200)
+                self.assertIn("text/csv", headers.get("content-type", ""))
+                self.assertIn("ompi5-pmix", body.decode("utf-8"))
+
+                status, headers, body = _http_get(port, f"/api/report/{run2}?format=gnuplot")
+                self.assertEqual(status, 200)
+                self.assertIn("text/plain", headers.get("content-type", ""))
+                self.assertIn("$STATUS << EOD", body.decode("utf-8"))
+
+                if shutil.which("gnuplot"):
+                    status, headers, body = _http_get(port, f"/api/report/{run2}?format=gnuplot_png")
+                    self.assertEqual(status, 200)
+                    self.assertIn("image/png", headers.get("content-type", ""))
+                    self.assertTrue(body.startswith(b"\x89PNG\r\n\x1a\n"))
+
+                status, _, _ = _http_get(port, f"/api/report/{run2}?format=invalid")
+                self.assertEqual(status, 400)
+
+                status, _, _ = _http_get(port, "/api/report/99999?format=html")
+                self.assertEqual(status, 404)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+
+if __name__ == "__main__":
+    unittest.main()

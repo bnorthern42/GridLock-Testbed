@@ -95,6 +95,7 @@ cc_test(
     data = [
         "db.py",
         "qa_runner.py",
+        "report_gen.py",
         "test_qa_orchestrator.py",
         "web_dashboard.py",
     ],
@@ -118,6 +119,7 @@ cc_binary(
     data = [
         "db.py",
         "qa_runner.py",
+        "report_gen.py",
         "web_dashboard.py",
     ],
     visibility = ["//visibility:public"],
