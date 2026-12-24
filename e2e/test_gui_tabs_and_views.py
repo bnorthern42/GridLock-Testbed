@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -143,6 +144,89 @@ def check_bottom_tabs(frame: Any) -> dict[str, Any]:
     }
 
 
+def _find_bottom_tab_list_and_tab(frame: Any, target_norm: str) -> tuple[Any, Any]:
+    """Locate the bottom QTabBar page tab list and the matching page tab node."""
+    tab_lists = find_all(frame, role="page tab list", max_depth=6)
+    candidates: list[tuple[int, Any, list[Any]]] = []
+    for tl in tab_lists:
+        tabs = find_all(tl, role="page tab", max_depth=2)
+        if tabs:
+            candidates.append((len(tabs), tl, tabs))
+    if not candidates:
+        raise AssertionError("Bottom panel page tab list with page tabs not found")
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    _, bottom_list, raw_tabs = candidates[0]
+    for tab in raw_tabs:
+        if _norm_ws(_safe_node_name(tab)) == target_norm:
+            return bottom_list, tab
+    seen = sorted(_norm_ws(_safe_node_name(t)) for t in raw_tabs if _safe_node_name(t))
+    raise AssertionError(f"Bottom panel tab '{target_norm}' not found (seen: {seen})")
+
+
+def select_bottom_tab(
+    frame: Any,
+    target_name: str,
+    *,
+    timeout: float = 4.0,
+    interval: float = 0.05,
+    press_interval: float = 0.25,
+) -> Any:
+    """Select a bottom QTabBar tab, retrying Press when Qt scrolls/switches category or refreshes nodes.
+
+    In Qt6, pressing a QTabBar tab belonging to a different bottom-dock category (or scrolled out of view)
+    can first switch categories (restoring that category's last-active tab) or scroll the tab bar before
+    selecting the requested tab. This helper re-queries the tab node and retries Press until the target
+    tab genuinely becomes selected, raising TimeoutError if it never does.
+    """
+    target_norm = _norm_ws(target_name)
+    tab_list, tab_node = _find_bottom_tab_list_and_tab(frame, target_norm)
+    last_press_at = 0.0
+
+    def _is_selected(cur_list: Any, cur_tab: Any) -> bool:
+        try:
+            if "selected" in get_state_names(cur_tab):
+                return True
+        except Exception:
+            pass
+        try:
+            return _norm_ws(_safe_node_name(cur_list)) == target_norm
+        except Exception:
+            return False
+
+    def _attempt() -> bool:
+        nonlocal tab_list, tab_node, last_press_at
+        if _is_selected(tab_list, tab_node):
+            return True
+
+        now = time.monotonic()
+        if last_press_at == 0.0 or (now - last_press_at) >= press_interval:
+            if last_press_at > 0.0:
+                # Re-query before retrying in case Qt refreshed QTabBar accessible children
+                try:
+                    tab_list, tab_node = _find_bottom_tab_list_and_tab(frame, target_norm)
+                except Exception:
+                    pass
+                if _is_selected(tab_list, tab_node):
+                    return True
+            last_press_at = now
+            try:
+                invoke_action(tab_node, "Press")
+            except Exception:
+                # Node went stale during category/layout change; re-query and retry immediately
+                tab_list, tab_node = _find_bottom_tab_list_and_tab(frame, target_norm)
+                invoke_action(tab_node, "Press")
+            return _is_selected(tab_list, tab_node)
+        return False
+
+    wait_for(
+        _attempt,
+        timeout=timeout,
+        interval=interval,
+        description=f"bottom tab '{target_norm}' selected",
+    )
+    return tab_node
+
+
 def check_disasm_controls(frame: Any) -> dict[str, Any]:
     """Verify DISASM header label and split/binary controls exist with expected enablement."""
     found: dict[str, Any] = {}
@@ -247,36 +331,11 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
         tabs = info["tabs"]
         initial_name = _norm_ws(_safe_node_name(tab_list))
 
-        def _is_tab_selected(tab_node: Any, expected_norm: str) -> bool:
-            if "selected" in get_state_names(tab_node):
-                return True
-            return _norm_ws(_safe_node_name(tab_list)) == expected_norm
-
         for target in ("Build", "GDB Console", "Memory View", "Terminal", "Git"):
-            tab_node = tabs[target]
-            invoke_action(tab_node, "Press")
-            wait_for(
-                lambda n=tab_node, nm=target: _is_tab_selected(n, nm),
-                timeout=3.0,
-                interval=0.05,
-                description=f"bottom tab '{target}' selected",
-            )
+            select_bottom_tab(self.session.frame, target, timeout=4.0, interval=0.05, press_interval=0.25)
 
         if initial_name in tabs:
-            init_tab = tabs[initial_name]
-
-            def _select_initial() -> bool:
-                if _is_tab_selected(init_tab, initial_name):
-                    return True
-                invoke_action(init_tab, "Press")
-                return _is_tab_selected(init_tab, initial_name)
-
-            wait_for(
-                _select_initial,
-                timeout=3.0,
-                interval=0.1,
-                description=f"initial bottom tab '{initial_name}' restored",
-            )
+            select_bottom_tab(self.session.frame, initial_name, timeout=4.0, interval=0.05, press_interval=0.25)
 
     def test_03_disasm_controls_and_safe_toggles(self) -> None:
         controls = check_disasm_controls(self.session.frame)

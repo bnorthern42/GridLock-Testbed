@@ -16,6 +16,7 @@ from e2e.test_gui_tabs_and_views import (  # noqa: E402
     check_bottom_tabs,
     check_disasm_controls,
     check_status_bar,
+    select_bottom_tab,
 )
 
 
@@ -215,6 +216,95 @@ class TestGuiTabsAndViewsOffline(unittest.TestCase):
         with self.assertRaises(AssertionError) as ctx:
             check_status_bar(frame)
         self.assertIn("GIT:", str(ctx.exception))
+
+    def test_select_bottom_tab_retries_when_first_press_only_scrolls_or_switches_category(self) -> None:
+        frame = _make_full_views_frame()
+        tab_list = frame[0][1][0][1]
+        gdb_tab = next(c for c in tab_list._children if c.name == "GDB Console")
+        presses = 0
+
+        class _Action:
+            nActions = 1
+
+            def getName(self, _idx: int) -> str:
+                return "Press"
+
+            def doAction(self, _idx: int) -> bool:
+                nonlocal presses
+                presses += 1
+                if presses == 1:
+                    # Simulate Qt6 QTabBar switching category/restoring prior tab on 1st Press
+                    tab_list.name = "Caliper Report"
+                    return True
+                # 2nd Press selects the target tab
+                tab_list.name = "GDB Console"
+                gdb_tab._states = _MockStateSet(["enabled", "selected"])
+                return True
+
+        gdb_tab.queryAction = lambda: _Action()  # type: ignore[attr-defined]
+
+        select_bottom_tab(frame, "GDB Console", timeout=1.0, interval=0.01, press_interval=0.02)
+        self.assertEqual(presses, 2)
+        self.assertEqual(tab_list.name, "GDB Console")
+
+    def test_select_bottom_tab_requeries_tab_node_after_stale_action_error(self) -> None:
+        frame = _make_full_views_frame()
+        tab_list = frame[0][1][0][1]
+        stale_tab = next(c for c in tab_list._children if c.name == "GDB Console")
+        fresh_tab = _MockNode("GDB Console", "page tab")
+        fresh_presses = 0
+
+        class _StaleAction:
+            nActions = 1
+
+            def getName(self, _idx: int) -> str:
+                return "Press"
+
+            def doAction(self, _idx: int) -> bool:
+                # Replace stale node in tree with refreshed node, then raise like AT-SPI LookupError
+                idx = tab_list._children.index(stale_tab)
+                tab_list._children[idx] = fresh_tab
+                raise RuntimeError("stale AT-SPI node")
+
+        class _FreshAction:
+            nActions = 1
+
+            def getName(self, _idx: int) -> str:
+                return "Press"
+
+            def doAction(self, _idx: int) -> bool:
+                nonlocal fresh_presses
+                fresh_presses += 1
+                tab_list.name = "GDB Console"
+                fresh_tab._states = _MockStateSet(["enabled", "selected"])
+                return True
+
+        stale_tab.queryAction = lambda: _StaleAction()  # type: ignore[attr-defined]
+        fresh_tab.queryAction = lambda: _FreshAction()  # type: ignore[attr-defined]
+
+        select_bottom_tab(frame, "GDB Console", timeout=1.0, interval=0.01, press_interval=0.02)
+        self.assertEqual(fresh_presses, 1)
+        self.assertEqual(tab_list.name, "GDB Console")
+
+    def test_select_bottom_tab_raises_timeout_when_tab_never_selects(self) -> None:
+        frame = _make_full_views_frame()
+        tab_list = frame[0][1][0][1]
+        gdb_tab = next(c for c in tab_list._children if c.name == "GDB Console")
+
+        class _NoopAction:
+            nActions = 1
+
+            def getName(self, _idx: int) -> str:
+                return "Press"
+
+            def doAction(self, _idx: int) -> bool:
+                return True
+
+        gdb_tab.queryAction = lambda: _NoopAction()  # type: ignore[attr-defined]
+
+        with self.assertRaises(TimeoutError) as ctx:
+            select_bottom_tab(frame, "GDB Console", timeout=0.08, interval=0.01, press_interval=0.02)
+        self.assertIn("GDB Console", str(ctx.exception))
 
 
 if __name__ == "__main__":
