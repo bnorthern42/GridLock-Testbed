@@ -226,8 +226,11 @@ class TestGuiPolyglotMatrixLive(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="gridlock-polyglot-cfg-") as tmp:
             for idx, spec in enumerate(targets):
                 cfg_dir = Path(tmp) / f"cfg_{idx}"
+                ws_dir = Path(tmp) / f"ws_{idx}"
                 cfg_dir.mkdir(parents=True, exist_ok=True)
+                ws_dir.mkdir(parents=True, exist_ok=True)
                 extra_args = [*spec["extra_args"], "--config-dir", str(cfg_dir)]
+                abs_target = (REPO_ROOT / spec["target"]).resolve()
                 row = {
                     "language": spec["language"],
                     "target": spec["target"],
@@ -239,8 +242,8 @@ class TestGuiPolyglotMatrixLive(unittest.TestCase):
 
                 with GridLockSession(
                     gridlock_bin=gridlock_bin,
-                    workspace=REPO_ROOT,
-                    target=spec["target"],
+                    workspace=ws_dir,
+                    target=abs_target,
                     extra_args=extra_args,
                     timeout=15.0,
                     artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
