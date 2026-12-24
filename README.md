@@ -159,6 +159,14 @@ CI=true make gui-e2e
 
 See [e2e/selenium_atspi/README.md](e2e/selenium_atspi/README.md) for Python venv setup and the Qt6 `setObjectName()` contract.
 
+## Testing, Validation & Directory Guides
+
+- **Non-GUI & CI Testing:** [docs/TESTING_NON_GUI.md](docs/TESTING_NON_GUI.md) (CMake, Bazel, runtime matrix, headless Lua batch assertions, and `CI=true make validate`).
+- **GUI & Interactive QA:** [docs/TESTING_GUI.md](docs/TESTING_GUI.md) (Selenium AT-SPI E2E, `CHECKLIST.md` + `TEST_CHECKPOINTS.md` walkthroughs, and Git Dock merge-conflict workflow).
+- **Subdirectory Guides:**
+  - Base languages: [c/README.md](c/README.md), [cpp/README.md](cpp/README.md), [fortran/README.md](fortran/README.md), [asm/README.md](asm/README.md), [odin/README.md](odin/README.md), [zig/README.md](zig/README.md), [rust/README.md](rust/README.md)
+  - HPC, Refactor & Tooling: [hpc/README.md](hpc/README.md), [refactor/README.md](refactor/README.md), [tools/rules/README.md](tools/rules/README.md), [.gridlock/README.md](.gridlock/README.md), [scripts/README.md](scripts/README.md), [e2e/selenium_atspi/README.md](e2e/selenium_atspi/README.md)
+
 ## Companion QA Documents
 
 - [CHECKLIST.md](CHECKLIST.md): Button-by-button and pane-by-pane GridLock QA pass/fail checklist.

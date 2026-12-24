@@ -10,9 +10,10 @@
 #   bazel-test     - Smoke-run key Bazel-built binaries from bazel-bin/ (optional)
 #   matrix         - Build and run MPI/OpenMP/transport runtime matrix into build/matrix/
 #   matrix-dry-run - Detect host toolchains and print planned runtime matrix without running
-#   gui-e2e        - Run headless Selenium AT-SPI GUI E2E harness (skips live GUI if prereqs absent)
+#   gui-e2e         - Run headless Selenium AT-SPI GUI E2E harness (skips live GUI if prereqs absent)
 #   gui-e2e-dry-run - Run offline GUI E2E contract tests and print readiness report
-.PHONY: all core optional test clean reset bazel-build bazel-test matrix matrix-dry-run gui-e2e gui-e2e-dry-run
+#   validate        - Run unified non-GUI repository guardrail validator scorecard
+.PHONY: all core optional test clean reset bazel-build bazel-test matrix matrix-dry-run gui-e2e gui-e2e-dry-run validate
 
 all:
 	@./scripts/build_all.sh all
@@ -55,6 +56,9 @@ gui-e2e:
 
 gui-e2e-dry-run:
 	@./scripts/run_gui_e2e.sh --dry-run
+
+validate:
+	@./scripts/validate_repo.sh
 
 clean:
 	rm -rf build rust/target hpc/rust/target zig/zig-out zig/.zig-cache hpc/zig/zig-out hpc/zig/.zig-cache
