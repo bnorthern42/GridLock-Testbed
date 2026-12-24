@@ -9,7 +9,7 @@ CLI-first, SQLite-backed QA test orchestrator and local HTTP dashboard built exc
 | `BUILD.bazel` | Bazel targets `//qa:qa_orchestrator_test`, `//qa:qa_runner`, and `//qa:web_dashboard` |
 | `db.py` | SQLite storage layer (`runs`, `test_cases`, `artifacts`) with `PRAGMA foreign_keys = ON` and cascade delete |
 | `qa_runner.py` | Non-interactive CLI orchestrator executing `validate`, `matrix`, `lua`, `gui`, and `pyatspi*` suites with real-time flushed output |
-| `report_gen.py` | Offline HTML/JSON/CSV/Gnuplot report generator with inline SVG charts, regression diffs, and portable `.gp`/`.dat`/PNG output |
+| `report_gen.py` | Offline SDET triage & team report generator: triage-first HTML, GitHub-flavored Markdown, JUnit XML, JSON, CSV, inline SVG charts, failure clustering, flakiness/slowdown tracking, and portable Gnuplot `.gp`/`.dat`/PNG |
 | `web_dashboard.py` | Local dark-mode Web Dashboard (`127.0.0.1:8080`) with KPI cards, inline SVG charts, SSE live log streaming, Stop Run cancellation, report export links, and stdout/stderr + visual failure inspector |
 | `test_qa_orchestrator.py` | `unittest` behavioral suite verifying SQLite persistence, CLI dry-run execution, HTTP/SSE contracts, and path confinement |
 | `test_report_gen.py` | Offline `unittest` suite verifying run metrics, regression diffs, SVG/HTML/JSON/CSV/Gnuplot exports, XSS escaping, and `/api/metrics` + `/api/report/<id>` routes |
@@ -41,17 +41,19 @@ bazel run //qa:web_dashboard
 # Custom host/port:
 bazel run //qa:web_dashboard -- --host 127.0.0.1 --port 8090
 
-# 5. Generate offline HTML, JSON, CSV, and Gnuplot reports from SQLite
+# 5. Generate offline HTML, Markdown, JUnit XML, JSON, CSV, and Gnuplot reports from SQLite
 CI=true python3 qa/report_gen.py --db qa_results/results.db --out-dir qa_results/reports --format all
-# Export a single run or format (html|json|csv|gnuplot|all):
-CI=true python3 qa/report_gen.py --run-id 1 --format gnuplot --out-dir qa_results/reports
+# Export a specific format (html|md|junit|json|csv|gnuplot|all):
+CI=true python3 qa/report_gen.py --run-id 26 --format md --out-dir qa_results/reports
+CI=true python3 qa/report_gen.py --run-id 26 --format junit --out-dir qa_results/reports
+CI=true python3 qa/report_gen.py --run-id 26 --format gnuplot --out-dir qa_results/reports
 ```
 
-## Reports, Charts & Export API
+## Reports, Triage & Export API
 
-- **`GET /api/metrics?suite=<optional>&limit=<int>&run_id=<optional>`:** Returns JSON run metrics, run-over-run regression diff (`REGRESSION`, `FIXED`, duration deltas), historical pass-rate trend, inline SVG chart markup (`donut`, `duration_bars`, `trend_line`), and `gnuplot_available`.
-- **`GET /api/report/<run_id>?format=html|json|csv|gnuplot|gnuplot_png`:** Serves a standalone offline HTML report, structured JSON, flat CSV, portable Gnuplot script (`.gp` with inline datablocks), or rendered Gnuplot multiplot PNG (`pngcairo`). Add `&download=1` to force a file download.
-- **CLI Export (`qa/report_gen.py`):** Writes `report_run_<id>.html`, `report_run_<id>.json`, `report_run_<id>.csv`, `report_run_<id>.gp`, TSV `.dat` files, and (when `gnuplot` is installed) `report_run_<id>_gnuplot.png`.
+- **`GET /api/metrics?suite=<optional>&limit=<int>&run_id=<optional>`:** Returns JSON run metrics, build/environment metadata, failure signature clusters, flakiness history (`FLAKY`), moving-average duration slowdowns (`SLOWDOWN`), run-over-run regression diff (`REGRESSION`, `FIXED`), explicit skip reasons, historical pass-rate trend (excluding dry-runs), inline SVG chart markup (`donut`, `duration_bars`, `trend_line`), and `gnuplot_available`.
+- **`GET /api/report/<run_id>?format=html|md|junit|json|csv|gnuplot|gnuplot_png`:** Serves a triage-first offline HTML report, GitHub-flavored Markdown summary (`report_run_<id>.md`), standard JUnit XML (`report_run_<id>.xml`), structured JSON, flat CSV, portable Gnuplot script (`.gp`), or rendered Gnuplot multiplot PNG (`pngcairo`). Add `&download=1` to force a file download.
+- **CLI Export (`qa/report_gen.py`):** Writes `report_run_<id>.html`, `report_run_<id>.md`, `report_run_<id>.xml`, `report_run_<id>.json`, `report_run_<id>.csv`, `report_run_<id>.gp`, TSV `.dat` files, and (when `gnuplot` is installed) `report_run_<id>_gnuplot.png`.
 
 ## Live SSE Streaming API (`GET /api/run/stream`)
 

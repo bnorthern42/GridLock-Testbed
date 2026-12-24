@@ -16,12 +16,14 @@ import io
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -37,6 +39,357 @@ STATUS_COLORS: dict[str, str] = {
     "FAIL": "#ef4444",
     "SKIP": "#f59e0b",
 }
+
+USER_HOME_RE = re.compile(r"/" + r"home/[A-Za-z0-9._-]+")
+ISO_TS_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b")
+HEX_ADDR_RE = re.compile(r"\b0x[0-9a-fA-F]+\b")
+PID_KV_RE = re.compile(r"\b(pid\s*[:=]\s*)\d+\b", re.IGNORECASE)
+PID_SPACE_RE = re.compile(r"\b(PID\s+)\d+\b")
+TMP_PATH_RE = re.compile(r"/tmp/[A-Za-z0-9_.-]+")
+XML_ILLEGAL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+ERROR_LINE_RE = re.compile(
+    r"(TimeoutError|AssertionError|RuntimeError|ValueError|TypeError|KeyError|OSError|"
+    r"LookupError|ModuleNotFoundError|ImportError|Exception|SIGSEGV|Segmentation fault|"
+    r"Timed out|ERROR:|FAIL:)",
+    re.IGNORECASE,
+)
+MAX_XML_LOG_CHARS = 65536
+
+
+def _strip_user_home_paths(text: str) -> str:
+    return USER_HOME_RE.sub("<HOME>", str(text or ""))
+
+
+def _xml_safe_text(text: str, *, max_chars: int = MAX_XML_LOG_CHARS) -> str:
+    cleaned = XML_ILLEGAL_RE.sub("", str(text or ""))
+    if len(cleaned) > max_chars:
+        cleaned = cleaned[:max_chars] + "\n... [truncated for JUnit XML]"
+    return cleaned
+
+
+def normalize_error_signature(text: str) -> str:
+    """Extract and normalize the root error signature by stripping PIDs, hex addrs, and timestamps."""
+    raw = str(text or "").strip()
+    if not raw:
+        return "(no error output)"
+
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    chosen = ""
+    for line in reversed(lines):
+        if ERROR_LINE_RE.search(line):
+            chosen = line
+            break
+    if not chosen:
+        for line in reversed(lines):
+            if not set(line) <= set("-= _"):
+                chosen = line
+                break
+    if not chosen:
+        chosen = lines[-1]
+
+    sig = ISO_TS_RE.sub("<TS>", chosen)
+    sig = HEX_ADDR_RE.sub("<HEX>", sig)
+    sig = PID_KV_RE.sub(r"\1<PID>", sig)
+    sig = PID_SPACE_RE.sub(r"\1<PID>", sig)
+    sig = TMP_PATH_RE.sub("/tmp/<TMP>", sig)
+    sig = USER_HOME_RE.sub("<HOME>", sig)
+    sig = re.sub(r"\s+", " ", sig).strip()
+    if len(sig) > 180:
+        sig = sig[:177] + "..."
+    return sig
+
+
+def build_repro_command(
+    suite: str,
+    case_name: str,
+    gridlock_bin: str = "",
+    *,
+    profile: str = "",
+) -> str:
+    """Build a portable copy-pasteable shell repro command with zero user-home paths."""
+    raw_gl = str(gridlock_bin or "").strip()
+    if (
+        not raw_gl
+        or raw_gl == "(auto/unset)"
+        or USER_HOME_RE.search(raw_gl)
+        or ".cache/bazel" in raw_gl
+    ):
+        gl_ref = "../Gridlock/bazel-bin/gridlock"
+    else:
+        gl_ref = raw_gl
+
+    s = str(suite or "").strip()
+    name = str(case_name or "").strip()
+    prof = str(profile or "").strip()
+
+    if s == "gui_e2e":
+        if re.fullmatch(r"test_gui_[A-Za-z0-9_]+", name):
+            return f"CI=true GRIDLOCK_BIN={gl_ref} python3 -m unittest -v e2e/{name}.py"
+        if name == "pyatspi_smoke":
+            return f"CI=true GRIDLOCK_BIN={gl_ref} ./e2e/pyatspi_smoke.py"
+        return f"CI=true GRIDLOCK_BIN={gl_ref} ./scripts/run_gui_e2e.sh"
+    if s == "validate":
+        return "CI=true ./scripts/validate_repo.sh"
+    if s == "matrix":
+        if prof and re.fullmatch(r"[A-Za-z0-9._-]+", prof):
+            return f"CI=true GRIDLOCK_BIN={gl_ref} ./scripts/run_matrix.sh --profile {prof}"
+        return f"CI=true GRIDLOCK_BIN={gl_ref} ./scripts/run_matrix.sh"
+    if s == "lua":
+        return f"CI=true GRIDLOCK_BIN={gl_ref} python3 qa/qa_runner.py --suite lua"
+    return f"CI=true GRIDLOCK_BIN={gl_ref} python3 qa/qa_runner.py --suite {s or 'all'}"
+
+
+def extract_skip_reason(tc: dict[str, Any]) -> str:
+    """Extract a concise human-readable skip reason from a skipped test case."""
+    prof = str(tc.get("profile") or "")
+    combined = f"{tc.get('stdout') or ''}\n{tc.get('stderr') or ''}"
+    if "dry-run" in prof.lower() or "dry-run" in combined.lower():
+        return "dry-run mode"
+    m = re.search(r"SKIP\s*\(([^)\n]{1,100})\)", combined)
+    if m:
+        return _strip_user_home_paths(m.group(1).strip())
+    for line in combined.splitlines():
+        clean = line.strip()
+        if not clean:
+            continue
+        low = clean.lower()
+        if any(
+            kw in low
+            for kw in ("not installed", "not built", "not found", "missing", "skip", "unavailable", "hidden")
+        ):
+            out = _strip_user_home_paths(clean)
+            return out[:117] + "..." if len(out) > 120 else out
+    return "skipped (no explicit reason logged)"
+
+
+def cluster_failures(
+    test_cases: Sequence[dict[str, Any]],
+    *,
+    gridlock_bin: str = "",
+) -> list[dict[str, Any]]:
+    """Group failing test cases sharing the same normalized error signature."""
+    buckets: dict[str, list[dict[str, Any]]] = {}
+    for tc in test_cases:
+        if str(tc.get("status", "")) != "FAIL":
+            continue
+        source_err = str(tc.get("stderr") or "").strip() or str(tc.get("stdout") or "").strip()
+        sig = normalize_error_signature(source_err or str(tc.get("name", "")))
+        buckets.setdefault(sig, []).append(dict(tc))
+
+    clusters: list[dict[str, Any]] = []
+    for sig, items in buckets.items():
+        names = [str(it.get("name", "")) for it in items]
+        suites = sorted({str(it.get("suite", "")) for it in items if it.get("suite")})
+        repros = [
+            build_repro_command(
+                str(it.get("suite", "")),
+                str(it.get("name", "")),
+                gridlock_bin,
+                profile=str(it.get("profile", "")),
+            )
+            for it in items
+        ]
+        sample = items[0]
+        snippet = _strip_user_home_paths(
+            (str(sample.get("stderr") or "") or str(sample.get("stdout") or ""))[-600:]
+        ).strip()
+        clusters.append(
+            {
+                "signature": sig,
+                "count": len(items),
+                "cases": names,
+                "suites": suites,
+                "sample_case": str(sample.get("name", "")),
+                "repro_command": repros[0] if repros else "",
+                "repro_commands": repros,
+                "snippet": snippet,
+            }
+        )
+
+    clusters.sort(key=lambda c: (-int(c["count"]), str(c["signature"])))
+    return clusters
+
+
+def _identify_dry_run_ids(history_rows: Sequence[dict[str, Any]]) -> set[int]:
+    by_run: dict[int, list[str]] = {}
+    for row in history_rows:
+        rid = int(row.get("run_id", 0) or 0)
+        by_run.setdefault(rid, []).append(str(row.get("status", "")))
+    dry_ids: set[int] = set()
+    for rid, statuses in by_run.items():
+        if statuses and all(s == "SKIP" for s in statuses):
+            dry_ids.add(rid)
+    return dry_ids
+
+
+def _case_key(tc: dict[str, Any]) -> str:
+    suite = str(tc.get("suite", "")).strip()
+    name = str(tc.get("name", "")).strip()
+    return f"{suite}:{name}" if suite else name
+
+
+def compute_test_stability(history_rows: Sequence[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Compute per-test pass/fail/flip counts and flake rate across executed runs (excluding dry-runs)."""
+    dry_run_ids = _identify_dry_run_ids(history_rows)
+    per_key: dict[str, list[tuple[int, str, str, str]]] = {}
+    for row in history_rows:
+        rid = int(row.get("run_id", 0) or 0)
+        if rid in dry_run_ids:
+            continue
+        st = str(row.get("status", ""))
+        if st not in ("PASS", "FAIL"):
+            continue
+        key = _case_key(row)
+        per_key.setdefault(key, []).append((rid, st, str(row.get("suite", "")), str(row.get("name", ""))))
+
+    result: dict[str, dict[str, Any]] = {}
+    for key, entries in per_key.items():
+        entries.sort(key=lambda item: item[0])
+        statuses = [e[1] for e in entries]
+        pass_cnt = sum(1 for s in statuses if s == "PASS")
+        fail_cnt = sum(1 for s in statuses if s == "FAIL")
+        flips = sum(1 for i in range(1, len(statuses)) if statuses[i] != statuses[i - 1])
+        transitions = max(1, len(statuses) - 1)
+        flake_rate = round((flips / transitions) * 100.0, 1) if len(statuses) >= 2 else 0.0
+        is_flaky = flips > 0
+        result[key] = {
+            "key": key,
+            "suite": entries[-1][2],
+            "name": entries[-1][3],
+            "pass_count": pass_cnt,
+            "fail_count": fail_cnt,
+            "executed_runs": len(statuses),
+            "flip_count": flips,
+            "flake_rate": flake_rate,
+            "is_flaky": is_flaky,
+            "badge": "FLAKY" if is_flaky else "STABLE",
+        }
+    return result
+
+
+def compute_duration_deltas(
+    curr_cases: Sequence[dict[str, Any]],
+    history_rows: Sequence[dict[str, Any]],
+    *,
+    window: int = 10,
+) -> dict[str, dict[str, Any]]:
+    """Compare each current test case duration against its historical moving average."""
+    dry_run_ids = _identify_dry_run_ids(history_rows)
+    curr_run_ids = {int(tc["run_id"]) for tc in curr_cases if tc.get("run_id") is not None}
+
+    hist_by_key: dict[str, list[tuple[int, int]]] = {}
+    for row in history_rows:
+        rid = int(row.get("run_id", 0) or 0)
+        if rid in dry_run_ids or rid in curr_run_ids:
+            continue
+        if str(row.get("status", "")) not in ("PASS", "FAIL"):
+            continue
+        key = _case_key(row)
+        hist_by_key.setdefault(key, []).append((rid, max(0, int(row.get("duration_ms", 0) or 0))))
+
+    out: dict[str, dict[str, Any]] = {}
+    for tc in curr_cases:
+        key = _case_key(tc)
+        curr_ms = max(0, int(tc.get("duration_ms", 0) or 0))
+        samples = sorted(hist_by_key.get(key, []), key=lambda item: item[0])[-max(1, int(window)) :]
+        if not samples:
+            out[key] = {
+                "key": key,
+                "suite": str(tc.get("suite", "")),
+                "name": str(tc.get("name", "")),
+                "curr_ms": curr_ms,
+                "baseline_avg_ms": None,
+                "sample_count": 0,
+                "delta_ms": None,
+                "delta_pct": None,
+                "is_slowdown": False,
+            }
+            continue
+        avg_ms = round(sum(d for _, d in samples) / len(samples))
+        delta_ms = curr_ms - avg_ms
+        delta_pct = round((delta_ms / avg_ms) * 100.0, 1) if avg_ms > 0 else 0.0
+        is_slowdown = bool(
+            str(tc.get("status", "")) in ("PASS", "FAIL")
+            and avg_ms > 0
+            and delta_ms > 1000
+            and delta_pct > 50.0
+        )
+        out[key] = {
+            "key": key,
+            "suite": str(tc.get("suite", "")),
+            "name": str(tc.get("name", "")),
+            "curr_ms": curr_ms,
+            "baseline_avg_ms": avg_ms,
+            "sample_count": len(samples),
+            "delta_ms": delta_ms,
+            "delta_pct": delta_pct,
+            "is_slowdown": is_slowdown,
+        }
+    return out
+
+
+def _git_cmd(repo_dir: Path, args: list[str]) -> str | None:
+    if not repo_dir.is_dir():
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(repo_dir),
+            env={**os.environ, "GIT_PAGER": "cat"},
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=3,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode == 0:
+        val = (proc.stdout or "").strip()
+        return val or None
+    return None
+
+
+def collect_environment_metadata(
+    repo_root: Path | None = None,
+    gridlock_bin: str = "",
+) -> dict[str, str]:
+    """Collect build and host environment metadata using shell=False."""
+    root = repo_root or resolve_workspace_root()
+    tb_commit = _git_cmd(root, ["rev-parse", "--short", "HEAD"]) or "unknown"
+    tb_branch = _git_cmd(root, ["rev-parse", "--abbrev-ref", "HEAD"]) or "unknown"
+
+    gl_commit = "unknown"
+    candidates: list[Path] = [root.parent / "Gridlock", root.parent / "GridLock"]
+    if gridlock_bin:
+        gb_path = Path(gridlock_bin)
+        if not gb_path.is_absolute():
+            gb_path = (root / gb_path).resolve()
+        for parent in gb_path.parents:
+            if (parent / ".git").exists():
+                candidates.insert(0, parent)
+                break
+    for cand in candidates:
+        sha = _git_cmd(cand, ["rev-parse", "--short", "HEAD"])
+        if sha:
+            gl_commit = sha
+            break
+
+    compositor = (
+        os.environ.get("XDG_CURRENT_DESKTOP", "").strip()
+        or os.environ.get("WAYLAND_DISPLAY", "").strip()
+        or os.environ.get("DISPLAY", "").strip()
+        or "headless"
+    )
+    return {
+        "testbed_commit": tb_commit,
+        "testbed_branch": tb_branch,
+        "gridlock_commit": gl_commit,
+        "os_info": f"{platform.system()} {platform.release()} ({platform.machine()})",
+        "python_version": platform.python_version(),
+        "qt_qpa_platform": os.environ.get("QT_QPA_PLATFORM", "").strip() or "(default)",
+        "compositor": compositor,
+    }
 
 
 def resolve_workspace_root() -> Path:
@@ -356,6 +709,13 @@ def build_run_metrics(
                 "total_duration_ms": 0,
                 "pass_rate": 0.0,
                 "excluded_dry_runs": 0,
+                "environment": collect_environment_metadata(),
+                "failure_clusters": [],
+                "stability": {},
+                "flaky_tests": [],
+                "duration_deltas": {},
+                "slowdowns": [],
+                "skipped_details": [],
                 "test_cases": [],
                 "trend": [],
                 "regression_diff": compute_regression_diff([], []),
@@ -488,6 +848,80 @@ def build_run_metrics(
     trend = list(reversed(executed_trend_desc))
     polyglot_summary, dialog_summary = _parse_pipe_tables(curr_cases)
 
+    # Fetch historical test cases for stability/flakiness & duration moving-average baselines
+    hist_run_ids = [int(r["run_id"]) for r in trend_rows]
+    if resolved_id not in hist_run_ids:
+        hist_run_ids.append(resolved_id)
+    history_rows: list[dict[str, Any]] = []
+    if hist_run_ids:
+        placeholders = ",".join("?" for _ in hist_run_ids)
+        if suite_filter:
+            h_rows = db_conn.execute(
+                f"SELECT run_id, suite, name, profile, status, duration_ms FROM test_cases "
+                f"WHERE run_id IN ({placeholders}) AND suite = ? ORDER BY run_id ASC, id ASC",
+                (*hist_run_ids, suite_filter),
+            ).fetchall()
+        else:
+            h_rows = db_conn.execute(
+                f"SELECT run_id, suite, name, profile, status, duration_ms FROM test_cases "
+                f"WHERE run_id IN ({placeholders}) ORDER BY run_id ASC, id ASC",
+                tuple(hist_run_ids),
+            ).fetchall()
+        history_rows = [dict(r) for r in h_rows]
+
+    recorded_gl_bin = str(run_row.get("gridlock_bin") or "")
+    env_meta = collect_environment_metadata(gridlock_bin=recorded_gl_bin)
+    if run_row.get("git_commit") and str(run_row["git_commit"]) != "unknown":
+        env_meta["testbed_commit"] = str(run_row["git_commit"])
+
+    failure_clusters = cluster_failures(curr_cases, gridlock_bin=recorded_gl_bin)
+    stability = compute_test_stability(history_rows)
+    flaky_tests = sorted(
+        (v for v in stability.values() if v["is_flaky"]),
+        key=lambda v: (-float(v["flake_rate"]), -int(v["flip_count"]), str(v["key"])),
+    )
+    duration_deltas = compute_duration_deltas(curr_cases, history_rows, window=10)
+    slowdowns = sorted(
+        (v for v in duration_deltas.values() if v["is_slowdown"]),
+        key=lambda v: (-int(v["delta_ms"] or 0), str(v["key"])),
+    )
+
+    skipped_details: list[dict[str, Any]] = []
+    for tc in curr_cases:
+        key = _case_key(tc)
+        repro = build_repro_command(
+            str(tc.get("suite", "")),
+            str(tc.get("name", "")),
+            recorded_gl_bin,
+            profile=str(tc.get("profile", "")),
+        )
+        tc["repro_command"] = repro
+        st_info = stability.get(key)
+        tc["is_flaky"] = bool(st_info["is_flaky"]) if st_info else False
+        tc["flake_rate"] = float(st_info["flake_rate"]) if st_info else 0.0
+        tc["flip_count"] = int(st_info["flip_count"]) if st_info else 0
+
+        d_info = duration_deltas.get(key)
+        tc["baseline_avg_ms"] = d_info["baseline_avg_ms"] if d_info else None
+        tc["baseline_delta_ms"] = d_info["delta_ms"] if d_info else None
+        tc["baseline_delta_pct"] = d_info["delta_pct"] if d_info else None
+        tc["is_slowdown"] = bool(d_info["is_slowdown"]) if d_info else False
+
+        if str(tc.get("status", "")) == "SKIP":
+            reason = extract_skip_reason(tc)
+            tc["skip_reason"] = reason
+            skipped_details.append(
+                {
+                    "suite": str(tc.get("suite", "")),
+                    "name": str(tc.get("name", "")),
+                    "profile": str(tc.get("profile", "")),
+                    "reason": reason,
+                    "repro_command": repro,
+                }
+            )
+        else:
+            tc["skip_reason"] = ""
+
     return {
         "run_id": resolved_id,
         "run": run_row,
@@ -501,6 +935,13 @@ def build_run_metrics(
         "total_duration_ms": total_duration_ms,
         "pass_rate": pass_rate,
         "excluded_dry_runs": excluded_dry_runs,
+        "environment": env_meta,
+        "failure_clusters": failure_clusters,
+        "stability": stability,
+        "flaky_tests": flaky_tests,
+        "duration_deltas": duration_deltas,
+        "slowdowns": slowdowns,
+        "skipped_details": skipped_details,
         "test_cases": curr_cases,
         "trend": trend,
         "regression_diff": reg_diff,
@@ -1065,9 +1506,10 @@ def _render_summary_table_html(title: str, rows: Sequence[dict[str, str]]) -> st
 
 
 def generate_html_report(metrics: dict[str, Any]) -> str:
-    """Generate a standalone, offline-safe dark-mode HTML report with inline SVG charts."""
+    """Generate a triage-first, standalone, offline-safe dark-mode HTML report with inline SVG charts."""
     run_id = metrics.get("run_id")
     run_info = metrics.get("run") or {}
+    env_meta = metrics.get("environment") or {}
     run_title = f"Run #{run_id}" if run_id is not None else "No Runs"
     pass_cnt = int(metrics.get("pass_count", 0) or 0)
     fail_cnt = int(metrics.get("fail_count", 0) or 0)
@@ -1075,49 +1517,136 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
     raw_pass_rate = metrics.get("pass_rate")
     pass_rate_display = "N/A (dry-run)" if raw_pass_rate is None else f"{float(raw_pass_rate):.1f}%"
     dur_ms = int(metrics.get("total_duration_ms", 0) or 0)
+    excluded_dry = int(metrics.get("excluded_dry_runs", 0) or 0)
 
     donut_svg = render_svg_donut(pass_cnt, fail_cnt, skip_cnt)
     bars_svg = render_svg_duration_bars(metrics.get("test_cases") or [])
     trend_svg = render_svg_trend_line(
         metrics.get("trend") or [],
-        excluded_dry_runs=int(metrics.get("excluded_dry_runs", 0) or 0),
+        excluded_dry_runs=excluded_dry,
     )
 
     reg_diff = metrics.get("regression_diff") or {}
     regressions = reg_diff.get("regressions") or []
     fixed = reg_diff.get("fixed") or []
+    flaky_tests = metrics.get("flaky_tests") or []
+    slowdowns = metrics.get("slowdowns") or []
+    clusters = metrics.get("failure_clusters") or []
+    skipped_details = metrics.get("skipped_details") or []
     prev_id = metrics.get("previous_run_id")
 
-    reg_items: list[str] = []
+    alert_items: list[str] = []
     for item in regressions:
         delta = item.get("duration_delta_ms")
         delta_txt = f" ({delta:+d} ms)" if isinstance(delta, int) else ""
-        reg_items.append(
+        alert_items.append(
             f'<li><span class="badge FAIL">REGRESSION</span> '
             f'<strong>{_safe_esc(item.get("suite"))} / {_safe_esc(item.get("name"))}</strong>'
             f'{_safe_esc(delta_txt)}</li>'
         )
+    for item in flaky_tests:
+        alert_items.append(
+            f'<li><span class="badge SKIP">FLAKY</span> '
+            f'<strong>{_safe_esc(item.get("suite"))} / {_safe_esc(item.get("name"))}</strong> '
+            f'<span class="muted">({int(item.get("flip_count", 0))} flips, '
+            f'{float(item.get("flake_rate", 0.0)):.1f}% flake rate across '
+            f'{int(item.get("executed_runs", 0))} runs)</span></li>'
+        )
+    for item in slowdowns:
+        alert_items.append(
+            f'<li><span class="badge SKIP">SLOWDOWN</span> '
+            f'<strong>{_safe_esc(item.get("suite"))} / {_safe_esc(item.get("name"))}</strong> '
+            f'<span class="muted">({int(item.get("curr_ms", 0)) / 1000.0:.2f}s vs '
+            f'{int(item.get("baseline_avg_ms") or 0) / 1000.0:.2f}s avg, '
+            f'+{float(item.get("delta_pct") or 0.0):.1f}%)</span></li>'
+        )
     for item in fixed:
         delta = item.get("duration_delta_ms")
         delta_txt = f" ({delta:+d} ms)" if isinstance(delta, int) else ""
-        reg_items.append(
+        alert_items.append(
             f'<li><span class="badge PASS">FIXED</span> '
             f'<strong>{_safe_esc(item.get("suite"))} / {_safe_esc(item.get("name"))}</strong>'
             f'{_safe_esc(delta_txt)}</li>'
         )
 
-    if prev_id is None:
-        reg_html = '<p class="muted">No previous run available for regression comparison.</p>'
-    elif not reg_items:
-        reg_html = (
+    if prev_id is None and not alert_items:
+        triage_alerts_html = '<p class="muted">No regressions, flakes, or slowdowns detected.</p>'
+    elif not alert_items:
+        triage_alerts_html = (
             f'<p class="muted">Compared against Run #{_safe_esc(prev_id)}: '
-            f'0 regressions, 0 newly fixed, {int(reg_diff.get("unchanged_count", 0))} unchanged.</p>'
+            f'0 regressions, 0 flaky tests, 0 slowdowns, {int(reg_diff.get("unchanged_count", 0))} unchanged.</p>'
         )
     else:
-        reg_html = (
-            f'<p class="muted">Compared against Run #{_safe_esc(prev_id)}: '
-            f'{len(regressions)} regression(s), {len(fixed)} fixed.</p>'
-            f'<ul class="diff-list">{"".join(reg_items)}</ul>'
+        cmp_prefix = f"Compared against Run #{_safe_esc(prev_id)}: " if prev_id is not None else ""
+        triage_alerts_html = (
+            f'<p class="muted">{cmp_prefix}{len(regressions)} regression(s), '
+            f'{len(flaky_tests)} flaky, {len(slowdowns)} slowdown(s), {len(fixed)} fixed.</p>'
+            f'<ul class="diff-list">{"".join(alert_items)}</ul>'
+        )
+
+    # Failure Signature Clusters section (triage-first!)
+    cluster_cards: list[str] = []
+    for cl in clusters:
+        affected = ", ".join(f"<code>{_safe_esc(c)}</code>" for c in (cl.get("cases") or []))
+        repro = _safe_esc(cl.get("repro_command", ""))
+        cluster_cards.append(
+            '<div class="triage-card">'
+            f'<div><span class="badge FAIL">{int(cl.get("count", 0))} failure(s)</span> '
+            f'<code>{_safe_esc(cl.get("signature", ""))}</code></div>'
+            f'<div class="muted" style="margin-top:0.35rem;">Affected: {affected}</div>'
+            f'<div class="repro-box"><span>Repro:</span> <code>{repro}</code></div>'
+            "</div>"
+        )
+    clusters_html = (
+        '<section class="panel"><h2>Failure Signature Clusters</h2>'
+        + ("".join(cluster_cards) if cluster_cards else '<p class="muted">Zero failures in this run.</p>')
+        + "</section>"
+    )
+
+    # Failing Test Cards (inline logs + repro commands, placed before passing table)
+    fail_cards: list[str] = []
+    for tc in metrics.get("test_cases") or []:
+        if str(tc.get("status", "")) != "FAIL":
+            continue
+        arts = tc.get("artifacts") or []
+        art_html = (
+            " | Artifacts: " + ", ".join(f"<code>{_safe_esc(a.get('file_path', ''))}</code>" for a in arts)
+            if arts
+            else ""
+        )
+        fail_cards.append(
+            '<div class="triage-card fail-card">'
+            f'<div><span class="badge FAIL">FAIL</span> '
+            f'<strong>{_safe_esc(tc.get("suite", ""))} / {_safe_esc(tc.get("name", ""))}</strong> '
+            f'<span class="muted">({int(tc.get("duration_ms", 0) or 0) / 1000.0:.2f}s){art_html}</span></div>'
+            f'<div class="repro-box"><span>Repro:</span> <code>{_safe_esc(tc.get("repro_command", ""))}</code></div>'
+            f'<div class="log-label">STDERR</div><pre class="console stderr">{_safe_esc(tc.get("stderr") or "(empty)")}</pre>'
+            f'<div class="log-label">STDOUT</div><pre class="console">{_safe_esc(tc.get("stdout") or "(empty)")}</pre>'
+            "</div>"
+        )
+    failing_section_html = (
+        f'<section class="panel"><h2>Failing Test Details ({len(fail_cards)})</h2>{"".join(fail_cards)}</section>'
+        if fail_cards
+        else ""
+    )
+
+    # Explicit Skip Reasons section
+    skip_section_html = ""
+    if skipped_details:
+        skip_rows = "".join(
+            "<tr>"
+            f"<td>{_safe_esc(s['suite'])}</td>"
+            f"<td><code>{_safe_esc(s['name'])}</code></td>"
+            f"<td>{_safe_esc(s['reason'])}</td>"
+            f"<td><code>{_safe_esc(s['repro_command'])}</code></td>"
+            "</tr>"
+            for s in skipped_details
+        )
+        skip_section_html = (
+            f'<section class="panel"><h2>Explicit Skip Reasons ({len(skipped_details)})</h2>'
+            '<div class="table-wrap"><table><thead>'
+            '<tr><th>Suite</th><th>Test Case</th><th>Reason</th><th>Repro</th></tr>'
+            f"</thead><tbody>{skip_rows}</tbody></table></div></section>"
         )
 
     polyglot_html = _render_summary_table_html(
@@ -1130,12 +1659,16 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
     tc_rows_html: list[str] = []
     for tc in metrics.get("test_cases") or []:
         st = str(tc.get("status", ""))
+        badges = [f'<span class="badge {_safe_esc(st)}">{_safe_esc(st)}</span>']
         reg_st = str(tc.get("regression_status", ""))
-        reg_badge = ""
         if reg_st == "REGRESSION":
-            reg_badge = ' <span class="badge FAIL">REGRESSION</span>'
+            badges.append('<span class="badge FAIL">REGRESSION</span>')
         elif reg_st == "FIXED":
-            reg_badge = ' <span class="badge PASS">FIXED</span>'
+            badges.append('<span class="badge PASS">FIXED</span>')
+        if tc.get("is_flaky"):
+            badges.append('<span class="badge SKIP">FLAKY</span>')
+        if tc.get("is_slowdown"):
+            badges.append('<span class="badge SKIP">SLOWDOWN</span>')
 
         arts = tc.get("artifacts") or []
         art_links = (
@@ -1144,19 +1677,28 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
             else "-"
         )
         secs = (int(tc.get("duration_ms", 0) or 0)) / 1000.0
+        base_avg = tc.get("baseline_avg_ms")
+        delta_pct = tc.get("baseline_delta_pct")
+        dur_sub = (
+            f'<div class="muted">avg {base_avg / 1000.0:.2f}s ({delta_pct:+.0f}%)</div>'
+            if base_avg is not None and delta_pct is not None
+            else ""
+        )
         stdout_esc = _safe_esc(tc.get("stdout") or "(empty)")
         stderr_esc = _safe_esc(tc.get("stderr") or "(empty)")
+        repro_esc = _safe_esc(tc.get("repro_command") or "")
 
         tc_rows_html.append(
             "<tr>"
-            f"<td><span class=\"badge {_safe_esc(st)}\">{_safe_esc(st)}</span>{reg_badge}</td>"
+            f"<td>{' '.join(badges)}</td>"
             f"<td>{_safe_esc(tc.get('suite', ''))}</td>"
             f"<td><strong>{_safe_esc(tc.get('name', ''))}</strong>"
             f"<div class=\"muted\">{_safe_esc(tc.get('profile', ''))}</div></td>"
-            f"<td>{secs:.2f}s</td>"
+            f"<td>{secs:.2f}s{dur_sub}</td>"
             f"<td>{art_links}</td>"
             "<td>"
-            "<details><summary>Inspect STDOUT / STDERR</summary>"
+            "<details><summary>Inspect Repro / STDOUT / STDERR</summary>"
+            f'<div class="repro-box"><span>Repro:</span> <code>{repro_esc}</code></div>'
             f"<div class=\"log-label\">STDOUT</div><pre class=\"console\">{stdout_esc}</pre>"
             f"<div class=\"log-label\">STDERR</div><pre class=\"console stderr\">{stderr_esc}</pre>"
             "</details>"
@@ -1169,9 +1711,15 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
 
     meta_line = (
         f"Suite: {_safe_esc(metrics.get('suite_label', 'all'))} | "
-        f"Commit: {_safe_esc(run_info.get('git_commit', 'unknown'))} | "
+        f"Testbed: {_safe_esc(env_meta.get('testbed_commit', run_info.get('git_commit', 'unknown')))} "
+        f"({_safe_esc(env_meta.get('testbed_branch', 'unknown'))}) | "
+        f"GridLock: {_safe_esc(env_meta.get('gridlock_commit', 'unknown'))} | "
+        f"OS: {_safe_esc(env_meta.get('os_info', run_info.get('host_os', '-')))} | "
+        f"Python: {_safe_esc(env_meta.get('python_version', '-'))} | "
+        f"QT_QPA_PLATFORM: {_safe_esc(env_meta.get('qt_qpa_platform', '(default)'))} | "
+        f"Compositor: {_safe_esc(env_meta.get('compositor', '-'))} | "
         f"Timestamp: {_safe_esc(run_info.get('timestamp', '-'))} | "
-        f"Host: {_safe_esc(run_info.get('host_os', '-'))}"
+        f"Dry-Runs Excluded: {excluded_dry}"
     )
 
     return f"""<!DOCTYPE html>
@@ -1192,13 +1740,16 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
   header h1 {{ margin: 0 0 0.25rem 0; font-size: 1.25rem; }}
   main {{ max-width: 1440px; margin: 0 auto; padding: 1.25rem 1.5rem 2.5rem; display: grid; gap: 1.2rem; }}
   .muted {{ color: var(--muted); font-size: 0.85rem; }}
-  .kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.9rem; }}
+  .kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.9rem; }}
   .kpi {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1.1rem; }}
   .kpi .label {{ color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }}
-  .kpi .val {{ font-size: 1.6rem; font-weight: 700; margin-top: 0.2rem; }}
+  .kpi .val {{ font-size: 1.55rem; font-weight: 700; margin-top: 0.2rem; }}
   .charts-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; }}
   .panel {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.15rem; }}
   .panel h2 {{ margin: 0 0 0.75rem 0; font-size: 1rem; }}
+  .triage-card {{ background: #0d1526; border: 1px solid var(--border); border-left: 4px solid var(--fail); border-radius: 8px; padding: 0.75rem 0.9rem; margin-bottom: 0.75rem; }}
+  .repro-box {{ margin-top: 0.45rem; background: #050a14; border: 1px solid var(--border); border-radius: 6px; padding: 0.45rem 0.65rem; font-family: var(--mono); font-size: 0.78rem; overflow-x: auto; }}
+  .repro-box span {{ color: var(--muted); font-weight: 700; margin-right: 0.35rem; }}
   .table-wrap {{ overflow-x: auto; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 0.87rem; }}
   th, td {{ text-align: left; padding: 0.55rem 0.65rem; border-bottom: 1px solid var(--border); vertical-align: top; }}
@@ -1226,7 +1777,18 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
     <div class="kpi"><div class="label">Failed</div><div class="val" style="color:var(--fail)">{fail_cnt}</div></div>
     <div class="kpi"><div class="label">Skipped</div><div class="val" style="color:var(--skip)">{skip_cnt}</div></div>
     <div class="kpi"><div class="label">Duration</div><div class="val">{dur_ms / 1000.0:.2f}s</div></div>
+    <div class="kpi"><div class="label">Flaky Tests</div><div class="val" style="color:var(--skip)">{len(flaky_tests)}</div></div>
+    <div class="kpi"><div class="label">Slowdowns</div><div class="val" style="color:var(--skip)">{len(slowdowns)}</div></div>
   </section>
+
+  <section class="panel">
+    <h2>SDET Triage Alerts (Regressions, Flakes &amp; Slowdowns)</h2>
+    {triage_alerts_html}
+  </section>
+
+  {clusters_html}
+  {failing_section_html}
+  {skip_section_html}
 
   <section class="charts-grid">
     <div class="panel">{donut_svg}</div>
@@ -1234,11 +1796,6 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
   </section>
 
   <section class="panel">{bars_svg}</section>
-
-  <section class="panel">
-    <h2>Run-over-Run Regression Diff</h2>
-    {reg_html}
-  </section>
 
   {polyglot_html}
   {dialog_html}
@@ -1260,6 +1817,239 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
 </body>
 </html>
 """
+
+
+def generate_markdown_report(metrics: dict[str, Any]) -> str:
+    """Generate a clean GitHub-flavored Markdown team summary for PRs, issues, or Job Summaries."""
+    run_id = metrics.get("run_id")
+    run_info = metrics.get("run") or {}
+    env_meta = metrics.get("environment") or {}
+    run_title = f"Run #{run_id}" if run_id is not None else "No Runs"
+    pass_cnt = int(metrics.get("pass_count", 0) or 0)
+    fail_cnt = int(metrics.get("fail_count", 0) or 0)
+    skip_cnt = int(metrics.get("skip_count", 0) or 0)
+    raw_rate = metrics.get("pass_rate")
+    rate_str = "N/A (dry-run)" if raw_rate is None else f"{float(raw_rate):.1f}%"
+    dur_s = int(metrics.get("total_duration_ms", 0) or 0) / 1000.0
+    status_badge = "PASS" if fail_cnt == 0 and pass_cnt > 0 else ("FAIL" if fail_cnt > 0 else "SKIP")
+
+    lines = [
+        f"# GridLock QA Report - {run_title} [{status_badge}]",
+        "",
+        f"**Summary:** `{status_badge}` | **Pass Rate:** `{rate_str}` | "
+        f"**PASS:** `{pass_cnt}` | **FAIL:** `{fail_cnt}` | **SKIP:** `{skip_cnt}` | "
+        f"**Duration:** `{dur_s:.2f}s` | **Dry-Runs Excluded:** `{int(metrics.get('excluded_dry_runs', 0) or 0)}`",
+        "",
+        "## Build & Environment",
+        "",
+        "| Field | Value |",
+        "| :--- | :--- |",
+        f"| Suite | `{metrics.get('suite_label', 'all')}` |",
+        f"| Testbed Commit | `{env_meta.get('testbed_commit', run_info.get('git_commit', 'unknown'))}` (`{env_meta.get('testbed_branch', 'unknown')}`) |",
+        f"| GridLock Commit | `{env_meta.get('gridlock_commit', 'unknown')}` |",
+        f"| Host OS / Kernel | `{env_meta.get('os_info', run_info.get('host_os', '-'))}` |",
+        f"| Python | `{env_meta.get('python_version', '-')}` |",
+        f"| Qt Platform / Compositor | `{env_meta.get('qt_qpa_platform', '(default)')}` / `{env_meta.get('compositor', '-')}` |",
+        f"| Timestamp | `{run_info.get('timestamp', '-')}` |",
+        "",
+        "## Regressions, Flakes & Fixed",
+        "",
+    ]
+
+    reg_diff = metrics.get("regression_diff") or {}
+    regressions = reg_diff.get("regressions") or []
+    fixed = reg_diff.get("fixed") or []
+    flaky_tests = metrics.get("flaky_tests") or []
+    slowdowns = metrics.get("slowdowns") or []
+
+    if regressions or flaky_tests or fixed or slowdowns:
+        lines.extend(
+            [
+                "| Signal | Suite | Test Case | Details |",
+                "| :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for item in regressions:
+            delta = item.get("duration_delta_ms")
+            det = f"PASS -> FAIL ({delta:+d} ms)" if isinstance(delta, int) else "PASS -> FAIL"
+            lines.append(f"| `REGRESSION` | `{item.get('suite', '')}` | `{item.get('name', '')}` | {det} |")
+        for item in flaky_tests:
+            lines.append(
+                f"| `FLAKY` | `{item.get('suite', '')}` | `{item.get('name', '')}` | "
+                f"{int(item.get('flip_count', 0))} flips ({float(item.get('flake_rate', 0.0)):.1f}%) |"
+            )
+        for item in slowdowns:
+            lines.append(
+                f"| `SLOWDOWN` | `{item.get('suite', '')}` | `{item.get('name', '')}` | "
+                f"{int(item.get('curr_ms', 0)) / 1000.0:.2f}s vs {int(item.get('baseline_avg_ms') or 0) / 1000.0:.2f}s avg "
+                f"(+{float(item.get('delta_pct') or 0.0):.1f}%) |"
+            )
+        for item in fixed:
+            lines.append(f"| `FIXED` | `{item.get('suite', '')}` | `{item.get('name', '')}` | FAIL -> PASS |")
+    else:
+        lines.append("No regressions, flaky tests, slowdowns, or newly fixed cases.")
+
+    lines.extend(["", "## Failure Clusters", ""])
+    clusters = metrics.get("failure_clusters") or []
+    if clusters:
+        for cl in clusters:
+            sig = _strip_user_home_paths(str(cl.get("signature", "")))
+            affected = ", ".join(f"`{c}`" for c in (cl.get("cases") or []))
+            repro = _strip_user_home_paths(str(cl.get("repro_command", "")))
+            snippet = _strip_user_home_paths(str(cl.get("snippet", "")))
+            lines.extend(
+                [
+                    "<details>",
+                    f"<summary><strong>[{int(cl.get('count', 0))} failure(s)]</strong> <code>{_safe_esc(sig)}</code></summary>",
+                    "",
+                    f"- **Affected tests:** {affected}",
+                    f"- **Repro command:** `{repro}`",
+                    "",
+                    "```text",
+                    snippet or "(no error output)",
+                    "```",
+                    "</details>",
+                    "",
+                ]
+            )
+    else:
+        lines.append("Zero failure clusters in this run.")
+
+    skipped_details = metrics.get("skipped_details") or []
+    if skipped_details:
+        lines.extend(
+            [
+                "",
+                "## Skipped Tests",
+                "",
+                "| Suite | Test Case | Reason |",
+                "| :--- | :--- | :--- |",
+            ]
+        )
+        for item in skipped_details:
+            lines.append(
+                f"| `{item['suite']}` | `{item['name']}` | {_strip_user_home_paths(item['reason'])} |"
+            )
+
+    sorted_cases = sorted(
+        metrics.get("test_cases") or [],
+        key=lambda tc: (-int(tc.get("duration_ms", 0) or 0), str(tc.get("name", ""))),
+    )[:10]
+    if sorted_cases:
+        lines.extend(
+            [
+                "",
+                "## Slowest Tests",
+                "",
+                "| Suite | Test Case | Status | Duration | Baseline Avg |",
+                "| :--- | :--- | :--- | ---: | ---: |",
+            ]
+        )
+        for tc in sorted_cases:
+            secs = int(tc.get("duration_ms", 0) or 0) / 1000.0
+            base = tc.get("baseline_avg_ms")
+            base_str = f"{base / 1000.0:.2f}s" if isinstance(base, int) else "-"
+            lines.append(
+                f"| `{tc.get('suite', '')}` | `{tc.get('name', '')}` | `{tc.get('status', '')}` | {secs:.2f}s | {base_str} |"
+            )
+
+    for sec_title, rows in (
+        ("Polyglot Coverage Matrix", metrics.get("polyglot_summary") or []),
+        ("Dialog Coverage Summary", metrics.get("dialog_summary") or []),
+    ):
+        if not rows:
+            continue
+        cols = list(rows[0].keys())
+        lines.extend(
+            [
+                "",
+                f"## {sec_title}",
+                "",
+                "| " + " | ".join(cols) + " |",
+                "| " + " | ".join(":---" for _ in cols) + " |",
+            ]
+        )
+        for row in rows:
+            lines.append("| " + " | ".join(_strip_user_home_paths(str(row.get(c, ""))) for c in cols) + " |")
+
+    return _strip_user_home_paths("\n".join(lines).rstrip() + "\n")
+
+
+def generate_junit_xml(metrics: dict[str, Any]) -> str:
+    """Serialize run results as standard JUnit XML via xml.etree.ElementTree."""
+    cases = list(metrics.get("test_cases") or [])
+    by_suite: dict[str, list[dict[str, Any]]] = {}
+    for tc in cases:
+        s_name = str(tc.get("suite") or "default")
+        by_suite.setdefault(s_name, []).append(tc)
+
+    total_time_s = int(metrics.get("total_duration_ms", 0) or 0) / 1000.0
+    root = ET.Element(
+        "testsuites",
+        {
+            "name": "GridLock QA",
+            "tests": str(len(cases)),
+            "failures": str(int(metrics.get("fail_count", 0) or 0)),
+            "skipped": str(int(metrics.get("skip_count", 0) or 0)),
+            "time": f"{total_time_s:.3f}",
+        },
+    )
+
+    for suite_name, suite_cases in sorted(by_suite.items()):
+        s_fail = sum(1 for tc in suite_cases if tc.get("status") == "FAIL")
+        s_skip = sum(1 for tc in suite_cases if tc.get("status") == "SKIP")
+        s_time = sum(int(tc.get("duration_ms", 0) or 0) for tc in suite_cases) / 1000.0
+        ts_el = ET.SubElement(
+            root,
+            "testsuite",
+            {
+                "name": suite_name,
+                "tests": str(len(suite_cases)),
+                "failures": str(s_fail),
+                "skipped": str(s_skip),
+                "time": f"{s_time:.3f}",
+            },
+        )
+        for tc in suite_cases:
+            c_time = int(tc.get("duration_ms", 0) or 0) / 1000.0
+            tc_el = ET.SubElement(
+                ts_el,
+                "testcase",
+                {
+                    "classname": f"gridlock.{suite_name}",
+                    "name": _xml_safe_text(str(tc.get("name", ""))),
+                    "time": f"{c_time:.3f}",
+                },
+            )
+            st = str(tc.get("status", ""))
+            if st == "FAIL":
+                sig = normalize_error_signature(
+                    str(tc.get("stderr") or "") or str(tc.get("stdout") or "") or str(tc.get("name", ""))
+                )
+                fail_el = ET.SubElement(
+                    tc_el,
+                    "failure",
+                    {"message": _xml_safe_text(sig), "type": "Failure"},
+                )
+                repro = str(tc.get("repro_command") or "")
+                body_parts = []
+                if repro:
+                    body_parts.append(f"Repro: {repro}")
+                if tc.get("stderr"):
+                    body_parts.append(str(tc["stderr"]))
+                fail_el.text = _xml_safe_text(_strip_user_home_paths("\n\n".join(body_parts)))
+            elif st == "SKIP":
+                reason = str(tc.get("skip_reason") or extract_skip_reason(tc))
+                ET.SubElement(tc_el, "skipped", {"message": _xml_safe_text(reason)})
+
+            if tc.get("stdout"):
+                so = ET.SubElement(tc_el, "system-out")
+                so.text = _xml_safe_text(_strip_user_home_paths(str(tc["stdout"])))
+            if tc.get("stderr"):
+                se = ET.SubElement(tc_el, "system-err")
+                se.text = _xml_safe_text(_strip_user_home_paths(str(tc["stderr"])))
+
+    return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
 
 
 def generate_json_report(metrics: dict[str, Any]) -> str:
@@ -1333,7 +2123,7 @@ def export_reports(
     written: list[str] = []
     gnuplot_info: dict[str, Any] | None = None
 
-    formats = {"html", "json", "csv", "gnuplot"} if fmt == "all" else {fmt}
+    formats = {"html", "json", "csv", "gnuplot", "md", "junit"} if fmt == "all" else {fmt}
     if "html" in formats:
         p = target_dir / f"{prefix}.html"
         p.write_text(generate_html_report(metrics), encoding="utf-8")
@@ -1345,6 +2135,14 @@ def export_reports(
     if "csv" in formats:
         p = target_dir / f"{prefix}.csv"
         p.write_text(generate_csv_report(metrics), encoding="utf-8")
+        written.append(str(p))
+    if "md" in formats:
+        p = target_dir / f"{prefix}.md"
+        p.write_text(generate_markdown_report(metrics), encoding="utf-8")
+        written.append(str(p))
+    if "junit" in formats:
+        p = target_dir / f"{prefix}.xml"
+        p.write_text(generate_junit_xml(metrics), encoding="utf-8")
         written.append(str(p))
     if "gnuplot" in formats:
         gnuplot_info = render_gnuplot_reports(metrics, target_dir, gnuplot_bin=gnuplot_bin)
@@ -1378,7 +2176,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--format",
-        choices=("html", "json", "csv", "gnuplot", "all"),
+        choices=("html", "json", "csv", "gnuplot", "md", "junit", "all"),
         default="all",
         help="Report format(s) to generate (default: all)",
     )

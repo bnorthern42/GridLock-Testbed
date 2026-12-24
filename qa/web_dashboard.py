@@ -43,6 +43,8 @@ from qa.report_gen import (  # noqa: E402
     generate_gnuplot_script,
     generate_html_report,
     generate_json_report,
+    generate_junit_xml,
+    generate_markdown_report,
     render_gnuplot_png_bytes,
     render_svg_donut,
     render_svg_duration_bars,
@@ -399,6 +401,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <span>Reports &amp; Charts</span>
       <span class="export-bar" id="exportLinks">
         <a class="export-btn disabled" id="dlHtml" href="#" target="_blank">Download HTML</a>
+        <a class="export-btn disabled" id="dlMd" href="#" target="_blank">Download MD</a>
+        <a class="export-btn disabled" id="dlJunit" href="#" target="_blank">Download JUnit XML</a>
         <a class="export-btn disabled" id="dlJson" href="#" target="_blank">Download JSON</a>
         <a class="export-btn disabled" id="dlCsv" href="#" target="_blank">Download CSV</a>
         <a class="export-btn disabled" id="dlGnuplot" href="#" target="_blank">Download Gnuplot (.gp)</a>
@@ -506,6 +510,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function updateExportLinks(runId, gnuplotAvailable) {
     const links = [
       ["dlHtml", runId ? "/api/report/" + runId + "?format=html&download=1" : "#"],
+      ["dlMd", runId ? "/api/report/" + runId + "?format=md&download=1" : "#"],
+      ["dlJunit", runId ? "/api/report/" + runId + "?format=junit&download=1" : "#"],
       ["dlJson", runId ? "/api/report/" + runId + "?format=json&download=1" : "#"],
       ["dlCsv", runId ? "/api/report/" + runId + "?format=csv&download=1" : "#"],
       ["dlGnuplot", runId ? "/api/report/" + runId + "?format=gnuplot&download=1" : "#"],
@@ -536,19 +542,34 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const diff = m.regression_diff || {};
       const regs = diff.regressions || [];
       const fixed = diff.fixed || [];
+      const flaky = m.flaky_tests || [];
+      const clusters = m.failure_clusters || [];
+      const slowdowns = m.slowdowns || [];
       const prevId = m.previous_run_id;
       const regBox = document.getElementById("regressionSummary");
       if (!m.run_id) {
         regBox.textContent = "No runs recorded yet.";
-      } else if (!prevId) {
-        regBox.textContent = "Run #" + m.run_id + ": no previous run available for regression diff.";
       } else {
-        let html = "<strong>Run #" + esc(m.run_id) + " vs Run #" + esc(prevId) + ":</strong> " +
+        const cmpLabel = prevId
+          ? "<strong>Run #" + esc(m.run_id) + " vs Run #" + esc(prevId) + ":</strong> "
+          : "<strong>Run #" + esc(m.run_id) + " Triage:</strong> ";
+        let html = cmpLabel +
           "<span class='badge FAIL'>" + regs.length + " REGRESSION</span> " +
+          "<span class='badge SKIP'>" + flaky.length + " FLAKY</span> " +
+          "<span class='badge SKIP'>" + slowdowns.length + " SLOWDOWN</span> " +
           "<span class='badge PASS'>" + fixed.length + " FIXED</span> " +
           "<span class='meta-line'>(" + esc(diff.unchanged_count ?? 0) + " unchanged)</span>";
+        if (clusters.length > 0) {
+          html += "<div style='margin-top:0.4rem;'><strong>Failure Clusters (" + clusters.length + "):</strong> " +
+            clusters.map(c => "<span class='badge FAIL'>" + esc(c.count) + "x</span> <code>" + esc(c.signature) + "</code>").join(" | ") +
+            "</div>";
+        }
+        if (flaky.length > 0) {
+          html += "<div style='margin-top:0.3rem;'>Flaky: " +
+            flaky.slice(0, 6).map(f => "<code>" + esc(f.suite + "/" + f.name) + "</code> (" + esc(f.flake_rate) + "%)").join(", ") + "</div>";
+        }
         if (regs.length > 0) {
-          html += "<div style='margin-top:0.35rem;'>Regressions: " +
+          html += "<div style='margin-top:0.3rem;'>Regressions: " +
             regs.map(r => "<code>" + esc(r.suite + "/" + r.name) + "</code>").join(", ") + "</div>";
         }
         if (fixed.length > 0) {
@@ -936,10 +957,15 @@ class _DashboardHandler(BaseHTTPRequestHandler):
         download_raw = (qs.get("download", [""])[0] or "").strip().lower()
         disposition = "attachment" if download_raw in ("1", "true") else "inline"
 
-        if fmt not in ("html", "json", "csv", "gnuplot", "gnuplot_png"):
+        if fmt not in ("html", "json", "csv", "md", "junit", "gnuplot", "gnuplot_png"):
             self._send_json(
                 400,
-                {"error": f"Invalid format '{fmt}'. Expected html, json, csv, gnuplot, or gnuplot_png"},
+                {
+                    "error": (
+                        f"Invalid format '{fmt}'. Expected html, json, csv, md, junit, "
+                        "gnuplot, or gnuplot_png"
+                    )
+                },
             )
             return
 
@@ -962,6 +988,14 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             body = generate_csv_report(metrics).encode("utf-8")
             ctype = "text/csv; charset=utf-8"
             fname = f"report_run_{run_id}.csv"
+        elif fmt == "md":
+            body = generate_markdown_report(metrics).encode("utf-8")
+            ctype = "text/markdown; charset=utf-8"
+            fname = f"report_run_{run_id}.md"
+        elif fmt == "junit":
+            body = generate_junit_xml(metrics).encode("utf-8")
+            ctype = "application/xml; charset=utf-8"
+            fname = f"report_run_{run_id}.xml"
         elif fmt == "gnuplot":
             body = generate_gnuplot_script(metrics, output_prefix=f"report_run_{run_id}").encode(
                 "utf-8"

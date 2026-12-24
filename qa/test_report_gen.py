@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 QA_DIR = Path(__file__).resolve().parent
@@ -22,13 +23,20 @@ if str(REPO_ROOT) not in sys.path:
 
 from qa.db import open_qa_db  # noqa: E402
 from qa.report_gen import (  # noqa: E402
+    build_repro_command,
     build_run_metrics,
+    cluster_failures,
+    compute_duration_deltas,
     compute_regression_diff,
+    compute_test_stability,
     format_short_case_label,
     generate_csv_report,
     generate_gnuplot_script,
     generate_html_report,
     generate_json_report,
+    generate_junit_xml,
+    generate_markdown_report,
+    normalize_error_signature,
     render_gnuplot_reports,
     render_svg_donut,
     render_svg_duration_bars,
@@ -480,6 +488,166 @@ class TestReportGenerator(unittest.TestCase):
 
                 status, _, _ = _http_get(port, "/api/report/99999?format=html")
                 self.assertEqual(status, 404)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+    def test_error_signature_normalization_and_failure_clustering(self) -> None:
+        fake_home = "/" + "home" + "/alice/project/main.c"
+        err_a = (
+            "Traceback (most recent call last):\n"
+            f'  File "{fake_home}", line 42\n'
+            "TimeoutError: 2026-12-24T01:10:00Z waiting for GridLock (pid=10042) at 0x7ffff7fe2740\n"
+        )
+        err_b = (
+            "Traceback (most recent call last):\n"
+            f'  File "{fake_home}", line 42\n'
+            "TimeoutError: 2026-12-24T02:25:19Z waiting for GridLock (pid=99881) at 0x4012a0\n"
+        )
+        err_c = "AssertionError: Expected 2 ranks, found 1\n"
+
+        sig_a = normalize_error_signature(err_a)
+        sig_b = normalize_error_signature(err_b)
+        sig_c = normalize_error_signature(err_c)
+        self.assertEqual(sig_a, sig_b)
+        self.assertNotEqual(sig_a, sig_c)
+        self.assertNotIn("10042", sig_a)
+        self.assertNotIn("0x7ffff7fe2740", sig_a)
+        self.assertNotIn("2026-12-24", sig_a)
+
+        cases = [
+            {"suite": "gui_e2e", "name": "test_a", "status": "FAIL", "stderr": err_a, "stdout": ""},
+            {"suite": "gui_e2e", "name": "test_b", "status": "FAIL", "stderr": err_b, "stdout": ""},
+            {"suite": "matrix", "name": "test_c", "status": "FAIL", "stderr": err_c, "stdout": ""},
+            {"suite": "validate", "name": "test_ok", "status": "PASS", "stderr": "", "stdout": "ok"},
+        ]
+        clusters = cluster_failures(cases)
+        self.assertEqual(len(clusters), 2)
+        self.assertEqual(clusters[0]["count"], 2)
+        self.assertEqual(sorted(clusters[0]["cases"]), ["test_a", "test_b"])
+        self.assertEqual(clusters[1]["count"], 1)
+        self.assertEqual(clusters[1]["cases"], ["test_c"])
+
+    def test_stability_flakiness_and_duration_deltas(self) -> None:
+        history = [
+            # Run 1 (executed)
+            {"run_id": 1, "suite": "gui_e2e", "name": "flaky_one", "status": "PASS", "duration_ms": 1000},
+            {"run_id": 1, "suite": "gui_e2e", "name": "steady_one", "status": "PASS", "duration_ms": 2000},
+            # Run 2 (SKIP-only dry-run: must be ignored for flakiness & baseline!)
+            {"run_id": 2, "suite": "gui_e2e", "name": "flaky_one", "status": "SKIP", "duration_ms": 5},
+            {"run_id": 2, "suite": "gui_e2e", "name": "steady_one", "status": "SKIP", "duration_ms": 5},
+            # Run 3 (executed: flaky_one flips to FAIL)
+            {"run_id": 3, "suite": "gui_e2e", "name": "flaky_one", "status": "FAIL", "duration_ms": 1200},
+            {"run_id": 3, "suite": "gui_e2e", "name": "steady_one", "status": "PASS", "duration_ms": 2000},
+            # Run 4 (executed: flaky_one flips back to PASS)
+            {"run_id": 4, "suite": "gui_e2e", "name": "flaky_one", "status": "PASS", "duration_ms": 1100},
+            {"run_id": 4, "suite": "gui_e2e", "name": "steady_one", "status": "PASS", "duration_ms": 2000},
+        ]
+        stability = compute_test_stability(history)
+        flaky = stability["gui_e2e:flaky_one"]
+        steady = stability["gui_e2e:steady_one"]
+        self.assertEqual(flaky["pass_count"], 2)
+        self.assertEqual(flaky["fail_count"], 1)
+        self.assertEqual(flaky["flip_count"], 2)
+        self.assertEqual(flaky["flake_rate"], 100.0)
+        self.assertTrue(flaky["is_flaky"])
+        self.assertEqual(flaky["badge"], "FLAKY")
+        self.assertEqual(steady["flip_count"], 0)
+        self.assertEqual(steady["flake_rate"], 0.0)
+        self.assertFalse(steady["is_flaky"])
+
+        curr_cases = [
+            {"run_id": 5, "suite": "gui_e2e", "name": "flaky_one", "status": "PASS", "duration_ms": 1200},
+            {"run_id": 5, "suite": "gui_e2e", "name": "steady_one", "status": "PASS", "duration_ms": 4500},
+        ]
+        deltas = compute_duration_deltas(curr_cases, history)
+        self.assertEqual(deltas["gui_e2e:steady_one"]["baseline_avg_ms"], 2000)
+        self.assertEqual(deltas["gui_e2e:steady_one"]["delta_ms"], 2500)
+        self.assertTrue(deltas["gui_e2e:steady_one"]["is_slowdown"])
+        self.assertFalse(deltas["gui_e2e:flaky_one"]["is_slowdown"])
+
+    def test_repro_command_markdown_junit_triage_html_and_new_http_formats(self) -> None:
+        fake_user_gl = "/" + "home" + "/alice/Gridlock/bazel-bin/gridlock"
+        cmd = build_repro_command("gui_e2e", "test_gui_hpc_execution", fake_user_gl)
+        self.assertIn("test_gui_hpc_execution.py", cmd)
+        self.assertNotIn("/" + "home" + "/", cmd)
+
+        with tempfile.TemporaryDirectory(prefix="gridlock-rep-sdet-") as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "results.db"
+            artifacts_dir = tmp_path / "artifacts"
+            _, run2 = self._seed_two_runs(db_path)
+
+            with open_qa_db(db_path) as db:
+                # Add a malicious XSS payload inside a failing case to verify triage-first escaping
+                db.insert_test_case(
+                    run_id=run2,
+                    suite="gui_e2e",
+                    name="test_gui_<script>alert(9)</script>",
+                    profile="atspi",
+                    status="FAIL",
+                    duration_ms=5200,
+                    stdout="running",
+                    stderr="AssertionError: bad <script>alert(7)</script> state",
+                )
+                db.finalize_run(run2, duration_ms=7775)
+                metrics = build_run_metrics(db.conn, run2)
+
+            # 1. Markdown team summary
+            md_doc = generate_markdown_report(metrics)
+            self.assertIn("# GridLock QA Report", md_doc)
+            self.assertIn("Failure Clusters", md_doc)
+            self.assertIn("Regressions", md_doc)
+            self.assertIn("Polyglot", md_doc)
+            self.assertIn("Dialog", md_doc)
+            self.assertIn("<details>", md_doc)
+            self.assertNotIn("/" + "home" + "/", md_doc)
+
+            # 2. JUnit XML validity & counts
+            xml_doc = generate_junit_xml(metrics)
+            root = ET.fromstring(xml_doc)
+            self.assertEqual(root.tag, "testsuites")
+            self.assertEqual(int(root.attrib["tests"]), len(metrics["test_cases"]))
+            self.assertEqual(int(root.attrib["failures"]), metrics["fail_count"])
+            self.assertEqual(int(root.attrib["skipped"]), metrics["skip_count"])
+            self.assertGreater(float(root.attrib["time"]), 0.0)
+            failures = root.findall(".//failure")
+            skipped = root.findall(".//skipped")
+            self.assertEqual(len(failures), metrics["fail_count"])
+            self.assertEqual(len(skipped), metrics["skip_count"])
+
+            # 3. HTML triage-first ordering and XSS escaping
+            html_doc = generate_html_report(metrics)
+            self.assertNotIn("<script>alert(9)</script>", html_doc)
+            self.assertNotIn("<script>alert(7)</script>", html_doc)
+            self.assertIn("Failure Signature Clusters", html_doc)
+            self.assertLess(
+                html_doc.index("Failure Signature Clusters"),
+                html_doc.index("<h2>Test Cases"),
+            )
+
+            # 4. Dashboard HTTP endpoints for ?format=md and ?format=junit
+            server = create_dashboard_server(
+                host="127.0.0.1",
+                port=0,
+                db_path=db_path,
+                artifacts_dir=artifacts_dir,
+                workspace_root=REPO_ROOT,
+            )
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                status, headers, body = _http_get(port, f"/api/report/{run2}?format=md")
+                self.assertEqual(status, 200)
+                self.assertIn("text/markdown", headers.get("content-type", ""))
+                self.assertIn("# GridLock QA Report", body.decode("utf-8"))
+
+                status, headers, body = _http_get(port, f"/api/report/{run2}?format=junit")
+                self.assertEqual(status, 200)
+                self.assertIn("xml", headers.get("content-type", ""))
+                ET.fromstring(body.decode("utf-8"))
             finally:
                 server.shutdown()
                 server.server_close()
