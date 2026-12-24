@@ -1,6 +1,6 @@
 # GridLock QA Orchestrator & Local Web Dashboard (Bazel Targets)
-# Uses @rules_cc native C execvp("node", ...) wrappers generated via genrule so
-# Bazel 9+ runs Node.js targets cleanly without requiring extra MODULE.bazel deps.
+# Uses @rules_cc native C execvp("python3", ...) wrappers generated via genrule
+# so Bazel 9+ runs Python 3 stdlib QA targets cleanly with zero extra MODULE.bazel deps.
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 
@@ -15,6 +15,8 @@ static int file_readable(const char *p) {
 }
 
 int main(int argc, char **argv) {
+    setenv("PYTHONDONTWRITEBYTECODE", "1", 1);
+
     char candidate[PATH_MAX];
     const char *script_rel = "%SCRIPT_REL%";
     const char *resolved = NULL;
@@ -45,23 +47,24 @@ int main(int argc, char **argv) {
         return 127;
     }
 
-    int extra = %IS_TEST% ? 1 : 0;
-    char **node_argv = (char **)calloc((size_t)(argc + 3 + extra), sizeof(char *));
-    if (!node_argv) return 1;
+    int extra = %IS_TEST% ? 2 : 0;
+    char **py_argv = (char **)calloc((size_t)(argc + 4 + extra), sizeof(char *));
+    if (!py_argv) return 1;
 
     int k = 0;
-    node_argv[k++] = "node";
+    py_argv[k++] = "python3";
     if (%IS_TEST%) {
-        node_argv[k++] = "--test";
+        py_argv[k++] = "-m";
+        py_argv[k++] = "unittest";
     }
-    node_argv[k++] = (char *)resolved;
+    py_argv[k++] = (char *)resolved;
     for (int i = 1; i < argc; ++i) {
-        node_argv[k++] = argv[i];
+        py_argv[k++] = argv[i];
     }
-    node_argv[k] = NULL;
+    py_argv[k] = NULL;
 
-    execvp("node", node_argv);
-    perror("execvp(node)");
+    execvp("python3", py_argv);
+    perror("execvp(python3)");
     return 127;
 }
 EOF
@@ -70,19 +73,19 @@ EOF
 genrule(
     name = "gen_qa_test_launcher",
     outs = ["qa_test_launcher.c"],
-    cmd = _LAUNCHER_TEMPLATE.replace("%SCRIPT_REL%", "qa/test_qa_orchestrator.mjs").replace("%IS_TEST%", "1"),
+    cmd = _LAUNCHER_TEMPLATE.replace("%SCRIPT_REL%", "qa/test_qa_orchestrator.py").replace("%IS_TEST%", "1"),
 )
 
 genrule(
     name = "gen_qa_runner_launcher",
     outs = ["qa_runner_launcher.c"],
-    cmd = _LAUNCHER_TEMPLATE.replace("%SCRIPT_REL%", "qa/qa_runner.mjs").replace("%IS_TEST%", "0"),
+    cmd = _LAUNCHER_TEMPLATE.replace("%SCRIPT_REL%", "qa/qa_runner.py").replace("%IS_TEST%", "0"),
 )
 
 genrule(
     name = "gen_web_dashboard_launcher",
     outs = ["web_dashboard_launcher.c"],
-    cmd = _LAUNCHER_TEMPLATE.replace("%SCRIPT_REL%", "qa/web_dashboard.mjs").replace("%IS_TEST%", "0"),
+    cmd = _LAUNCHER_TEMPLATE.replace("%SCRIPT_REL%", "qa/web_dashboard.py").replace("%IS_TEST%", "0"),
 )
 
 cc_test(
@@ -90,10 +93,10 @@ cc_test(
     size = "small",
     srcs = [":qa_test_launcher.c"],
     data = [
-        "db.mjs",
-        "qa_runner.mjs",
-        "test_qa_orchestrator.mjs",
-        "web_dashboard.mjs",
+        "db.py",
+        "qa_runner.py",
+        "test_qa_orchestrator.py",
+        "web_dashboard.py",
     ],
     tags = ["local"],
     visibility = ["//visibility:public"],
@@ -103,8 +106,8 @@ cc_binary(
     name = "qa_runner",
     srcs = [":qa_runner_launcher.c"],
     data = [
-        "db.mjs",
-        "qa_runner.mjs",
+        "db.py",
+        "qa_runner.py",
     ],
     visibility = ["//visibility:public"],
 )
@@ -113,9 +116,9 @@ cc_binary(
     name = "web_dashboard",
     srcs = [":web_dashboard_launcher.c"],
     data = [
-        "db.mjs",
-        "qa_runner.mjs",
-        "web_dashboard.mjs",
+        "db.py",
+        "qa_runner.py",
+        "web_dashboard.py",
     ],
     visibility = ["//visibility:public"],
 )

@@ -234,7 +234,7 @@ run_gridlock_batch_if_requested() {
         GRIDLOCK_TARGET_BIN="$bin_path" \
         GRIDLOCK_EXPECT_RANKS="$expect_ranks" \
         GRIDLOCK_EXPECT_OMP_THREADS="$expect_omp" \
-            run_bounded "$GRIDLOCK_BIN" --batch-script "$ROOT_DIR/.gridlock/batch_smoke.lua" 2>&1
+            run_bounded "$GRIDLOCK_BIN" --batch-script "$ROOT_DIR/.gridlock/batch_smoke.lua" 2>&1 | tr -d '\0'
     )" || batch_rc=$?
     if [[ "$batch_rc" -ne 0 ]] && grep -q "GRIDLOCK_HAS_LUA=0" <<<"$batch_out"; then
         # Fall back to GridLock's native headless --batch mode when built without Lua
