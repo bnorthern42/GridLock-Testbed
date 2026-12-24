@@ -28,15 +28,39 @@ export function resolveWorkspaceRoot() {
 }
 
 export const ALLOWED_SUITES = Object.freeze(["all", "validate", "matrix", "lua", "gui"]);
+export const PROFILE_PATTERN = /^[a-zA-Z0-9._-]+$/;
+
+export function detectSiblingGridlockBin(workspaceRoot = resolveWorkspaceRoot()) {
+    const candidates = [
+        path.resolve(workspaceRoot, "..", "Gridlock", "bazel-bin", "gridlock"),
+        path.resolve(workspaceRoot, "..", "GridLock", "bazel-bin", "gridlock"),
+    ];
+    for (const candidate of candidates) {
+        try {
+            fs.accessSync(candidate, fs.constants.X_OK);
+            return candidate;
+        } catch {
+            // Try next relative sibling candidate
+        }
+    }
+    return "";
+}
 
 export function parseRunnerArgs(argv) {
     const workspaceRoot = resolveWorkspaceRoot();
+    const envGridlock = process.env.GRIDLOCK_BIN;
+    const defaultGridlock =
+        envGridlock !== undefined
+            ? envGridlock.trim()
+            : detectSiblingGridlockBin(workspaceRoot);
+
     const opts = {
         repoRoot: workspaceRoot,
         suite: "all",
+        profile: "",
         dbPath: path.join(workspaceRoot, "qa_results", "results.db"),
         artifactsDir: path.join(workspaceRoot, "qa_results", "artifacts"),
-        gridlockBin: process.env.GRIDLOCK_BIN ? process.env.GRIDLOCK_BIN.trim() : "",
+        gridlockBin: defaultGridlock,
         dryRun: false,
         timeoutSec: 120,
         help: false,
@@ -47,6 +71,9 @@ export function parseRunnerArgs(argv) {
         if (arg === "--suite") {
             if (i + 1 >= argv.length) throw new Error("--suite requires a value");
             opts.suite = argv[++i];
+        } else if (arg === "--profile") {
+            if (i + 1 >= argv.length) throw new Error("--profile requires a profile name");
+            opts.profile = argv[++i].trim();
         } else if (arg === "--db") {
             if (i + 1 >= argv.length) throw new Error("--db requires a file path");
             opts.dbPath = path.resolve(workspaceRoot, argv[++i]);
@@ -76,6 +103,10 @@ export function parseRunnerArgs(argv) {
         throw new Error(
             `Invalid --suite '${opts.suite}'. Allowed values: ${ALLOWED_SUITES.join(", ")}`
         );
+    }
+
+    if (opts.profile && !PROFILE_PATTERN.test(opts.profile)) {
+        throw new Error(`Invalid --profile '${opts.profile}': must match ${PROFILE_PATTERN}`);
     }
 
     return opts;
@@ -143,8 +174,8 @@ function runValidateSuite(db, runId, { repoRoot, timeoutSec }) {
             profile: "fast",
             status: m[2],
             duration_ms: perCheckMs,
-            stdout: m[3].trim(),
-            stderr: m[2] === "FAIL" ? res.stderr : "",
+            stdout: `${m[3].trim()}\n\n--- Full validate_repo.sh output ---\n${res.stdout.trim()}`,
+            stderr: res.stderr,
         });
     }
 
@@ -162,9 +193,12 @@ function runValidateSuite(db, runId, { repoRoot, timeoutSec }) {
     }
 }
 
-function runMatrixSuite(db, runId, { repoRoot, dryRun, gridlockBin, timeoutSec }) {
+function runMatrixSuite(db, runId, { repoRoot, dryRun, gridlockBin, profile, timeoutSec }) {
     const script = path.join(repoRoot, "scripts", "run_matrix.sh");
     const args = ["--timeout", String(timeoutSec)];
+    if (profile) {
+        args.push("--profile", profile);
+    }
     if (dryRun) {
         args.push("--dry-run");
     } else if (gridlockBin) {
@@ -173,7 +207,7 @@ function runMatrixSuite(db, runId, { repoRoot, dryRun, gridlockBin, timeoutSec }
 
     const res = execCommand(script, args, {
         cwd: repoRoot,
-        env: {},
+        env: { GRIDLOCK_BIN: gridlockBin || "" },
         timeoutSec: timeoutSec * 2,
     });
 
@@ -191,10 +225,20 @@ function runMatrixSuite(db, runId, { repoRoot, dryRun, gridlockBin, timeoutSec }
         const rawStatus = m[3];
         const note = m[4].trim();
         const normalizedStatus = rawStatus === "READY" ? "PASS" : rawStatus;
-        const stdoutNote =
+        const headerLine =
             rawStatus === "READY"
                 ? `[dry-run READY] (${category}) ${note}`
                 : `(${category}) ${note}`;
+        const runLogPath = path.join(repoRoot, "build", "matrix", profileName, "run.log");
+        let profileLog = "";
+        if (!dryRun && fs.existsSync(runLogPath)) {
+            try {
+                profileLog = `\n\n--- build/matrix/${profileName}/run.log ---\n${fs.readFileSync(runLogPath, "utf8").trim()}`;
+            } catch {
+                profileLog = "";
+            }
+        }
+        const fullStdout = `${headerLine}${profileLog}\n\n--- run_matrix.sh stdout ---\n${res.stdout.trim()}`;
 
         db.insertTestCase({
             run_id: runId,
@@ -203,8 +247,8 @@ function runMatrixSuite(db, runId, { repoRoot, dryRun, gridlockBin, timeoutSec }
             profile: dryRun ? `${profileName}:dry-run` : profileName,
             status: normalizedStatus,
             duration_ms: perProfileMs,
-            stdout: stdoutNote,
-            stderr: normalizedStatus === "FAIL" ? res.stderr : "",
+            stdout: fullStdout,
+            stderr: res.stderr,
         });
     }
 
@@ -435,6 +479,10 @@ export function runQaOrchestrator(rawOptions = {}) {
         throw new Error(`Invalid suite '${suite}'`);
     }
     const repoRoot = rawOptions.repoRoot || resolveWorkspaceRoot();
+    const profile = rawOptions.profile ? String(rawOptions.profile).trim() : "";
+    if (profile && !PROFILE_PATTERN.test(profile)) {
+        throw new Error(`Invalid profile '${profile}'`);
+    }
     const dbPath = path.resolve(
         repoRoot,
         rawOptions.dbPath || path.join("qa_results", "results.db")
@@ -446,9 +494,9 @@ export function runQaOrchestrator(rawOptions = {}) {
     const gridlockBin =
         rawOptions.gridlockBin !== undefined
             ? String(rawOptions.gridlockBin).trim()
-            : process.env.GRIDLOCK_BIN
+            : process.env.GRIDLOCK_BIN !== undefined
               ? process.env.GRIDLOCK_BIN.trim()
-              : "";
+              : detectSiblingGridlockBin(repoRoot);
     const dryRun = Boolean(rawOptions.dryRun);
     const timeoutSec = Number(rawOptions.timeoutSec) || 120;
 
@@ -470,7 +518,7 @@ export function runQaOrchestrator(rawOptions = {}) {
             runValidateSuite(db, runId, { repoRoot, timeoutSec });
         }
         if (runAll || suite === "matrix") {
-            runMatrixSuite(db, runId, { repoRoot, dryRun, gridlockBin, timeoutSec });
+            runMatrixSuite(db, runId, { repoRoot, dryRun, gridlockBin, profile, timeoutSec });
         }
         if (runAll || suite === "lua") {
             runLuaSuite(db, runId, { repoRoot, dryRun, gridlockBin, timeoutSec });
@@ -502,6 +550,7 @@ function printUsage() {
             "Usage: ./qa/qa_runner.mjs [options]",
             "Options:",
             "  --suite {all,validate,matrix,lua,gui}  Suite to execute (default: all)",
+            "  --profile <name>                       Optional matrix profile filter",
             "  --db <path>                            SQLite DB path (default: qa_results/results.db)",
             "  --artifacts-dir <path>                 Artifact root (default: qa_results/artifacts)",
             "  --gridlock <path>                      GridLock binary path (fallback: GRIDLOCK_BIN)",

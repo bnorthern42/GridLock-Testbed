@@ -23,8 +23,10 @@ CI=true bazel test //qa:qa_orchestrator_test
 # 2. Run all QA suites in non-destructive dry-run mode and persist metrics to SQLite
 CI=true bazel run //qa:qa_runner -- --dry-run
 
-# 3. Run specific live suites or specify a GridLock binary
+# 3. Run specific live suites, filter by matrix profile, or specify a GridLock binary
+# (Sibling ../Gridlock/bazel-bin/gridlock is auto-detected when --gridlock / GRIDLOCK_BIN is unset)
 CI=true bazel run //qa:qa_runner -- --suite validate
+CI=true bazel run //qa:qa_runner -- --suite matrix --profile ompi5-pmix
 CI=true bazel run //qa:qa_runner -- --suite matrix --gridlock ../Gridlock/bazel-bin/gridlock
 CI=true bazel run //qa:qa_runner -- --suite gui --gridlock ../Gridlock/bazel-bin/gridlock
 
@@ -33,6 +35,8 @@ bazel run //qa:web_dashboard
 # Custom port or DB path:
 bazel run //qa:web_dashboard -- --host 127.0.0.1 --port 8090
 ```
+
+In the Web Dashboard, `GRIDLOCK_BIN` is pre-populated automatically via `GET /api/config` when the sibling `../Gridlock/bazel-bin/gridlock` binary is present. Select any suite (and optional Matrix Profile), click **Run Suite** to view immediate `stdout`/`stderr` output, or click any `PASS`, `FAIL`, or `SKIP` row in the Test Cases table to inspect full logs and captured PNG/WebM artifacts.
 
 You can also invoke `./qa/qa_runner.mjs` and `./qa/web_dashboard.mjs` directly with `node` (Node.js 22.5+ / 24+).
 

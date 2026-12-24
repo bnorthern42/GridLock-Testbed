@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // GridLock Local QA Web Dashboard (qa/web_dashboard.mjs)
 // Self-contained Node.js HTTP server (zero external npm packages, zero CDN links)
-// displaying SQLite pass/fail metrics, run history, and a side-by-side Visual
-// Failure Inspector for PNG screenshots, WebM recordings, and stdout/stderr logs.
+// displaying SQLite pass/fail metrics, run history, GRIDLOCK_BIN / matrix profile
+// controls, live run output, and a full stdout/stderr + visual failure inspector.
 
 import fs from "node:fs";
 import http from "node:http";
@@ -11,10 +11,27 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { openQaDb } from "./db.mjs";
-import { ALLOWED_SUITES, resolveWorkspaceRoot } from "./qa_runner.mjs";
+import {
+    ALLOWED_SUITES,
+    PROFILE_PATTERN,
+    detectSiblingGridlockBin,
+    resolveWorkspaceRoot,
+} from "./qa_runner.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const MAX_OUTPUT_BYTES = 512 * 1024;
+const MATRIX_PROFILES = Object.freeze([
+    "ompi5-pmix",
+    "ompi-ofi-local",
+    "ompi-ucx-local",
+    "omp-libgomp",
+    "omp-libomp",
+    "mpich-hydra",
+    "intel-mpi",
+    "omp-libiomp",
+]);
 
 const MIME_TYPES = Object.freeze({
     ".png": "image/png",
@@ -26,6 +43,14 @@ const MIME_TYPES = Object.freeze({
     ".txt": "text/plain; charset=utf-8",
     ".json": "application/json; charset=utf-8",
 });
+
+function truncateOutput(text) {
+    const str = String(text || "");
+    if (Buffer.byteLength(str, "utf8") <= MAX_OUTPUT_BYTES) {
+        return str;
+    }
+    return `${str.slice(0, MAX_OUTPUT_BYTES)}\n[truncated output exceeding 512 KB]`;
+}
 
 const DASHBOARD_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -59,10 +84,8 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     background: var(--panel);
     border-bottom: 1px solid var(--border);
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
+    flex-direction: column;
+    gap: 0.75rem;
   }
   header h1 { margin: 0; font-size: 1.25rem; }
   .controls {
@@ -71,16 +94,17 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     align-items: center;
     gap: 0.6rem;
   }
-  select, button, input[type="checkbox"] {
+  select, button, input[type="text"], input[type="checkbox"] {
     font: inherit;
   }
-  select, button {
-    padding: 0.4rem 0.75rem;
+  select, button, input[type="text"] {
+    padding: 0.38rem 0.65rem;
     border-radius: 6px;
     border: 1px solid var(--border);
     background: var(--panel-alt);
     color: var(--text);
   }
+  input[type="text"] { min-width: 260px; }
   button.primary {
     background: #0284c7;
     border-color: #0369a1;
@@ -156,8 +180,13 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     padding: 0.75rem;
     overflow-x: auto;
     font-size: 0.82rem;
-    max-height: 280px;
+    max-height: 320px;
     white-space: pre-wrap;
+  }
+  .meta-bar {
+    color: var(--muted);
+    font-size: 0.86rem;
+    margin: 0.35rem 0 0.65rem 0;
   }
   .media-grid {
     display: grid;
@@ -191,7 +220,24 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       <option value="lua">lua</option>
       <option value="gui">gui</option>
     </select>
-    <label><input type="checkbox" id="dryRunCheck" checked> Dry-Run</label>
+
+    <label for="profileSelect">Matrix Profile:</label>
+    <select id="profileSelect">
+      <option value="">(all profiles)</option>
+      <option value="ompi5-pmix">ompi5-pmix</option>
+      <option value="ompi-ofi-local">ompi-ofi-local</option>
+      <option value="ompi-ucx-local">ompi-ucx-local</option>
+      <option value="omp-libgomp">omp-libgomp</option>
+      <option value="omp-libomp">omp-libomp</option>
+      <option value="mpich-hydra">mpich-hydra</option>
+      <option value="intel-mpi">intel-mpi</option>
+      <option value="omp-libiomp">omp-libiomp</option>
+    </select>
+
+    <label for="gridlockBinInput">GRIDLOCK_BIN:</label>
+    <input id="gridlockBinInput" type="text" placeholder="Auto-detected or path to gridlock binary">
+
+    <label><input type="checkbox" id="dryRunCheck"> Dry Run</label>
     <button class="primary" id="runBtn" type="button">Run Suite</button>
     <span class="status-msg" id="runStatus"></span>
   </div>
@@ -203,6 +249,11 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     <div class="card"><div class="label">Total Failures</div><div class="value" id="mFailures">0</div></div>
     <div class="card"><div class="label">Avg Duration</div><div class="value" id="mDuration">0 ms</div></div>
   </div>
+
+  <section class="panel" id="liveRunPanel" style="display:none;">
+    <h2>Latest Triggered Run Output</h2>
+    <div id="liveRunOutput"></div>
+  </section>
 
   <div class="grid-two">
     <section class="panel">
@@ -227,8 +278,8 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   </div>
 
   <section class="panel">
-    <h2>Visual Failure &amp; Log Inspector</h2>
-    <div id="inspectorContent">Select a test case above to inspect logs, screenshots, and WebM recordings.</div>
+    <h2>Test Case &amp; Visual Failure Inspector (STDOUT / STDERR)</h2>
+    <div id="inspectorContent">Select any test case above (PASS, FAIL, or SKIP) to inspect full STDOUT, STDERR, screenshots, and WebM recordings.</div>
   </section>
 </main>
 <script>
@@ -241,6 +292,20 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  async function loadConfig() {
+    try {
+      const res = await fetch("/api/config");
+      if (!res.ok) return;
+      const cfg = await res.json();
+      const input = document.getElementById("gridlockBinInput");
+      if (cfg.default_gridlock_bin && !input.value) {
+        input.value = cfg.default_gridlock_bin;
+      }
+    } catch {
+      // Ignore config fetch errors
+    }
   }
 
   async function loadRuns(selectLatest = false) {
@@ -298,7 +363,11 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
         "<td><span class='badge " + esc(tc.status) + "'>" + esc(tc.status) + "</span></td>" +
         "<td>" + tc.duration_ms + " ms</td>" +
         "<td>" + artCount + "</td>";
-      tr.addEventListener("click", () => renderInspector(tc));
+      tr.addEventListener("click", () => {
+        for (const row of tbody.querySelectorAll("tr")) row.classList.remove("selected");
+        tr.classList.add("selected");
+        renderInspector(tc);
+      });
       tbody.appendChild(tr);
     }
 
@@ -331,6 +400,8 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     container.innerHTML =
       "<div><strong>" + esc(tc.suite) + " / " + esc(tc.name) + "</strong> " +
       "<span class='badge " + esc(tc.status) + "'>" + esc(tc.status) + "</span></div>" +
+      "<div class='meta-bar'>Profile: <code>" + esc(tc.profile || "(default)") +
+      "</code> | Duration: " + esc(tc.duration_ms) + " ms</div>" +
       (mediaHtml ? "<div class='media-grid'>" + mediaHtml + "</div>" : "") +
       "<h3>STDOUT</h3><pre>" + esc(tc.stdout || "(empty)") + "</pre>" +
       "<h3>STDERR</h3><pre>" + esc(tc.stderr || "(empty)") + "</pre>";
@@ -340,21 +411,42 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     const btn = document.getElementById("runBtn");
     const statusEl = document.getElementById("runStatus");
     const suite = document.getElementById("suiteSelect").value;
+    const profile = document.getElementById("profileSelect").value;
+    const gridlockBin = document.getElementById("gridlockBinInput").value.trim();
     const dryRun = document.getElementById("dryRunCheck").checked;
+
     btn.disabled = true;
-    statusEl.textContent = "Running " + suite + "...";
+    statusEl.textContent = "Running " + suite + (profile ? " (" + profile + ")" : "") + "...";
     try {
       const res = await fetch("/api/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ suite, dryRun }),
+        body: JSON.stringify({
+          suite,
+          profile,
+          gridlock_bin: gridlockBin,
+          dry_run: dryRun,
+        }),
       });
       const out = await res.json();
+      const livePanel = document.getElementById("liveRunPanel");
+      const liveOut = document.getElementById("liveRunOutput");
+      livePanel.style.display = "block";
+
       if (!res.ok) {
         statusEl.textContent = "Error: " + (out.error || res.status);
+        liveOut.innerHTML = "<pre>" + esc(out.error || "Request failed") + "</pre>";
       } else {
-        statusEl.textContent = "Finished Run #" + out.run.id + " (failed=" + out.run.total_failed + ")";
+        statusEl.textContent =
+          "Finished Run #" + out.run_id + " (exit=" + out.exit_code + ")";
+        liveOut.innerHTML =
+          "<div class='meta-bar'>Run #" + esc(out.run_id) + " | exit_code=" + esc(out.exit_code) + "</div>" +
+          "<h3>STDOUT</h3><pre>" + esc(out.stdout || "(empty)") + "</pre>" +
+          "<h3>STDERR</h3><pre>" + esc(out.stderr || "(empty)") + "</pre>";
         await loadRuns(true);
+        if (out.run_id) {
+          await selectRun(out.run_id);
+        }
       }
     } catch (err) {
       statusEl.textContent = "Request failed: " + err.message;
@@ -363,6 +455,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     }
   });
 
+  loadConfig();
   loadRuns(true);
 </script>
 </body>
@@ -430,10 +523,8 @@ function resolveConfinedArtifact(artifactsRoot, rawUrlPath) {
     }
 
     const segments = decoded.split("/");
-    if (segments.some((seg) => seg === ".." || seg === "")) {
-        if (segments.includes("..")) {
-            return { errorStatus: 403 };
-        }
+    if (segments.includes("..")) {
+        return { errorStatus: 403 };
     }
 
     const rootResolved = path.resolve(artifactsRoot);
@@ -511,6 +602,18 @@ export function createDashboardServer(options = {}) {
                 return;
             }
 
+            if (method === "GET" && rawPathOnly === "/api/config") {
+                const detected =
+                    (process.env.GRIDLOCK_BIN && process.env.GRIDLOCK_BIN.trim()) ||
+                    detectSiblingGridlockBin(workspaceRoot);
+                sendJson(res, 200, {
+                    default_gridlock_bin: detected,
+                    allowed_suites: ALLOWED_SUITES,
+                    matrix_profiles: MATRIX_PROFILES,
+                });
+                return;
+            }
+
             if (method === "GET" && rawPathOnly === "/api/runs") {
                 const db = openQaDb(dbPath);
                 try {
@@ -558,7 +661,22 @@ export function createDashboardServer(options = {}) {
                     return;
                 }
 
-                const dryRun = Boolean(body.dryRun);
+                const rawProfile = typeof body.profile === "string" ? body.profile.trim() : "";
+                if (rawProfile && (!PROFILE_PATTERN.test(rawProfile) || rawProfile.includes(".."))) {
+                    sendJson(res, 400, {
+                        error: "Invalid profile: must contain only [a-zA-Z0-9._-] without '..'",
+                    });
+                    return;
+                }
+
+                const dryRun = Boolean(body.dry_run ?? body.dryRun);
+                const gridlockBin =
+                    typeof body.gridlock_bin === "string"
+                        ? body.gridlock_bin.trim()
+                        : typeof body.gridlockBin === "string"
+                          ? body.gridlockBin.trim()
+                          : "";
+
                 const args = [
                     runnerPath,
                     "--suite",
@@ -568,13 +686,24 @@ export function createDashboardServer(options = {}) {
                     "--artifacts-dir",
                     artifactsDir,
                 ];
+                if (rawProfile) {
+                    args.push("--profile", rawProfile);
+                }
+                if (gridlockBin) {
+                    args.push("--gridlock", gridlockBin);
+                }
                 if (dryRun) {
                     args.push("--dry-run");
                 }
 
+                const childEnv = { ...process.env, CI: "true", GIT_PAGER: "cat" };
+                if (body.gridlock_bin !== undefined || body.gridlockBin !== undefined) {
+                    childEnv.GRIDLOCK_BIN = gridlockBin;
+                }
+
                 const proc = spawnSync(process.execPath, args, {
                     cwd: workspaceRoot,
-                    env: { ...process.env, CI: "true", GIT_PAGER: "cat" },
+                    env: childEnv,
                     encoding: "utf8",
                     shell: false,
                 });
@@ -582,10 +711,16 @@ export function createDashboardServer(options = {}) {
                 const db = openQaDb(dbPath);
                 try {
                     const latestRuns = db.listRuns(1);
+                    const latestRun = latestRuns[0] || null;
+                    const exitCode = proc.status ?? 1;
                     sendJson(res, 200, {
-                        ok: proc.status === 0,
-                        exitCode: proc.status ?? 1,
-                        run: latestRuns[0] || null,
+                        ok: exitCode === 0,
+                        exit_code: exitCode,
+                        exitCode,
+                        run_id: latestRun ? latestRun.id : null,
+                        run: latestRun,
+                        stdout: truncateOutput(proc.stdout),
+                        stderr: truncateOutput(proc.stderr),
                     });
                 } finally {
                     db.close();

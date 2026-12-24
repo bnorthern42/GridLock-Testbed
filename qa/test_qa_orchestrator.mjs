@@ -364,3 +364,91 @@ test("Web Dashboard serves HTML, run APIs, confined static artifacts, and reject
         cleanupTempWorkspace(dir);
     }
 });
+
+test("Web Dashboard POST /api/run validates profile, accepts gridlock_bin, and returns stdout, stderr, run_id, and exit_code", async () => {
+    const { dir, dbPath, artifactsDir } = makeTempWorkspace();
+    try {
+        const server = createDashboardServer({ dbPath, artifactsDir, runnerPath: RUNNER_PATH });
+        await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const address = server.address();
+        const port = typeof address === "object" && address ? address.port : 0;
+        assert.ok(port > 0);
+
+        try {
+            // Reject unsafe profile names (shell metacharacters and path traversal) with 400
+            for (const badProfile of ["ompi5-pmix; id", "../evil", "foo/bar", "a b"]) {
+                const badRes = await httpRequest(port, "POST", "/api/run", {
+                    suite: "matrix",
+                    profile: badProfile,
+                    dry_run: true,
+                });
+                assert.equal(
+                    badRes.statusCode,
+                    400,
+                    `Expected 400 for unsafe profile '${badProfile}', got ${badRes.statusCode}`
+                );
+            }
+
+            // Valid matrix dry-run with profile + gridlock_bin returns structured stdout/stderr/run_id/exit_code
+            const okRes = await httpRequest(port, "POST", "/api/run", {
+                suite: "matrix",
+                profile: "ompi5-pmix",
+                gridlock_bin: "",
+                dry_run: true,
+            });
+            assert.equal(okRes.statusCode, 200);
+            const payload = JSON.parse(okRes.bodyText);
+            assert.equal(payload.ok, true);
+            assert.equal(payload.exit_code, 0);
+            assert.equal(typeof payload.run_id, "number");
+            assert.ok(payload.run_id > 0);
+            assert.equal(typeof payload.stdout, "string");
+            assert.equal(typeof payload.stderr, "string");
+            assert.match(payload.stdout, /GridLock QA Orchestrator Summary/);
+
+            // Verify only the requested profile was persisted in SQLite
+            const detailRes = await httpRequest(port, "GET", `/api/runs/${payload.run_id}`);
+            assert.equal(detailRes.statusCode, 200);
+            const detail = JSON.parse(detailRes.bodyText);
+            assert.equal(detail.test_cases.length, 1);
+            assert.equal(detail.test_cases[0].name, "ompi5-pmix");
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+        }
+    } finally {
+        cleanupTempWorkspace(dir);
+    }
+});
+
+test("Web Dashboard GET / and GET /api/config expose GRIDLOCK_BIN input, profile selector, and full stdout/stderr inspector", async () => {
+    const { dir, dbPath, artifactsDir } = makeTempWorkspace();
+    try {
+        const server = createDashboardServer({ dbPath, artifactsDir, runnerPath: RUNNER_PATH });
+        await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const address = server.address();
+        const port = typeof address === "object" && address ? address.port : 0;
+        assert.ok(port > 0);
+
+        try {
+            const cfgRes = await httpRequest(port, "GET", "/api/config");
+            assert.equal(cfgRes.statusCode, 200);
+            const cfg = JSON.parse(cfgRes.bodyText);
+            assert.equal(typeof cfg.default_gridlock_bin, "string");
+            assert.ok(Array.isArray(cfg.allowed_suites));
+
+            const htmlRes = await httpRequest(port, "GET", "/");
+            assert.equal(htmlRes.statusCode, 200);
+            assert.match(htmlRes.bodyText, /id="gridlockBinInput"/);
+            assert.match(htmlRes.bodyText, /id="suiteSelect"/);
+            assert.match(htmlRes.bodyText, /id="profileSelect"/);
+            assert.match(htmlRes.bodyText, /id="dryRunCheck"/);
+            assert.match(htmlRes.bodyText, /id="liveRunOutput"/);
+            assert.match(htmlRes.bodyText, /STDOUT/);
+            assert.match(htmlRes.bodyText, /STDERR/);
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+        }
+    } finally {
+        cleanupTempWorkspace(dir);
+    }
+});

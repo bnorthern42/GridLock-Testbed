@@ -14,7 +14,7 @@ cd "$ROOT_DIR"
 DRY_RUN=0
 SELECTED_PROFILE=""
 RUN_TIMEOUT=30
-GRIDLOCK_BIN=""
+GRIDLOCK_BIN="${GRIDLOCK_BIN:-}"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -279,25 +279,25 @@ run_mpi_profile() {
     fi
     launch_cmd+=(-np 4 "$bin_path")
 
-    local run_output=""
     local run_rc=0
     if [[ -n "$extra_env" ]]; then
         # shellcheck disable=SC2086
-        run_output="$(run_bounded env $extra_env "${launch_cmd[@]}" 2>&1)" || run_rc=$?
+        run_bounded env $extra_env "${launch_cmd[@]}" >"$out_dir/run.log.raw" 2>&1 || run_rc=$?
     else
-        run_output="$(run_bounded "${launch_cmd[@]}" 2>&1)" || run_rc=$?
+        run_bounded "${launch_cmd[@]}" >"$out_dir/run.log.raw" 2>&1 || run_rc=$?
     fi
+    tr -d '\0' <"$out_dir/run.log.raw" >"$out_dir/run.log"
+    rm -f "$out_dir/run.log.raw"
 
-    printf '%s\n' "$run_output" >"$out_dir/run.log"
     if [[ "$run_rc" -ne 0 ]]; then
-        if [[ "$category" == "Transport" ]] && grep -q "No components were able to be opened in the pml framework" <<<"$run_output"; then
+        if [[ "$category" == "Transport" ]] && grep -q "No components were able to be opened in the pml framework" "$out_dir/run.log"; then
             record_result "$profile" "$category" "SKIP" "transport PML unavailable at runtime on this host"
             return
         fi
         record_result "$profile" "$category" "FAIL" "runtime error or timeout (see build/matrix/$profile/run.log)"
         return
     fi
-    if grep -q "ranks=4" <<<"$run_output" && grep -q "global_sum=1140.00" <<<"$run_output"; then
+    if grep -q "ranks=4" "$out_dir/run.log" && grep -q "global_sum=1140.00" "$out_dir/run.log"; then
         if ! run_gridlock_batch_if_requested "$profile" "$bin_path" 4 1 >"$out_dir/gridlock_batch.log" 2>&1; then
             record_result "$profile" "$category" "FAIL" "gridlock --batch-script failed (see build/matrix/$profile/gridlock_batch.log)"
             return
@@ -334,15 +334,16 @@ run_omp_profile() {
         return
     fi
 
-    local run_output=""
-    if ! run_output="$(OMP_NUM_THREADS=2 run_bounded "$bin_path" 2>&1)"; then
-        printf '%s\n' "$run_output" >"$out_dir/run.log"
+    local run_rc=0
+    OMP_NUM_THREADS=2 run_bounded "$bin_path" >"$out_dir/run.log.raw" 2>&1 || run_rc=$?
+    tr -d '\0' <"$out_dir/run.log.raw" >"$out_dir/run.log"
+    rm -f "$out_dir/run.log.raw"
+    if [[ "$run_rc" -ne 0 ]]; then
         record_result "$profile" "OpenMP" "FAIL" "runtime error or timeout (see build/matrix/$profile/run.log)"
         return
     fi
 
-    printf '%s\n' "$run_output" >"$out_dir/run.log"
-    if grep -q "reduction_sum=4160.00" <<<"$run_output" && grep -q "task_total=30" <<<"$run_output"; then
+    if grep -q "reduction_sum=4160.00" "$out_dir/run.log" && grep -q "task_total=30" "$out_dir/run.log"; then
         if ! run_gridlock_batch_if_requested "$profile" "$bin_path" 1 2 >"$out_dir/gridlock_batch.log" 2>&1; then
             record_result "$profile" "OpenMP" "FAIL" "gridlock --batch-script failed (see build/matrix/$profile/gridlock_batch.log)"
             return
