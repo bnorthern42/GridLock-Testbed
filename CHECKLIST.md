@@ -78,3 +78,10 @@ Run `./scripts/reset_testbed.sh` before starting a fresh test pass.
   - [ ] `--batch` / `--batch-script .gridlock/batch_smoke.lua` executes cleanly and logs PASS.
   - [ ] `--mcp-stdio` starts and responds to basic MCP tool handshake.
   - [ ] `--perf-hud` toggles frame-time / UI telemetry HUD cleanly.
+
+## 10. Runtime Matrix & Headless Batch Verification
+- [ ] **Matrix Dry-Run & Execution**: run `CI=true make matrix-dry-run` and `CI=true make matrix`; verify available profiles report `PASS` and unavailable optional toolchains cleanly `SKIP`.
+- [ ] **PMIx vs MPIR Attach**: verify 4-rank attach on `ompi5-pmix` (PMIx) and, where installed, `ompi4-mpir` / `mpich-hydra` (`MPIR_proctable`).
+- [ ] **OpenMP Runtime Parity**: verify thread/barrier/task inspection across `omp-libgomp` (GNU `libgomp`) and `omp-libomp` (LLVM `libomp` / OMPD).
+- [ ] **Local Transport Matrix**: verify `ompi-ucx-local` (`UCX_TLS=sm,tcp,self`) and `ompi-ofi-local` (`FI_PROVIDER`) smoke runs complete cleanly without hangs.
+- [ ] **Headless `--batch-script` Assertions**: run `.gridlock/batch_smoke.lua` via `--batch-script` (or `--gridlock <path>` in `scripts/run_matrix.sh`) and verify `BATCH_SMOKE_RESULT: PASS` on valid runs and non-zero exit with `BATCH_SMOKE_RESULT: FAIL (...)` when an assertion is intentionally mismatched.

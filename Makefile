@@ -6,9 +6,11 @@
 #   test     - Run non-interactive serial and 4-rank MPI smoke tests
 #   clean       - Remove local build directories and Rust/Zig build caches
 #   reset       - Restore main branch to baseline-v1 (preserves test/merge-conflict)
-#   bazel-build - Build all non-manual Bazel targets with debug symbols (optional)
-#   bazel-test  - Smoke-run key Bazel-built binaries from bazel-bin/ (optional)
-.PHONY: all core optional test clean reset bazel-build bazel-test
+#   bazel-build    - Build all non-manual Bazel targets with debug symbols (optional)
+#   bazel-test     - Smoke-run key Bazel-built binaries from bazel-bin/ (optional)
+#   matrix         - Build and run MPI/OpenMP/transport runtime matrix into build/matrix/
+#   matrix-dry-run - Detect host toolchains and print planned runtime matrix without running
+.PHONY: all core optional test clean reset bazel-build bazel-test matrix matrix-dry-run
 
 all:
 	@./scripts/build_all.sh all
@@ -39,6 +41,12 @@ bazel-test: bazel-build
 	else \
 		echo "[gridlock-testbed] Skipping bazel-test: bazel not installed"; \
 	fi
+
+matrix:
+	@./scripts/run_matrix.sh
+
+matrix-dry-run:
+	@./scripts/run_matrix.sh --dry-run
 
 clean:
 	rm -rf build rust/target hpc/rust/target zig/zig-out zig/.zig-cache hpc/zig/zig-out hpc/zig/.zig-cache

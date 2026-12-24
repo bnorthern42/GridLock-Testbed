@@ -116,6 +116,32 @@ bazel build //hpc/c:hpc_c_mpi_halo \
   $(for f in $(mpicc --showme:link); do echo "--linkopt=$f"; done)
 ```
 
+## Runtime & Attach-Path Matrix
+
+Use `scripts/run_matrix.sh` (or `make matrix` / `make matrix-dry-run`) to validate GridLock's MPI attach paths, OpenMP runtimes, and transport backends in isolated `build/matrix/<profile>/` directories without touching `build/bin/`:
+
+| Tier | Scope | Profiles / Toolchains | Purpose |
+| :--- | :--- | :--- | :--- |
+| **Tier 1 (Local / CI)** | Single-node Linux dev & CI | Open MPI 5.x (`ompi5-pmix`, PMIx), MPICH/Hydra (`mpich-hydra`, MPIR), GNU `libgomp` (`omp-libgomp`), LLVM `libomp` (`omp-libomp`, OMPD), UCX/OFI local transport profiles (`ompi-ucx-local`, `ompi-ofi-local`, `mpich-ofi-local`, `mpich-ucx-local`) | Verifies PMIx vs MPIR attach, `libgomp` fallback vs LLVM OMPD, and local shared-memory/TCP transport behavior |
+| **Tier 2 (Cluster / Optional)** | Multi-node / vendor stacks | Open MPI 4.x (`ompi4-mpir`, legacy `MPIR_proctable`), Intel MPI (`intel-mpi`) + Intel OneAPI `libiomp` (`omp-libiomp`), Slurm `srun` | Auto-skipped when unavailable on single-node hosts; exercises legacy MPIR and cluster launchers where installed |
+| **Tier 3 (Future Work: GPU-Aware MPI)** | Planned GPU validation | Open MPI or MPICH over UCX with CUDA | Deferred until GPU test hardware is available; will cover GPU buffer registration, device-pointer hangs, and CUDA-aware collectives |
+
+```bash
+# Inspect detected host profiles (READY vs SKIP) without compiling or running
+CI=true make matrix-dry-run
+
+# Build and run all available matrix profiles with bounded per-run timeouts
+CI=true make matrix
+
+# Run a single profile or attach GridLock headless batch assertions
+./scripts/run_matrix.sh --profile ompi5-pmix --timeout 30
+./scripts/run_matrix.sh --profile omp-libomp --gridlock /path/to/gridlock
+
+# Run headless Lua batch assertions directly
+GRIDLOCK_EXPECT_RANKS=4 GRIDLOCK_EXPECT_OMP_THREADS=2 \
+  gridlock --batch-script .gridlock/batch_smoke.lua
+```
+
 ## Companion QA Documents
 
 - [CHECKLIST.md](CHECKLIST.md): Button-by-button and pane-by-pane GridLock QA pass/fail checklist.
