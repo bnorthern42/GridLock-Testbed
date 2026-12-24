@@ -34,6 +34,10 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 # Chrome, toolbars, and menu bar suite (offline contract + live AT-SPI2)
 CI=true python3 -m unittest -v e2e/test_gui_chrome_and_menus_offline.py
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_chrome_and_menus.py
+
+# Left and side docks suite (offline contract + live AT-SPI2)
+CI=true python3 -m unittest -v e2e/test_gui_docks_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_docks.py
 ```
 
 ## 3. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
