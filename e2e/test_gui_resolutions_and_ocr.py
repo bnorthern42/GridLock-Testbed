@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -23,6 +24,9 @@ from e2e.pyatspi_harness import (  # noqa: E402
     find_all,
     find_first,
     get_state_names,
+    invoke_action,
+    is_checked,
+    wait_for,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
@@ -45,6 +49,23 @@ OCR_ANCHORS: tuple[str | tuple[str, ...], ...] = (
 )
 
 SCREENSHOT_CANDIDATES: tuple[str, ...] = ("grim", "spectacle", "scrot", "import")
+
+KNOWN_DOCKS: tuple[str, ...] = (
+    "Project / Files",
+    "Registers",
+    "Watch",
+    "Symbols",
+    "Server Rack",
+    "Plugin Reports",
+    "Variables",
+    "Breakpoints",
+    "Call Stack",
+)
+
+DOCK_MIN_WIDTH = 160
+DOCK_MIN_HEIGHT = 100
+CENTER_MIN_WIDTH = 360
+CENTER_MIN_HEIGHT = 200
 
 
 def _safe_role_name(node: Any) -> str:
@@ -196,6 +217,116 @@ def detect_capture_and_ocr_tools(
         "ocr_tool": "tesseract" if tess_bin else None,
         "ocr_bin": str(tess_bin) if tess_bin else None,
     }
+
+
+def check_dock_header_overlap(
+    header_buttons: Sequence[dict[str, Any]],
+    dock_bounds: tuple[int, int, int, int],
+    *,
+    tolerance: int = 2,
+) -> dict[str, Any]:
+    """Flag dock header buttons (Pop Out, Close) that overlap each other or clip outside dock_bounds."""
+    dx, dy, dw, dh = (int(v) for v in dock_bounds)
+    tol = max(0, int(tolerance))
+    visible_btns = [dict(b) for b in header_buttons if b.get("visible", True)]
+    clipped: list[dict[str, Any]] = []
+    overlapping: list[tuple[str, str]] = []
+
+    for b in visible_btns:
+        bx, by, bw, bh = int(b.get("x", 0)), int(b.get("y", 0)), int(b.get("w", 0)), int(b.get("h", 0))
+        if (
+            bw <= 0
+            or bh <= 0
+            or bx < dx - tol
+            or by < dy - tol
+            or (bx + bw) > (dx + dw + tol)
+            or (by + bh) > (dy + dh + tol)
+        ):
+            clipped.append(b)
+
+    for i in range(len(visible_btns)):
+        a = visible_btns[i]
+        ax1, ay1 = int(a.get("x", 0)), int(a.get("y", 0))
+        ax2, ay2 = ax1 + int(a.get("w", 0)), ay1 + int(a.get("h", 0))
+        for j in range(i + 1, len(visible_btns)):
+            b = visible_btns[j]
+            bx1, by1 = int(b.get("x", 0)), int(b.get("y", 0))
+            bx2, by2 = bx1 + int(b.get("w", 0)), by1 + int(b.get("h", 0))
+            if ax1 < bx2 and bx1 < ax2 and ay1 < by2 and by1 < ay2:
+                overlapping.append((str(a.get("name", "")), str(b.get("name", ""))))
+
+    return {
+        "ok": len(clipped) == 0 and len(overlapping) == 0,
+        "clipped": clipped,
+        "overlapping": overlapping,
+    }
+
+
+def classify_dock_geometry(
+    dock_info: dict[str, Any] | None,
+    frame_bounds: tuple[int, int, int, int],
+    *,
+    min_width: int = DOCK_MIN_WIDTH,
+    min_height: int = DOCK_MIN_HEIGHT,
+    tolerance: int = 4,
+    header_buttons: Sequence[dict[str, Any]] | None = None,
+) -> str:
+    """Classify a dock at a given resolution as OK, SQUOOSHED, HIDDEN, or CLIPPED."""
+    if dock_info is None:
+        return "HIDDEN"
+    visible = bool(dock_info.get("visible", True))
+    showing = bool(dock_info.get("showing", True))
+    x = int(dock_info.get("x", 0))
+    y = int(dock_info.get("y", 0))
+    w = int(dock_info.get("w", 0))
+    h = int(dock_info.get("h", 0))
+
+    if (not visible) or (not showing) or w <= 0 or h <= 0:
+        return "HIDDEN"
+
+    fx, fy, fw, fh = (int(v) for v in frame_bounds)
+    tol = max(0, int(tolerance))
+    if x < fx - tol or y < fy - tol or (x + w) > (fx + fw + tol) or (y + h) > (fy + fh + tol):
+        return "CLIPPED"
+
+    if w < int(min_width) or h < int(min_height):
+        return "SQUOOSHED"
+
+    if header_buttons:
+        hdr = check_dock_header_overlap(header_buttons, (x, y, w, h))
+        if not hdr["ok"]:
+            return "SQUOOSHED"
+
+    return "OK"
+
+
+def format_dock_matrix(
+    matrix_rows: Sequence[dict[str, Any]],
+    resolutions: Sequence[str | tuple[int, int]],
+) -> str:
+    """Render an aligned per-dock status and WxH matrix across all tested resolutions."""
+    res_labels = [
+        f"{r[0]}x{r[1]}" if isinstance(r, tuple) else str(r) for r in resolutions
+    ]
+    dock_w = max(16, max((len(str(row.get("dock", ""))) for row in matrix_rows), default=16))
+    col_widths: dict[str, int] = {}
+    for rl in res_labels:
+        max_cell = max(
+            (len(str((row.get("cells") or {}).get(rl, "-"))) for row in matrix_rows),
+            default=len(rl),
+        )
+        col_widths[rl] = max(len(rl), max_cell)
+
+    header_parts = [f"{'dock':<{dock_w}}"] + [f"{rl:<{col_widths[rl]}}" for rl in res_labels]
+    sep_parts = ["-" * dock_w] + ["-" * col_widths[rl] for rl in res_labels]
+    lines = [" | ".join(header_parts), "-+-".join(sep_parts)]
+    for row in matrix_rows:
+        cells = row.get("cells") or {}
+        parts = [f"{str(row.get('dock', '')):<{dock_w}}"] + [
+            f"{str(cells.get(rl, '-')):<{col_widths[rl]}}" for rl in res_labels
+        ]
+        lines.append(" | ".join(parts))
+    return "\n".join(lines)
 
 
 def format_resolution_report(rows: Sequence[dict[str, Any]]) -> str:
@@ -360,6 +491,123 @@ def _collect_showing_interactive_widgets(frame: Any, pyatspi_mod: Any) -> tuple[
     return frame_bounds, widgets
 
 
+def _find_dock_tab(frame: Any, dock_name: str) -> Any | None:
+    """Locate a QMainWindow tabified dock QTabBar page tab matching dock_name."""
+    target = dock_name.strip().lower()
+    for tab in find_all(frame, role="page tab", max_depth=5):
+        tname = _safe_node_name(tab).strip().lower()
+        if tname == target:
+            return tab
+    return None
+
+
+def _collect_dock_snapshot(
+    frame: Any,
+    dock_name: str,
+    frame_bounds: tuple[int, int, int, int],
+    pyatspi_mod: Any,
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]], bool]:
+    """Return (dock_info, header_buttons, is_tabbed) for a named dock panel.
+
+    Qt6 parks inactive tabified QDockWidgets at offscreen coordinates while keeping
+    visible/showing true. When a dock is tabified and parked offscreen, activate its
+    QTabBar page tab so we measure its true rendered geometry and header buttons.
+    """
+    node = find_first(frame, role="panel", name=dock_name, max_depth=4)
+    if node is None:
+        return None, [], False
+
+    def _read_ext(n: Any) -> tuple[int, int, int, int]:
+        try:
+            ext = n.queryComponent().getExtents(pyatspi_mod.DESKTOP_COORDS)
+            return int(ext.x), int(ext.y), int(ext.width), int(ext.height)
+        except Exception:
+            return 0, 0, 0, 0
+
+    states = get_state_names(node)
+    visible = "visible" in states
+    showing = "showing" in states
+    dx, dy, dw, dh = _read_ext(node)
+
+    fx, fy, fw, fh = frame_bounds
+    parked_offscreen = (dx + dw < fx) or (dy + dh < fy) or (dx < fx - 100) or (dy < fy - 100)
+    dock_tab = _find_dock_tab(frame, dock_name)
+    is_tabbed = dock_tab is not None
+
+    if is_tabbed and (not showing or parked_offscreen):
+        try:
+            invoke_action(dock_tab, "Press")
+            time.sleep(0.08)
+            states = get_state_names(node)
+            visible = "visible" in states
+            showing = "showing" in states
+            dx, dy, dw, dh = _read_ext(node)
+        except Exception:
+            pass
+
+    dock_info = {
+        "name": dock_name,
+        "x": dx,
+        "y": dy,
+        "w": dw,
+        "h": dh,
+        "visible": visible,
+        "showing": showing,
+    }
+
+    header_buttons: list[dict[str, Any]] = []
+    if showing and dw > 0 and dh > 0:
+        for btn in find_all(node, role="button", max_depth=3):
+            bname = _safe_node_name(btn).strip()
+            if bname not in ("Pop Out", "Close") and not bname.startswith(("Pop Out ", "Close ")):
+                continue
+            bstates = get_state_names(btn)
+            if "showing" not in bstates:
+                continue
+            bx, by, bw, bh = _read_ext(btn)
+            header_buttons.append(
+                {
+                    "name": bname,
+                    "x": bx,
+                    "y": by,
+                    "w": bw,
+                    "h": bh,
+                    "visible": True,
+                }
+            )
+
+    return dock_info, header_buttons, is_tabbed
+
+
+def _collect_central_split_snapshot(frame: Any, pyatspi_mod: Any) -> dict[str, Any] | None:
+    """Measure the central editor / DISASM split pane dimensions."""
+    split_panes = find_all(frame, role="split pane", max_depth=4)
+    best: dict[str, Any] | None = None
+    best_area = -1
+    for sp in split_panes:
+        states = get_state_names(sp)
+        if "showing" not in states:
+            continue
+        try:
+            ext = sp.queryComponent().getExtents(pyatspi_mod.DESKTOP_COORDS)
+            w, h = int(ext.width), int(ext.height)
+            area = w * h
+            if area > best_area:
+                best_area = area
+                best = {
+                    "name": "Central Editor / DISASM",
+                    "x": int(ext.x),
+                    "y": int(ext.y),
+                    "w": w,
+                    "h": h,
+                    "visible": "visible" in states,
+                    "showing": True,
+                }
+        except Exception:
+            continue
+    return best
+
+
 def _live_prereqs() -> tuple[bool, str]:
     try:
         import pyatspi  # type: ignore[import-not-found]  # noqa: F401
@@ -500,6 +748,196 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                 str(r["status"]).startswith("PASS"),
                 f"Resolution/OCR check failed: {r}",
             )
+
+    def test_per_dock_geometry_and_central_split_matrix(self) -> None:
+        import pyatspi  # type: ignore[import-not-found]
+
+        gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
+        assert gridlock_bin is not None
+        res_spec = os.environ.get("GRIDLOCK_TEST_RESOLUTIONS", "").strip() or DEFAULT_RESOLUTIONS
+        resolutions = parse_resolutions(res_spec)
+        res_labels = [f"{w}x{h}" for w, h in resolutions]
+
+        out_dir = REPO_ROOT / "qa_results" / "artifacts" / "resolutions"
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        prev_qpa = os.environ.get("QT_QPA_PLATFORM")
+        use_xcb = bool(os.environ.get("DISPLAY") and shutil.which("xdotool"))
+        if use_xcb:
+            os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+        dock_names = [*KNOWN_DOCKS, "Central Editor / DISASM"]
+        matrix_cells: dict[str, dict[str, str]] = {dn: {} for dn in dock_names}
+        raw_details: dict[str, dict[str, Any]] = {}
+        offenders: list[dict[str, Any]] = []
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="gridlock-dock-audit-") as tmp:
+                cfg_dir = Path(tmp) / "cfg"
+                ws_dir = Path(tmp) / "ws"
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+                ws_dir.mkdir(parents=True, exist_ok=True)
+
+                with GridLockSession(
+                    gridlock_bin=gridlock_bin,
+                    workspace=ws_dir,
+                    extra_args=["--config-dir", str(cfg_dir)],
+                    timeout=15.0,
+                    artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                ) as session:
+                    # Switch to DEBUG perspective so debug docks + DISASM split are exercised together
+                    tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                    dbg_btn = find_first(tb, role="check box", name="DEBUG", max_depth=2) if tb else None
+                    if dbg_btn is not None and not is_checked(dbg_btn):
+                        invoke_action(dbg_btn, "Press")
+                        wait_for(
+                            lambda: is_checked(dbg_btn),
+                            timeout=3.0,
+                            interval=0.05,
+                            description="DEBUG perspective active",
+                        )
+
+                    wid = _find_x11_window_id(session.pid) if use_xcb else None
+
+                    for target_w, target_h in resolutions:
+                        rl = f"{target_w}x{target_h}"
+                        if wid:
+                            _resize_x11_window(wid, target_w, target_h)
+                            time.sleep(0.35)
+
+                        fext = session.frame.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                        frame_bounds = (int(fext.x), int(fext.y), int(fext.width), int(fext.height))
+                        res_entry: dict[str, Any] = {
+                            "target": rl,
+                            "actual_frame": {
+                                "x": frame_bounds[0],
+                                "y": frame_bounds[1],
+                                "w": frame_bounds[2],
+                                "h": frame_bounds[3],
+                            },
+                            "docks": {},
+                        }
+
+                        for dock_name in KNOWN_DOCKS:
+                            dinfo, hbtns, is_tabbed = _collect_dock_snapshot(
+                                session.frame, dock_name, frame_bounds, pyatspi
+                            )
+                            status = classify_dock_geometry(
+                                dinfo,
+                                frame_bounds,
+                                min_width=DOCK_MIN_WIDTH,
+                                min_height=DOCK_MIN_HEIGHT,
+                                header_buttons=hbtns,
+                            )
+                            w_px = int(dinfo["w"]) if dinfo else 0
+                            h_px = int(dinfo["h"]) if dinfo else 0
+                            hdr_check = (
+                                check_dock_header_overlap(
+                                    hbtns, (int(dinfo["x"]), int(dinfo["y"]), w_px, h_px)
+                                )
+                                if dinfo and hbtns
+                                else {"ok": True, "clipped": [], "overlapping": []}
+                            )
+
+                            display_status = "HIDDEN[TAB]" if (status == "HIDDEN" and is_tabbed) else status
+                            matrix_cells[dock_name][rl] = f"{display_status} ({w_px}x{h_px})"
+                            res_entry["docks"][dock_name] = {
+                                "status": status,
+                                "tabbed_background": is_tabbed,
+                                "geometry": dinfo,
+                                "header_overlap": hdr_check,
+                            }
+                            if status != "OK":
+                                offenders.append(
+                                    {
+                                        "resolution": rl,
+                                        "actual_frame": f"{frame_bounds[2]}x{frame_bounds[3]}",
+                                        "dock": dock_name,
+                                        "status": display_status,
+                                        "size": f"{w_px}x{h_px}",
+                                        "tabbed_background": is_tabbed,
+                                        "header_ok": hdr_check["ok"],
+                                    }
+                                )
+
+                        center_info = _collect_central_split_snapshot(session.frame, pyatspi)
+                        c_status = classify_dock_geometry(
+                            center_info,
+                            frame_bounds,
+                            min_width=CENTER_MIN_WIDTH,
+                            min_height=CENTER_MIN_HEIGHT,
+                        )
+                        cw = int(center_info["w"]) if center_info else 0
+                        ch = int(center_info["h"]) if center_info else 0
+                        matrix_cells["Central Editor / DISASM"][rl] = f"{c_status} ({cw}x{ch})"
+                        res_entry["docks"]["Central Editor / DISASM"] = {
+                            "status": c_status,
+                            "geometry": center_info,
+                        }
+                        if c_status != "OK":
+                            offenders.append(
+                                {
+                                    "resolution": rl,
+                                    "actual_frame": f"{frame_bounds[2]}x{frame_bounds[3]}",
+                                    "dock": "Central Editor / DISASM",
+                                    "status": c_status,
+                                    "size": f"{cw}x{ch}",
+                                    "tabbed_background": False,
+                                    "header_ok": True,
+                                }
+                            )
+                        raw_details[rl] = res_entry
+        finally:
+            if prev_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = prev_qpa
+
+        matrix_rows = [{"dock": dn, "cells": matrix_cells[dn]} for dn in dock_names]
+        json_path = out_dir / "dock_layout_matrix.json"
+        json_path.write_text(
+            json.dumps(
+                {
+                    "resolutions": res_labels,
+                    "thresholds": {
+                        "dock_min_width": DOCK_MIN_WIDTH,
+                        "dock_min_height": DOCK_MIN_HEIGHT,
+                        "center_min_width": CENTER_MIN_WIDTH,
+                        "center_min_height": CENTER_MIN_HEIGHT,
+                    },
+                    "matrix": matrix_rows,
+                    "offenders": offenders,
+                    "details": raw_details,
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        print(f"\n[dock_audit] Per-Dock Resolution Matrix (DEBUG perspective):\n{format_dock_matrix(matrix_rows, res_labels)}\n", flush=True)
+        print(f"[dock_audit] JSON artifact: {json_path}", flush=True)
+        if offenders:
+            print("[dock_audit] Offenders (HIDDEN / SQUOOSHED / CLIPPED):", flush=True)
+            for off in offenders:
+                print(
+                    f"  - {off['resolution']} (frame {off['actual_frame']}): "
+                    f"{off['dock']} -> {off['status']} ({off['size']}, header_ok={off['header_ok']})",
+                    flush=True,
+                )
+
+        # Fail strictly on any SQUOOSHED, CLIPPED, or crushed Central Editor / DISASM layout defect
+        hard_defects = [
+            o
+            for o in offenders
+            if o["status"] in ("SQUOOSHED", "CLIPPED")
+            or o["dock"] == "Central Editor / DISASM"
+        ]
+        self.assertEqual(
+            hard_defects,
+            [],
+            f"Hard dock layout defects detected (SQUOOSHED/CLIPPED/crushed center): {hard_defects}",
+        )
 
 
 if __name__ == "__main__":

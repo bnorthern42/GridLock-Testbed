@@ -13,8 +13,11 @@ if str(REPO_ROOT) not in sys.path:
 
 from e2e.test_gui_resolutions_and_ocr import (  # noqa: E402
     audit_widget_geometry,
+    check_dock_header_overlap,
     check_ocr_anchors,
+    classify_dock_geometry,
     detect_capture_and_ocr_tools,
+    format_dock_matrix,
     format_resolution_report,
     normalize_ocr_text,
     parse_resolutions,
@@ -115,6 +118,111 @@ class TestGuiResolutionsAndOcrOffline(unittest.TestCase):
         self.assertIn("gridlock_1280x720.png", table)
         self.assertIn("6/6 (100%)", table)
         self.assertEqual(len(table.splitlines()), 4)
+
+    def test_classify_dock_geometry_returns_ok_squooshed_hidden_and_clipped(self) -> None:
+        frame = (0, 0, 1280, 720)
+        self.assertEqual(
+            classify_dock_geometry(
+                {"name": "Project / Files", "x": 0, "y": 60, "w": 260, "h": 410, "visible": True, "showing": True},
+                frame,
+                min_width=160,
+                min_height=100,
+            ),
+            "OK",
+        )
+        self.assertEqual(
+            classify_dock_geometry(
+                {"name": "Watch", "x": 0, "y": 60, "w": 112, "h": 380, "visible": True, "showing": True},
+                frame,
+                min_width=160,
+                min_height=100,
+            ),
+            "SQUOOSHED",
+        )
+        self.assertEqual(
+            classify_dock_geometry(
+                {"name": "Call Stack", "x": 0, "y": 60, "w": 240, "h": 72, "visible": True, "showing": True},
+                frame,
+                min_width=160,
+                min_height=100,
+            ),
+            "SQUOOSHED",
+        )
+        self.assertEqual(
+            classify_dock_geometry(
+                {"name": "Registers", "x": 1100, "y": 60, "w": 260, "h": 400, "visible": True, "showing": True},
+                frame,
+                min_width=160,
+                min_height=100,
+            ),
+            "CLIPPED",
+        )
+        self.assertEqual(
+            classify_dock_geometry(
+                {"name": "Server Rack", "x": 0, "y": 0, "w": 0, "h": 0, "visible": True, "showing": True},
+                frame,
+            ),
+            "HIDDEN",
+        )
+        self.assertEqual(
+            classify_dock_geometry(
+                {"name": "Symbols", "x": 10, "y": 60, "w": 260, "h": 400, "visible": True, "showing": False},
+                frame,
+            ),
+            "HIDDEN",
+        )
+        self.assertEqual(classify_dock_geometry(None, frame), "HIDDEN")
+
+    def test_check_dock_header_overlap_flags_overlapping_and_clipped_buttons(self) -> None:
+        dock_bounds = (10, 50, 200, 300)
+        ok_btns = [
+            {"name": "Pop Out", "x": 150, "y": 54, "w": 24, "h": 20},
+            {"name": "Close", "x": 180, "y": 54, "w": 24, "h": 20},
+        ]
+        res_ok = check_dock_header_overlap(ok_btns, dock_bounds)
+        self.assertTrue(res_ok["ok"])
+        self.assertEqual(res_ok["overlapping"], [])
+        self.assertEqual(res_ok["clipped"], [])
+
+        overlapping_btns = [
+            {"name": "Pop Out", "x": 160, "y": 54, "w": 30, "h": 20},
+            {"name": "Close", "x": 175, "y": 54, "w": 30, "h": 20},
+        ]
+        res_ov = check_dock_header_overlap(overlapping_btns, dock_bounds)
+        self.assertFalse(res_ov["ok"])
+        self.assertEqual(len(res_ov["overlapping"]), 1)
+
+        clipped_btns = [
+            {"name": "Pop Out", "x": 170, "y": 54, "w": 24, "h": 20},
+            {"name": "Close", "x": 200, "y": 54, "w": 24, "h": 20},
+        ]
+        res_cl = check_dock_header_overlap(clipped_btns, dock_bounds)
+        self.assertFalse(res_cl["ok"])
+        self.assertEqual(len(res_cl["clipped"]), 1)
+
+    def test_format_dock_matrix_renders_aligned_table(self) -> None:
+        matrix_rows = [
+            {
+                "dock": "Project / Files",
+                "cells": {"1280x720": "OK (260x410)", "1920x1080": "OK (300x620)"},
+            },
+            {
+                "dock": "Watch",
+                "cells": {"1280x720": "SQUOOSHED (112x380)", "1920x1080": "OK (240x320)"},
+            },
+            {
+                "dock": "Server Rack",
+                "cells": {"1280x720": "HIDDEN (0x0)", "1920x1080": "HIDDEN (0x0)"},
+            },
+        ]
+        table = format_dock_matrix(matrix_rows, ["1280x720", "1920x1080"])
+        self.assertIn("dock", table)
+        self.assertIn("1280x720", table)
+        self.assertIn("1920x1080", table)
+        self.assertIn("OK (260x410)", table)
+        self.assertIn("SQUOOSHED (112x380)", table)
+        self.assertIn("HIDDEN (0x0)", table)
+        self.assertEqual(len(table.splitlines()), 5)
 
 
 if __name__ == "__main__":
