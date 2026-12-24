@@ -24,6 +24,7 @@ from qa.db import open_qa_db  # noqa: E402
 from qa.report_gen import (  # noqa: E402
     build_run_metrics,
     compute_regression_diff,
+    format_short_case_label,
     generate_csv_report,
     generate_gnuplot_script,
     generate_html_report,
@@ -165,7 +166,7 @@ class TestReportGenerator(unittest.TestCase):
                 self.assertEqual(empty["pass_rate"], 0.0)
                 self.assertEqual(empty["total_duration_ms"], 0)
 
-                # Run with only SKIP cases (zero executed) must produce 0.0 pass_rate
+                # Run with only SKIP cases (dry-run) must produce pass_rate=None and be excluded from trend
                 skip_only_id = db.create_run(timestamp="2026-12-24T00:00:00Z", git_commit="skip1")
                 db.insert_test_case(
                     run_id=skip_only_id,
@@ -179,7 +180,9 @@ class TestReportGenerator(unittest.TestCase):
                 self.assertEqual(skip_metrics["pass_count"], 0)
                 self.assertEqual(skip_metrics["fail_count"], 0)
                 self.assertEqual(skip_metrics["skip_count"], 1)
-                self.assertEqual(skip_metrics["pass_rate"], 0.0)
+                self.assertIsNone(skip_metrics["pass_rate"])
+                self.assertEqual(skip_metrics["trend"], [])
+                self.assertEqual(skip_metrics["excluded_dry_runs"], 1)
 
                 with self.assertRaises(LookupError):
                     build_run_metrics(db.conn, 99999)
@@ -336,6 +339,53 @@ class TestReportGenerator(unittest.TestCase):
                 png_path = Path(live_res["png_path"])
                 self.assertTrue(png_path.is_file())
                 self.assertTrue(png_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_dry_run_exclusion_short_labels_and_gnuplot_readability(self) -> None:
+        # 1. format_short_case_label strips redundant prefixes without losing unique suffix
+        self.assertEqual(format_short_case_label("gui_e2e:test_gui_edge_cases"), "edge_cases")
+        self.assertEqual(format_short_case_label("gui_e2e:test_gui_tabs_and_views"), "tabs_and_views")
+        self.assertEqual(format_short_case_label("gui_e2e:test_gui_chrome_and_menus"), "chrome_and_menus")
+        self.assertEqual(format_short_case_label("matrix:ompi5-pmix"), "ompi5-pmix")
+        self.assertEqual(format_short_case_label("validate:zero-em-dashes"), "zero-em-dashes")
+        self.assertEqual(format_short_case_label("gui_e2e:pyatspi_smoke"), "pyatspi_smoke")
+
+        # 2. Mixed DB with executed runs + SKIP-only dry-runs excludes dry-runs from trend
+        with tempfile.TemporaryDirectory(prefix="gridlock-rep-dryrun-") as tmp:
+            db_path = Path(tmp) / "results.db"
+            run1, run2 = self._seed_two_runs(db_path)
+            with open_qa_db(db_path) as db:
+                dry_id = db.create_run(timestamp="2026-12-24T12:00:00Z", git_commit="dry000")
+                db.insert_test_case(
+                    run_id=dry_id,
+                    suite="gui_e2e",
+                    name="test_gui_edge_cases",
+                    status="SKIP",
+                    duration_ms=12,
+                )
+                db.finalize_run(dry_id, duration_ms=12)
+
+                m_run2 = build_run_metrics(db.conn, run2)
+                trend_ids = [t["run_id"] for t in m_run2["trend"]]
+                self.assertEqual(trend_ids, [run1, run2])
+                self.assertNotIn(dry_id, trend_ids)
+                self.assertEqual(m_run2["excluded_dry_runs"], 1)
+
+                # 3. Gnuplot script uses light foreground colors, horizontal bars with %.2fs labels, and suite metadata
+                gp_script = generate_gnuplot_script(m_run2, output_prefix=f"report_run_{run2}")
+                self.assertIn("1600,950", gp_script)
+                self.assertIn("tc rgb '#cbd5e1'", gp_script)
+                self.assertIn("with boxxyerror", gp_script)
+                self.assertIn("%.2fs", gp_script)
+                self.assertIn("Suite:", gp_script)
+                self.assertIn("dry-run", gp_script.lower())
+                self.assertIn("set border 3", gp_script)
+
+                # 4. SVG trend chart notes excluded dry-runs and never plots SKIP-only runs as 0%
+                svg_trend = render_svg_trend_line(
+                    m_run2["trend"], excluded_dry_runs=m_run2["excluded_dry_runs"]
+                )
+                self.assertIn("dry-run", svg_trend.lower())
+                self.assertNotIn(f"#{dry_id}", svg_trend)
 
     def test_cli_generates_all_formats_and_dashboard_endpoints(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-rep-cli-") as tmp:

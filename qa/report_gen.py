@@ -71,6 +71,37 @@ def _sanitize_gnuplot_str(value: Any, max_len: int = 36) -> str:
     return text or "(unnamed)"
 
 
+def format_short_case_label(name: str, *, max_len: int = 32) -> str:
+    """Strip redundant suite/test prefixes while preserving the unique case suffix."""
+    text = str(name or "").strip()
+    if not text:
+        return "(unnamed)"
+
+    # Strip leading suite prefix like 'gui_e2e:', 'matrix:', 'validate:', 'lua:'
+    if ":" in text:
+        prefix, remainder = text.split(":", 1)
+        if remainder.strip() and re.fullmatch(r"[a-zA-Z0-9_-]+", prefix.strip()):
+            text = remainder.strip()
+
+    # Strip redundant test prefixes only if a non-empty suffix remains
+    for pref in ("test_gui_", "test_", "qa_"):
+        if text.startswith(pref) and len(text) > len(pref):
+            text = text[len(pref) :]
+            break
+
+    if text.endswith(".py") and len(text) > 3:
+        text = text[:-3]
+
+    if len(text) > max_len and max_len >= 8:
+        tail_len = max(4, (max_len - 3) // 2 + 2)
+        head_len = max_len - 3 - tail_len
+        if head_len >= 2:
+            text = text[:head_len] + "..." + text[-tail_len:]
+        else:
+            text = "..." + text[-(max_len - 3) :]
+    return text
+
+
 def _parse_pipe_tables(test_cases: Sequence[dict[str, Any]]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     """Extract structured polyglot and dialog summary tables from test stdout when present."""
     polyglot_rows: list[dict[str, str]] = []
@@ -317,12 +348,14 @@ def build_run_metrics(
                 "run": None,
                 "previous_run_id": None,
                 "suite_filter": suite_filter,
+                "suite_label": suite_filter or "all",
                 "pass_count": 0,
                 "fail_count": 0,
                 "skip_count": 0,
                 "total_count": 0,
                 "total_duration_ms": 0,
                 "pass_rate": 0.0,
+                "excluded_dry_runs": 0,
                 "test_cases": [],
                 "trend": [],
                 "regression_diff": compute_regression_diff([], []),
@@ -345,7 +378,12 @@ def build_run_metrics(
     total_count = len(curr_cases)
 
     executed = pass_count + fail_count
-    pass_rate = round((pass_count / executed) * 100.0, 1) if executed > 0 else 0.0
+    if executed > 0:
+        pass_rate: float | None = round((pass_count / executed) * 100.0, 1)
+    elif skip_count > 0:
+        pass_rate = None
+    else:
+        pass_rate = 0.0
 
     case_duration_sum = sum(int(tc.get("duration_ms", 0) or 0) for tc in curr_cases)
     if suite_filter is not None:
@@ -355,6 +393,15 @@ def build_run_metrics(
         total_duration_ms = run_dur if run_dur > 0 else case_duration_sum
 
     curr_suites = {str(tc["suite"]) for tc in curr_cases}
+    if suite_filter:
+        suite_label = suite_filter
+    elif len(curr_suites) == 1:
+        suite_label = next(iter(curr_suites))
+    elif curr_suites:
+        suite_label = ", ".join(sorted(curr_suites))
+    else:
+        suite_label = "all"
+
     prev_run_id = _find_previous_run_id(db_conn, resolved_id, curr_suites, suite_filter=suite_filter)
     prev_cases = (
         _fetch_cases_with_artifacts(db_conn, prev_run_id, suite=suite_filter)
@@ -372,7 +419,8 @@ def build_run_metrics(
         tc["regression_status"] = d_entry["classification"] if d_entry else "NEW"
         tc["duration_delta_ms"] = d_entry["duration_delta_ms"] if d_entry else None
 
-    # Historical trend across last N runs (oldest -> newest)
+    # Historical trend across last N executed runs (oldest -> newest), excluding SKIP-only dry-runs
+    fetch_window = max(clamped_limit * 4, 80)
     if suite_filter:
         trend_rows = db_conn.execute(
             """
@@ -391,7 +439,7 @@ def build_run_metrics(
             ORDER BY r.id DESC
             LIMIT ?
             """,
-            (suite_filter, clamped_limit),
+            (suite_filter, fetch_window),
         ).fetchall()
     else:
         trend_rows = db_conn.execute(
@@ -408,29 +456,36 @@ def build_run_metrics(
             ORDER BY id DESC
             LIMIT ?
             """,
-            (clamped_limit,),
+            (fetch_window,),
         ).fetchall()
 
-    trend: list[dict[str, Any]] = []
-    for row in reversed(trend_rows):
+    executed_trend_desc: list[dict[str, Any]] = []
+    excluded_dry_runs = 0
+    for row in trend_rows:
         p_cnt = int(row["pass_count"] or 0)
         f_cnt = int(row["fail_count"] or 0)
         s_cnt = int(row["skip_count"] or 0)
         ex = p_cnt + f_cnt
-        rate = round((p_cnt / ex) * 100.0, 1) if ex > 0 else 0.0
-        trend.append(
-            {
-                "run_id": int(row["run_id"]),
-                "timestamp": str(row["timestamp"]),
-                "git_commit": str(row["git_commit"]),
-                "pass_count": p_cnt,
-                "fail_count": f_cnt,
-                "skip_count": s_cnt,
-                "pass_rate": rate,
-                "duration_ms": int(row["duration_ms"] or 0),
-            }
-        )
+        if ex == 0:
+            if s_cnt > 0:
+                excluded_dry_runs += 1
+            continue
+        if len(executed_trend_desc) < clamped_limit:
+            rate = round((p_cnt / ex) * 100.0, 1)
+            executed_trend_desc.append(
+                {
+                    "run_id": int(row["run_id"]),
+                    "timestamp": str(row["timestamp"]),
+                    "git_commit": str(row["git_commit"]),
+                    "pass_count": p_cnt,
+                    "fail_count": f_cnt,
+                    "skip_count": s_cnt,
+                    "pass_rate": rate,
+                    "duration_ms": int(row["duration_ms"] or 0),
+                }
+            )
 
+    trend = list(reversed(executed_trend_desc))
     polyglot_summary, dialog_summary = _parse_pipe_tables(curr_cases)
 
     return {
@@ -438,12 +493,14 @@ def build_run_metrics(
         "run": run_row,
         "previous_run_id": prev_run_id,
         "suite_filter": suite_filter,
+        "suite_label": suite_label,
         "pass_count": pass_count,
         "fail_count": fail_count,
         "skip_count": skip_count,
         "total_count": total_count,
         "total_duration_ms": total_duration_ms,
         "pass_rate": pass_rate,
+        "excluded_dry_runs": excluded_dry_runs,
         "test_cases": curr_cases,
         "trend": trend,
         "regression_diff": reg_diff,
@@ -494,8 +551,12 @@ def render_svg_donut(
                 f"<title>{label}: {count}</title></circle>"
             )
             offset += seg_len
-        center_main = f"{pass_rate:.1f}%"
-        center_sub = f"{total} total"
+        if executed == 0 and s > 0:
+            center_main = "DRY-RUN"
+            center_sub = f"{s} skipped"
+        else:
+            center_main = f"{pass_rate:.1f}%"
+            center_sub = f"{total} total"
 
     safe_title = _safe_esc(title)
     return (
@@ -555,18 +616,17 @@ def render_svg_duration_bars(
         y = top_pad + idx * row_h
         ms = max(0, int(tc.get("duration_ms", 0) or 0))
         secs = ms / 1000.0
-        raw_label = f"{tc.get('suite', '')}:{tc.get('name', '')}".strip(":")
-        if len(raw_label) > 26:
-            raw_label = raw_label[:23] + "..."
+        full_label = f"{tc.get('suite', '')}:{tc.get('name', '')}".strip(":")
+        short_label = format_short_case_label(full_label, max_len=26)
         color = STATUS_COLORS.get(str(tc.get("status", "")), "#38bdf8")
         bar_w = max(3.0, (ms / max_ms) * bar_max_w) if ms > 0 else 3.0
 
         parts.append(
-            f'<text x="{label_x}" y="{y + 13}" fill="#cbd5e1" font-size="11">{_safe_esc(raw_label)}</text>'
+            f'<text x="{label_x}" y="{y + 13}" fill="#cbd5e1" font-size="11">{_safe_esc(short_label)}</text>'
         )
         parts.append(
             f'<rect x="{bar_x}" y="{y + 2}" width="{bar_w:.1f}" height="14" rx="3" fill="{color}">'
-            f"<title>{_safe_esc(raw_label)}: {secs:.3f}s ({_safe_esc(tc.get('status', ''))})</title></rect>"
+            f"<title>{_safe_esc(full_label)}: {secs:.3f}s ({_safe_esc(tc.get('status', ''))})</title></rect>"
         )
         parts.append(
             f'<text x="{bar_x + bar_max_w + 10}" y="{y + 13}" fill="#94a3b8" font-size="11">{secs:.2f}s</text>'
@@ -580,16 +640,28 @@ def render_svg_trend_line(
     trend: Sequence[dict[str, Any]],
     *,
     title: str = "Historical Pass-Rate Trend (%)",
+    excluded_dry_runs: int = 0,
 ) -> str:
-    """Render an offline inline SVG polyline chart for historical run pass rates."""
+    """Render an offline inline SVG polyline chart for historical executed run pass rates."""
+    valid_trend = [item for item in trend if item.get("pass_rate") is not None]
+    dry_note = ""
+    if excluded_dry_runs > 0:
+        noun = "dry-run" if excluded_dry_runs == 1 else "dry-runs"
+        dry_note = f" ({excluded_dry_runs} {noun} excluded)"
     safe_title = _safe_esc(title)
+    safe_note = _safe_esc(dry_note)
     w, h = 540, 200
-    if not trend:
+    if not valid_trend:
+        empty_msg = (
+            f"No executed runs in history{dry_note}."
+            if excluded_dry_runs > 0
+            else "No run history available."
+        )
         return (
             f'<svg viewBox="0 0 {w} {h}" width="100%" height="{h}" role="img" aria-label="{safe_title}">'
             f'<rect x="0" y="0" width="{w}" height="{h}" rx="10" fill="#0f172a"/>'
             f'<text x="16" y="25" fill="#e2e8f0" font-size="13" font-weight="700">{safe_title}</text>'
-            f'<text x="{w // 2}" y="{h // 2 + 6}" text-anchor="middle" fill="#94a3b8" font-size="12">No run history available.</text>'
+            f'<text x="{w // 2}" y="{h // 2 + 6}" text-anchor="middle" fill="#94a3b8" font-size="12">{_safe_esc(empty_msg)}</text>'
             "</svg>"
         )
 
@@ -602,6 +674,10 @@ def render_svg_trend_line(
         f'<rect x="0" y="0" width="{w}" height="{h}" rx="10" fill="#0f172a"/>',
         f'<text x="16" y="25" fill="#e2e8f0" font-size="13" font-weight="700">{safe_title}</text>',
     ]
+    if safe_note:
+        parts.append(
+            f'<text x="{w - 16}" y="25" text-anchor="end" fill="#94a3b8" font-size="10">{safe_note.strip()}</text>'
+        )
 
     for pct in (0, 50, 100):
         gy = top + plot_h * (1.0 - pct / 100.0)
@@ -613,9 +689,9 @@ def render_svg_trend_line(
             f'<text x="{left - 8:.1f}" y="{gy + 4:.1f}" text-anchor="end" fill="#64748b" font-size="10">{pct}%</text>'
         )
 
-    n = len(trend)
+    n = len(valid_trend)
     coords: list[tuple[float, float, dict[str, Any]]] = []
-    for idx, item in enumerate(trend):
+    for idx, item in enumerate(valid_trend):
         rate = max(0.0, min(100.0, float(item.get("pass_rate", 0.0) or 0.0)))
         x = left + (plot_w * 0.5 if n == 1 else (idx / (n - 1)) * plot_w)
         y = top + plot_h * (1.0 - rate / 100.0)
@@ -623,7 +699,7 @@ def render_svg_trend_line(
 
     poly_points = " ".join(f"{x:.1f},{y:.1f}" for x, y, _ in coords)
     parts.append(
-        f'<polyline fill="none" stroke="#38bdf8" stroke-width="2.5" points="{poly_points}"/>'
+        f'<polyline fill="none" stroke="#22d3ee" stroke-width="2.5" points="{poly_points}"/>'
     )
 
     label_step = max(1, math.ceil(n / 8))
@@ -653,25 +729,38 @@ def generate_gnuplot_script(
     """Build a self-contained dark-mode Gnuplot script using inline heredoc datablocks."""
     run_id = metrics.get("run_id")
     run_label = f"Run #{run_id}" if run_id is not None else "No Runs"
+    suite_label = _sanitize_gnuplot_str(metrics.get("suite_label") or "all", 36)
     safe_prefix = re.sub(r"[^a-zA-Z0-9._-]", "_", output_prefix)
 
     term_lower = terminal.lower()
     if term_lower == "svg":
-        term_line = "set terminal svg size 1400,920 noenhanced font 'Sans,11' background rgb '#0b1120'"
+        term_line = "set terminal svg size 1600,950 noenhanced font 'Sans,11' background rgb '#0b1120'"
         out_file = f"{safe_prefix}_gnuplot.svg"
     elif term_lower == "dumb":
         term_line = "set terminal dumb size 100,34"
         out_file = ""
     else:
-        term_line = "set terminal pngcairo size 1400,920 noenhanced font 'Sans,11' background rgb '#0b1120'"
+        term_line = "set terminal pngcairo size 1600,950 noenhanced font 'Sans,11' background rgb '#0b1120'"
         out_file = f"{safe_prefix}_gnuplot.png"
 
     pass_cnt = int(metrics.get("pass_count", 0) or 0)
     fail_cnt = int(metrics.get("fail_count", 0) or 0)
     skip_cnt = int(metrics.get("skip_count", 0) or 0)
+    total_cnt = pass_cnt + fail_cnt + skip_cnt
     status_max = max(1, pass_cnt, fail_cnt, skip_cnt)
 
-    # Top 12 slowest test cases
+    def _pct_str(cnt: int) -> str:
+        pct = (cnt / total_cnt * 100.0) if total_cnt > 0 else 0.0
+        return f"{cnt} ({pct:.0f}%)"
+
+    # Horizontal status bars (top -> bottom: PASS, FAIL, SKIP)
+    status_lines = [
+        f'2 "PASS" {pass_cnt} 0x22c55e "{_pct_str(pass_cnt)}"',
+        f'1 "FAIL" {fail_cnt} 0xef4444 "{_pct_str(fail_cnt)}"',
+        f'0 "SKIP" {skip_cnt} 0xf59e0b "{_pct_str(skip_cnt)}"',
+    ]
+
+    # Top 12 slowest test cases plotted horizontally with slowest at top
     sorted_cases = sorted(
         metrics.get("test_cases") or [],
         key=lambda tc: (-int(tc.get("duration_ms", 0) or 0), str(tc.get("name", ""))),
@@ -679,53 +768,79 @@ def generate_gnuplot_script(
     dur_lines: list[str] = []
     max_dur_s = 0.1
     if sorted_cases:
+        n_cases = len(sorted_cases)
         for idx, tc in enumerate(sorted_cases):
+            y_pos = n_cases - 1 - idx
             secs = max(0.0, int(tc.get("duration_ms", 0) or 0) / 1000.0)
             max_dur_s = max(max_dur_s, secs)
-            lbl = _sanitize_gnuplot_str(f"{tc.get('suite', '')}:{tc.get('name', '')}".strip(":"), 24)
+            raw_lbl = f"{tc.get('suite', '')}:{tc.get('name', '')}".strip(":")
+            short_lbl = _sanitize_gnuplot_str(format_short_case_label(raw_lbl, max_len=28), 28)
             color_hex = STATUS_COLORS.get(str(tc.get("status", "")), "#38bdf8").lstrip("#")
-            dur_lines.append(f'{idx} "{lbl}" {secs:.4f} 0x{color_hex}')
+            dur_lines.append(f'{y_pos} "{short_lbl}" {secs:.4f} 0x{color_hex}')
     else:
+        n_cases = 1
         dur_lines.append('0 "(no tests)" 0.0000 0x64748b')
 
-    # Trend series
-    trend = metrics.get("trend") or []
+    # Historical trend (executed runs only; SKIP-only dry-runs already excluded)
+    valid_trend = [
+        item for item in (metrics.get("trend") or []) if item.get("pass_rate") is not None
+    ]
+    excluded_dry_runs = int(metrics.get("excluded_dry_runs", 0) or 0)
+    dry_note = ""
+    if excluded_dry_runs > 0:
+        noun = "dry-run" if excluded_dry_runs == 1 else "dry-runs"
+        dry_note = f"({excluded_dry_runs} {noun} excluded)"
+
     trend_lines: list[str] = []
-    if trend:
-        for idx, item in enumerate(trend):
+    has_trend = len(valid_trend) > 0
+    if has_trend:
+        for idx, item in enumerate(valid_trend):
             rid = _sanitize_gnuplot_str(f"#{item.get('run_id', idx + 1)}", 12)
             rate = max(0.0, min(100.0, float(item.get("pass_rate", 0.0) or 0.0)))
             trend_lines.append(f'{idx} "{rid}" {rate:.1f}')
     else:
-        trend_lines.append('0 "#0" 0.0')
+        trend_lines.append('0 "(none)" 0.0')
 
     reg = metrics.get("regression_diff") or {}
     reg_cnt = len(reg.get("regressions") or [])
     fix_cnt = len(reg.get("fixed") or [])
-    pass_rate = float(metrics.get("pass_rate", 0.0) or 0.0)
+    raw_pass_rate = metrics.get("pass_rate")
+    rate_str = "N/A (dry-run)" if raw_pass_rate is None else f"{float(raw_pass_rate):.1f}%"
     dur_s = (int(metrics.get("total_duration_ms", 0) or 0)) / 1000.0
-    title_str = _sanitize_gnuplot_str(
-        f"GridLock QA Report - {run_label} | Pass Rate: {pass_rate:.1f}% | Duration: {dur_s:.2f}s | Regressions: {reg_cnt} | Fixed: {fix_cnt}",
+
+    header_title = _sanitize_gnuplot_str(
+        f"GridLock QA Report - {run_label} | Suite: {suite_label}",
         120,
     )
+    subtitle_parts = [
+        f"Pass Rate: {rate_str}",
+        f"PASS: {pass_cnt}  FAIL: {fail_cnt}  SKIP: {skip_cnt}",
+        f"Duration: {dur_s:.2f}s",
+        f"Regressions: {reg_cnt}",
+        f"Fixed: {fix_cnt}",
+    ]
+    if dry_note:
+        subtitle_parts.append(dry_note)
+    header_subtitle = _sanitize_gnuplot_str(" | ".join(subtitle_parts), 150)
+
+    trend_title = "Historical Pass-Rate Trend (%)"
+    if dry_note:
+        trend_title = f"{trend_title}  {dry_note}"
 
     out_stmt = f"set output '{out_file}'" if out_file else "# stdout terminal"
     lines = [
         "# Auto-generated offline Gnuplot report script by qa/report_gen.py",
         term_line,
         out_stmt,
-        "set border lc rgb '#475569'",
+        "set border 3 lc rgb '#475569'",
         "set key textcolor rgb '#e2e8f0'",
-        "set tics textcolor rgb '#cbd5e1'",
-        "set title textcolor rgb '#f8fafc'",
-        "set xlabel textcolor rgb '#94a3b8'",
-        "set ylabel textcolor rgb '#94a3b8'",
-        "set grid ytics lc rgb '#1e293b' lw 1",
+        "set tics nomirror tc rgb '#cbd5e1' font 'Sans,9.5'",
+        "set title tc rgb '#f8fafc' font 'Sans,11.5'",
+        "set xlabel tc rgb '#cbd5e1' font 'Sans,10'",
+        "set ylabel tc rgb '#cbd5e1' font 'Sans,10'",
         "",
         "$STATUS << EOD",
-        f'0 "PASS" {pass_cnt} 0x22c55e',
-        f'1 "FAIL" {fail_cnt} 0xef4444',
-        f'2 "SKIP" {skip_cnt} 0xf59e0b',
+        *status_lines,
         "EOD",
         "",
         "$DURATIONS << EOD",
@@ -736,51 +851,92 @@ def generate_gnuplot_script(
         *trend_lines,
         "EOD",
         "",
-        f'set multiplot title "{title_str}" font "Sans,14" textcolor rgb "#f8fafc"',
+        "set multiplot",
+        f'set label 901 "{header_title}" at screen 0.50, 0.968 center tc rgb "#f8fafc" font "Sans,15"',
+        f'set label 902 "{header_subtitle}" at screen 0.50, 0.934 center tc rgb "#94a3b8" font "Sans,10"',
         "",
-        "# Panel 1 (Top-Left): Status Breakdown",
-        "set origin 0.0, 0.50",
-        "set size 0.48, 0.45",
-        'set title "Pass / Fail / Skip Counts"',
-        "set style fill solid 0.85 border -1",
-        "set boxwidth 0.55",
-        "set xrange [-0.6:2.6]",
-        f"set yrange [0:{status_max * 1.25:.2f}]",
-        "set ylabel 'Test Cases'",
-        "unset xlabel",
+        "# Panel 1 (Top-Left): Horizontal Status Breakdown",
+        "set origin 0.02, 0.49",
+        "set size 0.43, 0.40",
+        "set lmargin 10",
+        "set rmargin 6",
+        "set tmargin 3",
+        "set bmargin 4",
+        'set title "Status Breakdown (Count & Share)" tc rgb "#f8fafc" font "Sans,11.5"',
+        "set style fill solid 0.88 border lc rgb '#0f172a'",
+        "unset grid",
+        "set grid xtics lc rgb '#1e293b' lw 1 dt 2",
+        f"set xrange [0:{status_max * 1.42:.2f}]",
+        "set yrange [-0.65:2.65]",
+        "set xlabel 'Test Cases' tc rgb '#cbd5e1' font 'Sans,10'",
+        "unset ylabel",
+        "set xtics tc rgb '#cbd5e1' font 'Sans,9.5'",
+        "set ytics tc rgb '#e2e8f0' font 'Sans,10'",
         "unset key",
-        "plot $STATUS using 1:3:4:xtic(2) with boxes lc rgb variable, \\",
-        "     $STATUS using 1:($3):3 with labels offset 0,0.8 tc rgb '#f8fafc' notitle",
+        "plot $STATUS using ($3/2.0):1:($3/2.0):(0.30):4:ytic(2) with boxxyerror lc rgb variable notitle, \\",
+        "     $STATUS using ($3):1:(sprintf(' %s', stringcolumn(5))) with labels left offset 0.5,0 tc rgb '#e2e8f0' font 'Sans,10' notitle",
+        "unset label 901",
+        "unset label 902",
         "",
-        "# Panel 2 (Top-Right): Slowest Test Durations",
-        "set origin 0.49, 0.48",
-        "set size 0.50, 0.47",
-        "set bmargin 7",
-        'set title "Test Case Duration (seconds, slowest first)"',
-        "set boxwidth 0.65",
-        f"set xrange [-0.6:{max(0, len(dur_lines) - 1) + 0.6:.1f}]",
-        f"set yrange [0:{max_dur_s * 1.25:.4f}]",
-        "set ylabel 'Seconds'",
-        "set xtics rotate by -35 left font 'Sans,8'",
-        "plot $DURATIONS using 1:3:4:xtic(2) with boxes lc rgb variable notitle",
+        "# Panel 2 (Top-Right): Horizontal Duration Bars (slowest at top)",
+        "set origin 0.47, 0.49",
+        "set size 0.51, 0.40",
+        "set lmargin 24",
+        "set rmargin 6",
+        "set tmargin 3",
+        "set bmargin 4",
+        'set title "Test Case Duration (seconds, slowest first)" tc rgb "#f8fafc" font "Sans,11.5"',
+        "set grid xtics lc rgb '#1e293b' lw 1 dt 2",
+        f"set xrange [0:{max_dur_s * 1.26:.4f}]",
+        f"set yrange [-0.65:{max(0, n_cases - 1) + 0.65:.2f}]",
+        "set xlabel 'Duration (seconds)' tc rgb '#cbd5e1' font 'Sans,10'",
+        "unset ylabel",
+        "set xtics tc rgb '#cbd5e1' font 'Sans,9.5'",
+        "set ytics tc rgb '#e2e8f0' font 'Sans,9.5'",
+        "plot $DURATIONS using ($3/2.0):1:($3/2.0):(0.32):4:ytic(2) with boxxyerror lc rgb variable notitle, \\",
+        "     $DURATIONS using ($3):1:(sprintf(' %.2fs', $3)) with labels left offset 0.5,0 tc rgb '#e2e8f0' font 'Sans,9.5' notitle",
         "",
         "# Panel 3 (Bottom Full-Width): Historical Pass-Rate Trend",
-        "set bmargin",
-        "set origin 0.0, 0.02",
-        "set size 0.99, 0.44",
-        'set title "Historical Pass-Rate Trend (%)"',
-        "set xtics norotate center font 'Sans,10'",
+        "set origin 0.02, 0.03",
+        "set size 0.96, 0.42",
+        "set lmargin 10",
+        "set rmargin 4",
+        "set tmargin 3",
+        "set bmargin 4.5",
+        f'set title "{_sanitize_gnuplot_str(trend_title, 110)}" tc rgb "#f8fafc" font "Sans,11.5"',
+        "unset grid",
+        "set grid ytics lc rgb '#1e293b' lw 1 dt 2",
+        "set xlabel 'Run ID' tc rgb '#cbd5e1' font 'Sans,10'",
+        "set ylabel 'Pass Rate (%)' tc rgb '#cbd5e1' font 'Sans,10'",
+        "set xtics norotate center tc rgb '#cbd5e1' font 'Sans,9.5'",
+        "set ytics 0,25,100 tc rgb '#cbd5e1' font 'Sans,9.5'",
         f"set xrange [-0.5:{max(0, len(trend_lines) - 1) + 0.5:.1f}]",
-        "set yrange [0:108]",
-        "set xlabel 'Run ID'",
-        "set ylabel 'Pass Rate (%)'",
-        "plot $TREND using 1:3:xtic(2) with linespoints lw 2.5 pt 7 ps 1.4 lc rgb '#38bdf8' notitle, \\",
-        "     $TREND using 1:3:(sprintf('%.0f%%', $3)) with labels offset 0,0.9 tc rgb '#e2e8f0' font 'Sans,9' notitle",
-        "",
-        "unset multiplot",
-        "unset output",
-        "",
+        "set yrange [0:115]",
     ]
+    if has_trend:
+        lines.extend(
+            [
+                "plot $TREND using 1:3:xtic(2) with linespoints lw 2.5 pt 7 ps 1.4 lc rgb '#38bdf8' notitle, \\",
+                "     $TREND using 1:3:(sprintf('%.0f%%', $3)) with labels offset 0,1.0 tc rgb '#e2e8f0' font 'Sans,9.5' notitle",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                'set label 903 "No executed runs in history (dry-runs excluded)" at graph 0.5, 0.5 center tc rgb "#94a3b8" font "Sans,11"',
+                "plot $TREND using 1:(NaN):xtic(2) with points notitle",
+                "unset label 903",
+            ]
+        )
+
+    lines.extend(
+        [
+            "",
+            "unset multiplot",
+            "unset output",
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 
@@ -916,12 +1072,16 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
     pass_cnt = int(metrics.get("pass_count", 0) or 0)
     fail_cnt = int(metrics.get("fail_count", 0) or 0)
     skip_cnt = int(metrics.get("skip_count", 0) or 0)
-    pass_rate = float(metrics.get("pass_rate", 0.0) or 0.0)
+    raw_pass_rate = metrics.get("pass_rate")
+    pass_rate_display = "N/A (dry-run)" if raw_pass_rate is None else f"{float(raw_pass_rate):.1f}%"
     dur_ms = int(metrics.get("total_duration_ms", 0) or 0)
 
     donut_svg = render_svg_donut(pass_cnt, fail_cnt, skip_cnt)
     bars_svg = render_svg_duration_bars(metrics.get("test_cases") or [])
-    trend_svg = render_svg_trend_line(metrics.get("trend") or [])
+    trend_svg = render_svg_trend_line(
+        metrics.get("trend") or [],
+        excluded_dry_runs=int(metrics.get("excluded_dry_runs", 0) or 0),
+    )
 
     reg_diff = metrics.get("regression_diff") or {}
     regressions = reg_diff.get("regressions") or []
@@ -1008,6 +1168,7 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
         tc_rows_html.append('<tr><td colspan="6" class="muted">No test cases recorded.</td></tr>')
 
     meta_line = (
+        f"Suite: {_safe_esc(metrics.get('suite_label', 'all'))} | "
         f"Commit: {_safe_esc(run_info.get('git_commit', 'unknown'))} | "
         f"Timestamp: {_safe_esc(run_info.get('timestamp', '-'))} | "
         f"Host: {_safe_esc(run_info.get('host_os', '-'))}"
@@ -1060,7 +1221,7 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
 </header>
 <main>
   <section class="kpi-grid">
-    <div class="kpi"><div class="label">Pass Rate</div><div class="val">{pass_rate:.1f}%</div></div>
+    <div class="kpi"><div class="label">Pass Rate</div><div class="val">{_safe_esc(pass_rate_display)}</div></div>
     <div class="kpi"><div class="label">Passed</div><div class="val" style="color:var(--pass)">{pass_cnt}</div></div>
     <div class="kpi"><div class="label">Failed</div><div class="val" style="color:var(--fail)">{fail_cnt}</div></div>
     <div class="kpi"><div class="label">Skipped</div><div class="val" style="color:var(--skip)">{skip_cnt}</div></div>

@@ -916,7 +916,10 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 metrics["pass_count"], metrics["fail_count"], metrics["skip_count"]
             ),
             "duration_bars": render_svg_duration_bars(metrics["test_cases"]),
-            "trend_line": render_svg_trend_line(metrics["trend"]),
+            "trend_line": render_svg_trend_line(
+                metrics["trend"],
+                excluded_dry_runs=int(metrics.get("excluded_dry_runs", 0) or 0),
+            ),
         }
         self._send_json(
             200,
