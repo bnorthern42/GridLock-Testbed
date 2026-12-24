@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Sequential native pyatspi GUI test runner for GridLock (e2e/run_all_gui_tests.py).
+
+Runs all four live pyatspi GUI test suites sequentially, persists per-suite results
+(with full stdout/stderr) into qa_results/results.db via qa/db.py, and exits non-zero
+if any suite fails.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+E2E_DIR = Path(__file__).resolve().parent
+REPO_ROOT = E2E_DIR.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _detect_git_commit,
+    resolve_gridlock_bin,
+    resolve_workspace_root,
+)
+from qa.db import open_qa_db  # noqa: E402
+
+GUI_SUITES: tuple[tuple[str, str], ...] = (
+    ("test_gui_chrome_and_menus", "e2e/test_gui_chrome_and_menus.py"),
+    ("test_gui_docks", "e2e/test_gui_docks.py"),
+    ("test_gui_tabs_and_views", "e2e/test_gui_tabs_and_views.py"),
+    ("test_gui_edge_cases", "e2e/test_gui_edge_cases.py"),
+)
+
+
+def _classify_unittest_result(returncode: int, combined_output: str) -> str:
+    if returncode != 0:
+        return "FAIL"
+    # unittest prints "OK (skipped=N)" when every test in the module was skipped
+    if re.search(r"^OK\s+\(skipped=\d+\)\s*$", combined_output, re.MULTILINE):
+        return "SKIP"
+    return "PASS"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run all native pyatspi GUI test suites for GridLock")
+    parser.add_argument("--gridlock", default=None, help="Path to GridLock binary")
+    parser.add_argument("--workspace", default=None, help="Workspace path (default: repo root)")
+    parser.add_argument("--db", default=None, help="SQLite DB path (default: qa_results/results.db)")
+    parser.add_argument(
+        "--artifacts-dir", default=None, help="Artifacts root (default: qa_results/artifacts)"
+    )
+    parser.add_argument("--no-db", action="store_true", help="Skip SQLite persistence")
+    parser.add_argument("--dry-run", action="store_true", help="Verify suites without launching live GUI")
+    parser.add_argument("--timeout", type=int, default=120, help="Per-suite timeout in seconds")
+    parser.add_argument("--summary-json", default=None, help="Optional JSON summary output path")
+    args = parser.parse_args(argv)
+
+    workspace = Path(args.workspace).resolve() if args.workspace else resolve_workspace_root()
+    db_path = Path(args.db).resolve() if args.db else (workspace / "qa_results" / "results.db")
+    artifacts_dir = (
+        Path(args.artifacts_dir).resolve()
+        if args.artifacts_dir
+        else (workspace / "qa_results" / "artifacts")
+    )
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    gridlock_bin = resolve_gridlock_bin(args.gridlock, workspace_root=workspace)
+
+    pyatspi_available = False
+    try:
+        import pyatspi  # type: ignore[import-not-found]  # noqa: F401
+
+        pyatspi_available = True
+    except ImportError:
+        pyatspi_available = False
+
+    t0_all = time.monotonic()
+    suite_results: list[dict[str, Any]] = []
+
+    for suite_name, rel_path in GUI_SUITES:
+        script_path = workspace / rel_path
+        t0 = time.monotonic()
+        if args.dry_run:
+            exists = script_path.is_file()
+            dur = int((time.monotonic() - t0) * 1000)
+            status = "SKIP" if exists else "FAIL"
+            stdout = (
+                f"[run_all_gui_tests] dry-run: {rel_path} ready "
+                f"(pyatspi={pyatspi_available}, gridlock_bin={gridlock_bin or '(unset)'})"
+                if exists
+                else ""
+            )
+            stderr = "" if exists else f"[run_all_gui_tests] Missing suite file: {script_path}"
+            print(stdout or stderr, flush=True)
+            suite_results.append(
+                {
+                    "name": suite_name,
+                    "path": rel_path,
+                    "status": status,
+                    "duration_ms": dur,
+                    "stdout": stdout,
+                    "stderr": stderr,
+                }
+            )
+            continue
+
+        if not script_path.is_file():
+            dur = int((time.monotonic() - t0) * 1000)
+            err = f"[run_all_gui_tests] Missing suite file: {script_path}"
+            print(err, file=sys.stderr, flush=True)
+            suite_results.append(
+                {
+                    "name": suite_name,
+                    "path": rel_path,
+                    "status": "FAIL",
+                    "duration_ms": dur,
+                    "stdout": "",
+                    "stderr": err,
+                }
+            )
+            continue
+
+        print(f"[run_all_gui_tests] Running {rel_path}...", flush=True)
+        env = {
+            **os.environ,
+            "CI": "true",
+            "GIT_PAGER": "cat",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        if gridlock_bin:
+            env["GRIDLOCK_BIN"] = gridlock_bin
+
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "unittest", "-v", str(script_path)],
+                cwd=str(workspace),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=args.timeout,
+                shell=False,
+                check=False,
+            )
+            dur = int((time.monotonic() - t0) * 1000)
+            stdout = proc.stdout or ""
+            stderr = proc.stderr or ""
+            status = _classify_unittest_result(proc.returncode, f"{stdout}\n{stderr}")
+        except subprocess.TimeoutExpired as exc:
+            dur = int((time.monotonic() - t0) * 1000)
+            stdout = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+            stderr = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+            stderr = f"{stderr}\nTimed out after {args.timeout}s".strip()
+            status = "FAIL"
+
+        print(f"[run_all_gui_tests] {suite_name}: {status} ({dur} ms)", flush=True)
+        if status == "FAIL" and stderr:
+            print(stderr, file=sys.stderr, flush=True)
+
+        suite_results.append(
+            {
+                "name": suite_name,
+                "path": rel_path,
+                "status": status,
+                "duration_ms": dur,
+                "stdout": stdout,
+                "stderr": stderr,
+            }
+        )
+
+    total_ms = int((time.monotonic() - t0_all) * 1000)
+    passed = sum(1 for r in suite_results if r["status"] == "PASS")
+    failed = sum(1 for r in suite_results if r["status"] == "FAIL")
+    skipped = sum(1 for r in suite_results if r["status"] == "SKIP")
+
+    run_id: int | None = None
+    if not args.no_db:
+        with open_qa_db(db_path) as db:
+            run_id = db.create_run(
+                git_commit=_detect_git_commit(workspace),
+                gridlock_bin=gridlock_bin or "(auto/unset)",
+                host_os=f"{platform.system().lower()}-{platform.machine()}",
+            )
+            for item in suite_results:
+                db.insert_test_case(
+                    run_id=run_id,
+                    suite="gui_e2e",
+                    name=item["name"],
+                    profile="pyatspi-full:dry-run" if args.dry_run else "pyatspi-full",
+                    status=item["status"],
+                    duration_ms=item["duration_ms"],
+                    stdout=item["stdout"],
+                    stderr=item["stderr"],
+                )
+            db.finalize_run(run_id, duration_ms=total_ms)
+
+    if args.summary_json:
+        summary_path = Path(args.summary_json).resolve()
+        summary_path.parent.mkdir(parents=True, exist_ok=True)
+        summary_path.write_text(
+            json.dumps(
+                {
+                    "run_id": run_id,
+                    "dry_run": args.dry_run,
+                    "duration_ms": total_ms,
+                    "passed": passed,
+                    "failed": failed,
+                    "skipped": skipped,
+                    "suites": suite_results,
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+    print("", flush=True)
+    print("==============================================================", flush=True)
+    print(f"GridLock pyatspi Full GUI Suite Summary (dry_run={args.dry_run})", flush=True)
+    print("==============================================================", flush=True)
+    for item in suite_results:
+        print(f"  {item['name']:<28} | {item['status']:<4} | {item['duration_ms']} ms", flush=True)
+    print("--------------------------------------------------------------", flush=True)
+    print(f"Run ID: {run_id if run_id is not None else 'none'}", flush=True)
+    print(f"Passed: {passed} | Failed: {failed} | Skipped: {skipped} | Duration: {total_ms} ms", flush=True)
+    print("==============================================================", flush=True)
+
+    return 1 if failed > 0 else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

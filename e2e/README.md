@@ -42,6 +42,11 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/t
 # Bottom tabs, DISASM controls, and status bar suite (offline contract + live AT-SPI2)
 CI=true python3 -m unittest -v e2e/test_gui_tabs_and_views_offline.py
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_tabs_and_views.py
+
+# Edge cases (invalid inputs, rapid switching, dual-window PID isolation) & full runner
+CI=true python3 -m unittest -v e2e/test_gui_edge_cases_offline.py
+CI=true ./e2e/run_all_gui_tests.py --dry-run
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 ```
 
 ## 3. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)

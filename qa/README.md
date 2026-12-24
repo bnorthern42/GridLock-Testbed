@@ -31,6 +31,7 @@ CI=true bazel run //qa:qa_runner -- --suite validate
 CI=true bazel run //qa:qa_runner -- --suite matrix --profile ompi5-pmix
 CI=true bazel run //qa:qa_runner -- --suite gui --gridlock ../Gridlock/bazel-bin/gridlock
 CI=true bazel run //qa:qa_runner -- --suite pyatspi --dry-run
+CI=true bazel run //qa:qa_runner -- --suite pyatspi-full --dry-run
 
 # 4. Launch the local Web Dashboard on http://127.0.0.1:8080
 bazel run //qa:web_dashboard
@@ -40,7 +41,7 @@ bazel run //qa:web_dashboard -- --host 127.0.0.1 --port 8090
 
 ## Live SSE Streaming API (`GET /api/run/stream`)
 
-- **Query parameters:** `suite` (`all|validate|matrix|lua|gui|pyatspi`), optional `profile` (`^[a-zA-Z0-9._-]+$`), optional `gridlock_bin`, optional `dry_run` (`1` or `true`).
+- **Query parameters:** `suite` (`all|validate|matrix|lua|gui|pyatspi|pyatspi-full`), optional `profile` (`^[a-zA-Z0-9._-]+$`), optional `gridlock_bin`, optional `dry_run` (`1` or `true`).
 - **SSE Events (`text/event-stream`):**
   - `event: start` -> `{ suite, profile, dry_run, gridlock_bin }`
   - `event: log` -> `{ stream: "stdout" | "stderr", chunk }`
