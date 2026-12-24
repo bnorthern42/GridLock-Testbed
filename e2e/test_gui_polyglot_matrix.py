@@ -260,14 +260,26 @@ class TestGuiPolyglotMatrixLive(unittest.TestCase):
                             if spin is not None:
                                 set_spin_value(spin, 1)
 
-                        # Add entry breakpoint
+                        # Add entry breakpoint and wait until Breakpoints list reflects it before Run
                         bp_panel = find_first(session.frame, role="panel", name="Breakpoints", max_depth=3)
                         bp_edit = find_first(bp_panel, role="text", name="Function breakpoint symbol", max_depth=6)
                         bp_add = find_first(bp_panel, role="button", name="+ Add", max_depth=6)
+                        bp_tree = find_first(bp_panel, role="tree", name="Breakpoints list", max_depth=6)
                         self.assertIsNotNone(bp_edit)
                         self.assertIsNotNone(bp_add)
+                        self.assertIsNotNone(bp_tree)
                         set_text(bp_edit, spec["breakpoint"])
                         invoke_action(bp_add, "Press")
+                        wait_for(
+                            lambda sym=spec["breakpoint"]: any(
+                                sym in _safe_node_name(c)
+                                for c in find_all(bp_tree, role="table cell", max_depth=4)
+                            ),
+                            timeout=5.0,
+                            interval=0.05,
+                            description=f"breakpoint '{spec['breakpoint']}' committed in Breakpoints list",
+                        )
+                        time.sleep(0.15)
 
                         run_btn = find_first(tb, role="button", name="Run", max_depth=2)
                         step_over = find_first(tb, role="button", name="Step Over", max_depth=2)
