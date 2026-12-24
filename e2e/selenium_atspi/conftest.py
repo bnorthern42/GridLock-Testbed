@@ -25,11 +25,17 @@ def testbed_root() -> Path:
 
 
 @pytest.fixture(scope="session")
-def gridlock_bin() -> Path:
+def gridlock_bin(testbed_root: Path) -> Path:
     raw = os.environ.get("GRIDLOCK_BIN", "").strip()
-    if not raw:
-        pytest.skip("GRIDLOCK_BIN is not set; skipping live Selenium AT-SPI GUI E2E tests")
-    path = Path(raw)
+    if raw:
+        path = Path(raw)
+    else:
+        default_sibling = testbed_root.parent / "Gridlock" / "bazel-bin" / "gridlock"
+        if default_sibling.is_file() and os.access(default_sibling, os.X_OK):
+            return default_sibling
+        pytest.skip(
+            "GRIDLOCK_BIN is not set and ../Gridlock/bazel-bin/gridlock was not found; skipping live GUI E2E tests"
+        )
     if not path.is_file() or not os.access(path, os.X_OK):
         pytest.skip(f"GRIDLOCK_BIN is missing or not executable: {path}")
     return path

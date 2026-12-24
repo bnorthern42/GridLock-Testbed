@@ -63,12 +63,16 @@ SMOKE_TEST="$HARNESS_DIR/test_smoke_gui.py"
 
 echo "[gui-e2e] Running offline harness contract tests..."
 if command -v pytest >/dev/null 2>&1; then
-    pytest -q "$CONTRACT_TEST"
+    PYTHONDONTWRITEBYTECODE=1 pytest -q -o cache_dir=/tmp/gl_pytest_cache "$CONTRACT_TEST"
 else
-    python3 -m unittest "$CONTRACT_TEST"
+    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest "$CONTRACT_TEST"
 fi
 
 # Probe live GUI E2E prerequisites
+if [[ -z "$GRIDLOCK_BIN" && -x "$ROOT_DIR/../Gridlock/bazel-bin/gridlock" ]]; then
+    GRIDLOCK_BIN="$ROOT_DIR/../Gridlock/bazel-bin/gridlock"
+fi
+
 HAS_PYTEST=0
 HAS_ATSPI_RUN=0
 HAS_KWIN=0

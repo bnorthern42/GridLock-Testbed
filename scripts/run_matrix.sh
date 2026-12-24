@@ -57,6 +57,15 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+if [[ "$GRIDLOCK_BIN" == "auto" ]]; then
+    if [[ -x "$ROOT_DIR/../Gridlock/bazel-bin/gridlock" ]]; then
+        GRIDLOCK_BIN="$ROOT_DIR/../Gridlock/bazel-bin/gridlock"
+    else
+        echo "Error: --gridlock auto could not find ../Gridlock/bazel-bin/gridlock" >&2
+        exit 2
+    fi
+fi
+
 MATRIX_ROOT="$ROOT_DIR/build/matrix"
 ALL_PROFILES=(
     ompi5-pmix
@@ -218,11 +227,22 @@ run_gridlock_batch_if_requested() {
         echo "[matrix] GridLock binary not executable: $GRIDLOCK_BIN" >&2
         return 1
     fi
-    GRIDLOCK_TARGET_PROFILE="$profile" \
-    GRIDLOCK_TARGET_BIN="$bin_path" \
-    GRIDLOCK_EXPECT_RANKS="$expect_ranks" \
-    GRIDLOCK_EXPECT_OMP_THREADS="$expect_omp" \
-        run_bounded "$GRIDLOCK_BIN" --batch-script "$ROOT_DIR/.gridlock/batch_smoke.lua"
+    local batch_out=""
+    local batch_rc=0
+    batch_out="$(
+        GRIDLOCK_TARGET_PROFILE="$profile" \
+        GRIDLOCK_TARGET_BIN="$bin_path" \
+        GRIDLOCK_EXPECT_RANKS="$expect_ranks" \
+        GRIDLOCK_EXPECT_OMP_THREADS="$expect_omp" \
+            run_bounded "$GRIDLOCK_BIN" --batch-script "$ROOT_DIR/.gridlock/batch_smoke.lua" 2>&1
+    )" || batch_rc=$?
+    if [[ "$batch_rc" -ne 0 ]] && grep -q "GRIDLOCK_HAS_LUA=0" <<<"$batch_out"; then
+        # Fall back to GridLock's native headless --batch mode when built without Lua
+        run_bounded "$GRIDLOCK_BIN" --batch --target "$bin_path" --ranks "$expect_ranks" --timeout "$RUN_TIMEOUT"
+        return $?
+    fi
+    printf '%s\n' "$batch_out"
+    return "$batch_rc"
 }
 
 run_mpi_profile() {
