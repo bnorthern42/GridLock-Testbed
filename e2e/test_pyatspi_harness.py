@@ -22,6 +22,7 @@ from e2e.pyatspi_harness import (  # noqa: E402
     invoke_action,
     is_checked,
     is_enabled,
+    set_spin_value,
     set_text,
     wait_for,
 )
@@ -84,6 +85,11 @@ class _MockStateSet:
         return list(self._states)
 
 
+class _MockValue:
+    def __init__(self, initial: float = 0.0) -> None:
+        self.currentValue = initial
+
+
 class _MockNode:
     def __init__(
         self,
@@ -94,6 +100,7 @@ class _MockNode:
         actions: list[str] | None = None,
         editable_text: str | None = None,
         states: list[str] | None = None,
+        value: float | None = None,
     ) -> None:
         self.name = name
         self._role = role
@@ -102,6 +109,7 @@ class _MockNode:
         self._action = _MockAction(actions) if actions is not None else None
         self._editable = _MockEditableText(editable_text) if editable_text is not None else None
         self._states = _MockStateSet(states or [])
+        self._value = _MockValue(value) if value is not None else None
 
     def getRoleName(self) -> str:
         return self._role
@@ -136,6 +144,11 @@ class _MockNode:
 
     def getState(self) -> _MockStateSet:
         return self._states
+
+    def queryValue(self) -> _MockValue:
+        if self._value is None:
+            raise NotImplementedError("Value interface not supported")
+        return self._value
 
 
 class _MockPopen:
@@ -353,6 +366,60 @@ class TestPyatspiHarness(unittest.TestCase):
             self.assertIn("tree", payload)
             self.assertIn("gridlock stdout", payload["stdout"])
             self.assertIn("gridlock stderr", payload["stderr"])
+
+    def test_set_spin_value_updates_current_value_and_errors_when_unsupported(self) -> None:
+        spin = _MockNode("MPI Rank Count", "spin button", value=8.0)
+        updated = set_spin_value(spin, 2)
+        self.assertEqual(updated, 2.0)
+        self.assertEqual(spin.queryValue().currentValue, 2.0)
+
+        plain = _MockNode("Run", "button")
+        with self.assertRaises(RuntimeError):
+            set_spin_value(plain, 1)
+
+    def test_gridlock_session_target_arg_replaces_argv1_while_preserving_cwd(self) -> None:
+        frame = self._build_sample_tree()
+        app_node = _MockNode("gridlock", "application", [frame], pid=5151)
+        desktop = _MockNode("desktop", "desktop frame", [app_node])
+
+        class _Registry:
+            @staticmethod
+            def getDesktop(_idx: int):
+                return desktop
+
+        class _MockPyatspi:
+            Registry = _Registry
+
+        fake_proc = _MockPopen(pid=5151)
+        captured: dict[str, object] = {}
+
+        def _fake_popen(cmd, **kwargs):
+            captured["cmd"] = cmd
+            captured["cwd"] = kwargs.get("cwd")
+            return fake_proc
+
+        with tempfile.TemporaryDirectory(prefix="gridlock-target-arg-") as tmp:
+            tmp_path = Path(tmp)
+            fake_bin = tmp_path / "gridlock"
+            fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_bin.chmod(0o755)
+
+            with mock.patch("e2e.pyatspi_harness.subprocess.Popen", side_effect=_fake_popen):
+                with GridLockSession(
+                    gridlock_bin=str(fake_bin),
+                    workspace=tmp_path,
+                    target="build/bin/hpc_c_mpi_halo",
+                    extra_args=["--ranks", "2"],
+                    timeout=1.0,
+                    pyatspi_mod=_MockPyatspi,
+                ) as session:
+                    self.assertEqual(session.pid, 5151)
+
+            self.assertEqual(
+                captured["cmd"],
+                [str(fake_bin.resolve()), "build/bin/hpc_c_mpi_halo", "--ranks", "2"],
+            )
+            self.assertEqual(captured["cwd"], str(tmp_path.resolve()))
 
 
 if __name__ == "__main__":

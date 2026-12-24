@@ -185,6 +185,19 @@ def set_text(node: Any, value: str) -> None:
             raise RuntimeError(f"insertText failed on '{_safe_node_name(node)}'")
 
 
+def set_spin_value(node: Any, value: float | int) -> float:
+    """Set the numeric value of an AT-SPI2 Value/spin-button node and return the resulting value."""
+    try:
+        val_iface = node.queryValue()
+    except Exception as exc:
+        raise RuntimeError(
+            f"Node '{_safe_node_name(node)}' ({_safe_node_role(node)}) does not support AT-SPI2 Value"
+        ) from exc
+
+    val_iface.currentValue = float(value)
+    return float(val_iface.currentValue)
+
+
 def get_state_names(node: Any) -> set[str]:
     """Return normalized lowercase AT-SPI2 state names for node (e.g. 'enabled', 'checked')."""
     names: set[str] = set()
@@ -237,6 +250,7 @@ class GridLockSession:
         *,
         gridlock_bin: str | None = None,
         workspace: str | Path | None = None,
+        target: str | Path | None = None,
         timeout: float = 15.0,
         max_depth: int = 6,
         artifacts_dir: str | Path | None = None,
@@ -244,6 +258,7 @@ class GridLockSession:
         extra_args: list[str] | None = None,
     ) -> None:
         self.workspace = Path(workspace).resolve() if workspace else resolve_workspace_root()
+        self.target = str(target) if target is not None else None
         self.gridlock_bin = resolve_gridlock_bin(gridlock_bin, workspace_root=self.workspace)
         self.timeout = timeout
         self.max_depth = max_depth
@@ -273,7 +288,8 @@ class GridLockSession:
             **os.environ,
             "QT_LINUX_ACCESSIBILITY_ALWAYS_ON": "1",
         }
-        cmd = [self.gridlock_bin, str(self.workspace), *self._extra_args]
+        primary_arg = self.target if self.target is not None else str(self.workspace)
+        cmd = [self.gridlock_bin, primary_arg, *self._extra_args]
         self.proc = subprocess.Popen(
             cmd,
             cwd=str(self.workspace),
