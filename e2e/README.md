@@ -67,6 +67,10 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/t
 # Git / VCS dock, sub-views, dialogs & plumbing runner in a temp repo (offline + live AT-SPI2)
 CI=true python3 -m unittest -v e2e/test_gui_git_vcs_offline.py
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_git_vcs.py
+
+# Full 17-dialog menu audit (offline + live AT-SPI2)
+CI=true python3 -m unittest -v e2e/test_gui_all_dialogs_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_all_dialogs.py
 ```
 
 ## 3. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
