@@ -36,3 +36,6 @@ scratch_ignored.txt
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Local SQLite QA orchestrator database and captured failure artifacts
+qa_results/

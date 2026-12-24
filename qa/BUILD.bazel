@@ -1,0 +1,121 @@
+# GridLock QA Orchestrator & Local Web Dashboard (Bazel Targets)
+# Uses @rules_cc native C execvp("node", ...) wrappers generated via genrule so
+# Bazel 9+ runs Node.js targets cleanly without requiring extra MODULE.bazel deps.
+
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
+
+_LAUNCHER_TEMPLATE = """cat << 'EOF' > $@
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+static int file_readable(const char *p) {
+    return p && access(p, R_OK) == 0;
+}
+
+int main(int argc, char **argv) {
+    char candidate[PATH_MAX];
+    const char *script_rel = "%SCRIPT_REL%";
+    const char *resolved = NULL;
+
+    const char *ws = getenv("BUILD_WORKSPACE_DIRECTORY");
+    if (!resolved && ws && ws[0]) {
+        snprintf(candidate, sizeof(candidate), "%s/%s", ws, script_rel);
+        if (file_readable(candidate)) resolved = candidate;
+    }
+
+    const char *test_srcdir = getenv("TEST_SRCDIR");
+    if (!resolved && test_srcdir && test_srcdir[0]) {
+        snprintf(candidate, sizeof(candidate), "%s/_main/%s", test_srcdir, script_rel);
+        if (file_readable(candidate)) resolved = candidate;
+    }
+
+    if (!resolved && argv[0] && argv[0][0]) {
+        snprintf(candidate, sizeof(candidate), "%s.runfiles/_main/%s", argv[0], script_rel);
+        if (file_readable(candidate)) resolved = candidate;
+    }
+
+    if (!resolved && file_readable(script_rel)) {
+        resolved = script_rel;
+    }
+
+    if (!resolved) {
+        fprintf(stderr, "Failed to locate %s\\n", script_rel);
+        return 127;
+    }
+
+    int extra = %IS_TEST% ? 1 : 0;
+    char **node_argv = (char **)calloc((size_t)(argc + 3 + extra), sizeof(char *));
+    if (!node_argv) return 1;
+
+    int k = 0;
+    node_argv[k++] = "node";
+    if (%IS_TEST%) {
+        node_argv[k++] = "--test";
+    }
+    node_argv[k++] = (char *)resolved;
+    for (int i = 1; i < argc; ++i) {
+        node_argv[k++] = argv[i];
+    }
+    node_argv[k] = NULL;
+
+    execvp("node", node_argv);
+    perror("execvp(node)");
+    return 127;
+}
+EOF
+"""
+
+genrule(
+    name = "gen_qa_test_launcher",
+    outs = ["qa_test_launcher.c"],
+    cmd = _LAUNCHER_TEMPLATE.replace("%SCRIPT_REL%", "qa/test_qa_orchestrator.mjs").replace("%IS_TEST%", "1"),
+)
+
+genrule(
+    name = "gen_qa_runner_launcher",
+    outs = ["qa_runner_launcher.c"],
+    cmd = _LAUNCHER_TEMPLATE.replace("%SCRIPT_REL%", "qa/qa_runner.mjs").replace("%IS_TEST%", "0"),
+)
+
+genrule(
+    name = "gen_web_dashboard_launcher",
+    outs = ["web_dashboard_launcher.c"],
+    cmd = _LAUNCHER_TEMPLATE.replace("%SCRIPT_REL%", "qa/web_dashboard.mjs").replace("%IS_TEST%", "0"),
+)
+
+cc_test(
+    name = "qa_orchestrator_test",
+    size = "small",
+    srcs = [":qa_test_launcher.c"],
+    data = [
+        "db.mjs",
+        "qa_runner.mjs",
+        "test_qa_orchestrator.mjs",
+        "web_dashboard.mjs",
+    ],
+    tags = ["local"],
+    visibility = ["//visibility:public"],
+)
+
+cc_binary(
+    name = "qa_runner",
+    srcs = [":qa_runner_launcher.c"],
+    data = [
+        "db.mjs",
+        "qa_runner.mjs",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+cc_binary(
+    name = "web_dashboard",
+    srcs = [":web_dashboard_launcher.c"],
+    data = [
+        "db.mjs",
+        "qa_runner.mjs",
+        "web_dashboard.mjs",
+    ],
+    visibility = ["//visibility:public"],
+)

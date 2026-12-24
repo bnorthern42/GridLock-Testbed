@@ -91,6 +91,25 @@ CI=true make validate
 
 - **Pass criteria:** All non-skipped checks report `PASS` and script exits `0`.
 
+## 7. SQLite QA Orchestrator (`qa/qa_runner.mjs`)
+
+Runs `validate`, `matrix`, `lua`, and `gui` suites through a unified zero-dependency Node.js CLI runner and persists structured run history, stdout/stderr logs, and artifact manifests into `qa_results/results.db`:
+
+```bash
+# Run behavioral tests for the SQLite layer, CLI runner, and Web Dashboard HTTP APIs
+CI=true bazel test //qa:qa_orchestrator_test
+
+# Execute all suites in dry-run mode and record metrics to qa_results/results.db
+CI=true bazel run //qa:qa_runner -- --dry-run
+
+# Execute targeted live suites
+CI=true bazel run //qa:qa_runner -- --suite validate
+CI=true bazel run //qa:qa_runner -- --suite matrix --timeout 60
+CI=true bazel run //qa:qa_runner -- --suite lua --gridlock ../Gridlock/bazel-bin/gridlock
+```
+
+- **Pass criteria:** Prints summary table with `Failed : 0`, records the run and per-check `test_cases` rows in `qa_results/results.db`, and exits `0`. See [qa/README.md](../qa/README.md) for schema details.
+
 ## Future Work: Tier 3 GPU-Aware MPI (UCX + CUDA)
 
 GPU-aware MPI validation (Open MPI or MPICH over UCX with CUDA) is tracked as a planned Tier 3 matrix slot once GPU test hardware is available. It will validate GPU buffer registration, device-pointer hangs, and CUDA-aware collectives under GridLock.

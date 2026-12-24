@@ -21,7 +21,14 @@ GRIDLOCK_BIN=/path/to/gridlock CI=true make gui-e2e
 ```
 
 - **Accessibility Contract:** Selectors in `e2e/selenium_atspi/selectors.py` rely on stable `QWidget::setObjectName(...)` identifiers (never fragile pixel coordinates).
-- See [e2e/selenium_atspi/README.md](../e2e/selenium_atspi/README.md) for Python virtual environment setup (`requirements.txt`) and system prerequisites.
+- **Automatic Failure Screenshots:** `e2e/selenium_atspi/conftest.py` registers a `pytest_runtest_makereport` hook that captures a headless PNG screenshot (`driver.save_screenshot(...)`) and writes `manifest.json` inside `GRIDLOCK_ARTIFACT_DIR` whenever a live `gridlock_driver` test fails.
+- **Local Web Dashboard Visual Inspector:** Run the GUI suite via the SQLite QA orchestrator and inspect captured failure screenshots, optional `.webm` recordings, and stdout/stderr logs side-by-side in a browser (100% offline, zero external CDN dependencies):
+  ```bash
+  CI=true bazel run //qa:qa_runner -- --suite gui --gridlock ../Gridlock/bazel-bin/gridlock
+  bazel run //qa:web_dashboard
+  # Open http://127.0.0.1:8080
+  ```
+- See [e2e/selenium_atspi/README.md](../e2e/selenium_atspi/README.md) and [qa/README.md](../qa/README.md) for setup details.
 
 ## 2. Interactive Feature & Inspector Walkthrough
 

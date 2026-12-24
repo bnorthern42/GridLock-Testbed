@@ -161,11 +161,12 @@ See [e2e/selenium_atspi/README.md](e2e/selenium_atspi/README.md) for Python venv
 
 ## Testing, Validation & Directory Guides
 
-- **Non-GUI & CI Testing:** [docs/TESTING_NON_GUI.md](docs/TESTING_NON_GUI.md) (CMake, Bazel, runtime matrix, headless Lua batch assertions, and `CI=true make validate`).
-- **GUI & Interactive QA:** [docs/TESTING_GUI.md](docs/TESTING_GUI.md) (Selenium AT-SPI E2E, `CHECKLIST.md` + `TEST_CHECKPOINTS.md` walkthroughs, and Git Dock merge-conflict workflow).
+- **Non-GUI & CI Testing:** [docs/TESTING_NON_GUI.md](docs/TESTING_NON_GUI.md) (CMake, Bazel, runtime matrix, headless Lua batch assertions, SQLite QA orchestrator, and `CI=true make validate`).
+- **GUI & Interactive QA:** [docs/TESTING_GUI.md](docs/TESTING_GUI.md) (Selenium AT-SPI E2E, automatic failure screenshots, `bazel run //qa:web_dashboard` visual inspector, `CHECKLIST.md` + `TEST_CHECKPOINTS.md` walkthroughs, and Git Dock merge-conflict workflow).
+- **QA Orchestrator & Web Dashboard:** [qa/README.md](qa/README.md) (`CI=true bazel test //qa:qa_orchestrator_test`, `CI=true bazel run //qa:qa_runner -- --dry-run`, `bazel run //qa:web_dashboard`).
 - **Subdirectory Guides:**
   - Base languages: [c/README.md](c/README.md), [cpp/README.md](cpp/README.md), [fortran/README.md](fortran/README.md), [asm/README.md](asm/README.md), [odin/README.md](odin/README.md), [zig/README.md](zig/README.md), [rust/README.md](rust/README.md)
-  - HPC, Refactor & Tooling: [hpc/README.md](hpc/README.md), [refactor/README.md](refactor/README.md), [tools/rules/README.md](tools/rules/README.md), [.gridlock/README.md](.gridlock/README.md), [scripts/README.md](scripts/README.md), [e2e/selenium_atspi/README.md](e2e/selenium_atspi/README.md)
+  - HPC, Refactor & Tooling: [hpc/README.md](hpc/README.md), [refactor/README.md](refactor/README.md), [tools/rules/README.md](tools/rules/README.md), [.gridlock/README.md](.gridlock/README.md), [scripts/README.md](scripts/README.md), [e2e/selenium_atspi/README.md](e2e/selenium_atspi/README.md), [qa/README.md](qa/README.md)
 
 ## Companion QA Documents
 

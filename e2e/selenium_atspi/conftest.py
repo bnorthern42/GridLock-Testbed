@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 from pathlib import Path
 from typing import Iterator
 
@@ -61,3 +63,58 @@ def gridlock_driver(gridlock_bin: Path, testbed_root: Path) -> Iterator[object]:
         yield driver
     finally:
         driver.quit()
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Iterator[None]:
+    """Capture a headless PNG screenshot and update manifest.json on GUI test failure."""
+    outcome = yield
+    report = outcome.get_result()
+
+    if report.when != "call" or not report.failed:
+        return
+
+    driver = item.funcargs.get("gridlock_driver")
+    if driver is None:
+        return
+
+    try:
+        raw_dir = os.environ.get("GRIDLOCK_ARTIFACT_DIR", "").strip()
+        if raw_dir:
+            artifact_dir = Path(raw_dir)
+        else:
+            repo_root = Path(__file__).resolve().parents[2]
+            artifact_dir = repo_root / "qa_results" / "artifacts" / "latest"
+
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", item.nodeid).strip("_")
+        png_filename = f"{safe_name}.png"
+        png_path = artifact_dir / png_filename
+
+        save_fn = getattr(driver, "save_screenshot", None)
+        if callable(save_fn):
+            save_fn(str(png_path))
+
+        if png_path.is_file():
+            manifest_path = artifact_dir / "manifest.json"
+            entries = []
+            if manifest_path.is_file():
+                try:
+                    loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, list):
+                        entries = loaded
+                except Exception:
+                    entries = []
+
+            entries.append(
+                {
+                    "test_name": item.name,
+                    "nodeid": item.nodeid,
+                    "kind": "screenshot",
+                    "file_path": png_filename,
+                }
+            )
+            manifest_path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
+    except Exception:
+        # Never allow screenshot capture errors to mask the underlying test failure.
+        return
