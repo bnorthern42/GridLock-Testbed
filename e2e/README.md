@@ -76,7 +76,11 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/t
 CI=true python3 -m unittest -v e2e/test_gui_polyglot_matrix_offline.py
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_polyglot_matrix.py
 
-# Exhaustive 11-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Runtime matrix (build/matrix/*) & GDB/MI vs LLDB-DAP backend parity (offline + live AT-SPI2)
+CI=true python3 -m unittest -v e2e/test_gui_backend_and_matrix_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_backend_and_matrix.py
+
+# Exhaustive 12-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
