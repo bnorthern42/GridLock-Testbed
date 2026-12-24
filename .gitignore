@@ -28,6 +28,9 @@ hpc/zig/.zig-cache/
 # Local GridLock session cache and scratch files
 .gridlock/cache/
 .gridlock/local.toml
+.gridlock/settings.toml
+.gridlock/workspace.toml
+.gridlock/sessions/
 *.log
 *.tmp
 scratch_ignored.txt
