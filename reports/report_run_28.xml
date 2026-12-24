@@ -1,0 +1,392 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="GridLock QA" tests="19" failures="1" skipped="0" time="483.585"><testsuite name="gui_e2e" tests="19" failures="1" skipped="0" time="483.429"><testcase classname="gridlock.gui_e2e" name="test_gui_chrome_and_menus" time="6.300"><system-err>test_01_main_toolbar_presence_and_submenus (e2e.test_gui_chrome_and_menus.TestGuiChromeAndMenusLive.test_01_main_toolbar_presence_and_submenus) ... ok
+test_02_main_toolbar_safe_interactions (e2e.test_gui_chrome_and_menus.TestGuiChromeAndMenusLive.test_02_main_toolbar_safe_interactions) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+test_03_address_space_navigation_toolbar (e2e.test_gui_chrome_and_menus.TestGuiChromeAndMenusLive.test_03_address_space_navigation_toolbar) ... ok
+test_04_window_chrome_buttons (e2e.test_gui_chrome_and_menus.TestGuiChromeAndMenusLive.test_04_window_chrome_buttons) ... ok
+test_05_menu_bar_and_key_submenus (e2e.test_gui_chrome_and_menus.TestGuiChromeAndMenusLive.test_05_menu_bar_and_key_submenus) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 6.211s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_docks" time="5.956"><system-err>test_01_project_files_dock_tabs_and_filter (e2e.test_gui_docks.TestGuiDocksLive.test_01_project_files_dock_tabs_and_filter) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+test_02_variables_dock_and_filter (e2e.test_gui_docks.TestGuiDocksLive.test_02_variables_dock_and_filter) ... ok
+test_03_watch_dock_and_expression_input (e2e.test_gui_docks.TestGuiDocksLive.test_03_watch_dock_and_expression_input) ... ok
+test_04_breakpoints_dock_and_symbol_input (e2e.test_gui_docks.TestGuiDocksLive.test_04_breakpoints_dock_and_symbol_input) ... ok
+test_05_call_stack_dock_and_mode_toggle (e2e.test_gui_docks.TestGuiDocksLive.test_05_call_stack_dock_and_mode_toggle) ... ok
+test_06_dock_headers_pop_out_and_close_enabled (e2e.test_gui_docks.TestGuiDocksLive.test_06_dock_headers_pop_out_and_close_enabled) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 5.857s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_tabs_and_views" time="12.367"><system-err>test_01_bottom_category_toggles (e2e.test_gui_tabs_and_views.TestGuiTabsAndViewsLive.test_01_bottom_category_toggles) ... ok
+test_02_bottom_tabs_presence_and_switching (e2e.test_gui_tabs_and_views.TestGuiTabsAndViewsLive.test_02_bottom_tabs_presence_and_switching) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+test_03_disasm_controls_and_safe_toggles (e2e.test_gui_tabs_and_views.TestGuiTabsAndViewsLive.test_03_disasm_controls_and_safe_toggles) ... ok
+test_04_status_bar_indicators (e2e.test_gui_tabs_and_views.TestGuiTabsAndViewsLive.test_04_status_bar_indicators) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 12.270s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_edge_cases" time="11.337"><system-err>test_01_empty_and_invalid_inputs_do_not_crash (e2e.test_gui_edge_cases.TestGuiEdgeCasesLive.test_01_empty_and_invalid_inputs_do_not_crash) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+test_02_rapid_mode_and_tab_switching (e2e.test_gui_edge_cases.TestGuiEdgeCasesLive.test_02_rapid_mode_and_tab_switching) ... ok
+test_03_concurrent_dual_window_pid_isolation (e2e.test_gui_edge_cases.TestGuiEdgeCasesLive.test_03_concurrent_dual_window_pid_isolation) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 11.241s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_hpc_execution" time="22.549"><system-err>test_01_workspace_target_combo_lists_hpc_fixtures (e2e.test_gui_hpc_execution.TestGuiHpcExecutionLive.test_01_workspace_target_combo_lists_hpc_fixtures) ... ok
+test_02_openmp_breakpoint_stepping_disasm_and_registers (e2e.test_gui_hpc_execution.TestGuiHpcExecutionLive.test_02_openmp_breakpoint_stepping_disasm_and_registers) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+test_03_mpi_two_rank_merged_stack_watch_and_program_output (e2e.test_gui_hpc_execution.TestGuiHpcExecutionLive.test_03_mpi_two_rank_merged_stack_watch_and_program_output) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 22.450s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_search_and_palette" time="9.200"><system-out>
+[Command Palette Coverage] discovered=195 exercised_in_palette=128 exercised_dialogs=4 skipped=67
+</system-out><system-err>test_01_find_in_files_literal_regex_and_no_match (e2e.test_gui_search_and_palette.TestGuiSearchAndPaletteLive.test_01_find_in_files_literal_regex_and_no_match) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+test_02_command_palette_capture_filter_and_exercise_safe_commands (e2e.test_gui_search_and_palette.TestGuiSearchAndPaletteLive.test_02_command_palette_capture_filter_and_exercise_safe_commands) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 9.103s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_lsp_and_editor" time="24.284"><system-err>test_01_clangd_diagnostics_on_c_and_cpp_fixtures (e2e.test_gui_lsp_and_editor.TestGuiLspAndEditorLive.test_01_clangd_diagnostics_on_c_and_cpp_fixtures) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+test_02_editor_navigation_go_to_line_find_and_view_toggles (e2e.test_gui_lsp_and_editor.TestGuiLspAndEditorLive.test_02_editor_navigation_go_to_line_find_and_view_toggles) ... ok
+test_03_editing_and_formatting_on_disposable_temp_copy (e2e.test_gui_lsp_and_editor.TestGuiLspAndEditorLive.test_03_editing_and_formatting_on_disposable_temp_copy) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 24.188s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_plugins_and_snippets" time="11.300"><system-err>test_01_lua_init_reload_plugins_dock_and_malformed_resilience (e2e.test_gui_plugins_and_snippets.TestGuiPluginsAndSnippetsLive.test_01_lua_init_reload_plugins_dock_and_malformed_resilience) ... ok
+test_02_preferences_snippets_ui_accessible_and_dismissable (e2e.test_gui_plugins_and_snippets.TestGuiPluginsAndSnippetsLive.test_02_preferences_snippets_ui_accessible_and_dismissable) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 11.202s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_git_vcs" time="15.861"><system-err>test_01_status_bar_and_git_dock_sub_views (e2e.test_gui_git_vcs.TestGuiGitVcsLive.test_01_status_bar_and_git_dock_sub_views) ... ok
+test_02_safe_vcs_dialogs_and_plumbing_runner (e2e.test_gui_git_vcs.TestGuiGitVcsLive.test_02_safe_vcs_dialogs_and_plumbing_runner) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 15.766s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_all_dialogs" time="15.926"><system-out>
+dialog_name                                    | opened | controls | closed
+-----------------------------------------------+--------+----------+-------
+File -&gt; Project Settings...                    | YES    |       19 | YES   
+Edit -&gt; Preferences...                         | YES    |       31 | YES   
+View -&gt; Docks &amp; Panels...                      | YES    |       44 | YES   
+Debug -&gt; Run / Debug Configurations...         | YES    |       21 | YES   
+Debug -&gt; Execution Control Center...           | YES    |       47 | YES   
+Debug -&gt; Process Checkpoints...                | YES    |        8 | YES   
+Debug -&gt; Signals &amp; Catchpoints...              | YES    |       10 | YES   
+Debug -&gt; Add Function Breakpoint...            | YES    |        3 | YES   
+Debug -&gt; Break on Function Regex (rbreak)...   | YES    |        3 | YES   
+Tools -&gt; Pointer &amp; Struct Graph Visualizer...  | YES    |       17 | YES   
+Tools -&gt; Array &amp; Field Plotter...              | YES    |       27 | YES   
+Tools -&gt; Compare Ranks in Memory...            | YES    |       19 | YES   
+Tools -&gt; Struct Layout &amp; Cache-Line Inspector... | YES    |        4 | YES   
+Tools -&gt; Programmer's Calculator...            | YES    |      121 | YES   
+Tools -&gt; UI Control Showcase                   | HIDDEN |        0 | N/A   
+Help -&gt; Interactive Tutorials...               | YES    |        2 | YES   
+Help -&gt; About GridLock                         | YES    |        2 | YES   
+
+</system-out><system-err>test_audit_all_menu_dialogs (e2e.test_gui_all_dialogs.TestGuiAllDialogsLive.test_audit_all_menu_dialogs) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 15.829s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_polyglot_matrix" time="54.260"><system-out>
+language | target                         | stopped | disasm       | registers | status
+---------+--------------------------------+---------+--------------+-----------+-------
+c        | build/bin/c17_demo             | YES     | 0x4003b0     |       298 | PASS  
+cpp      | build/bin/cpp23_demo           | YES     | 0x400570     |       298 | PASS  
+fortran  | build/bin/fortran_demo         | YES     | 0x400430     |       298 | PASS  
+asm      | build/bin/asm_host_demo        | YES     | 0x400380     |       298 | PASS  
+odin     | build/bin/odin_demo            | YES     | 0x80d0       |       298 | PASS  
+zig      | build/bin/zig_demo             | YES     | 0x1024000    |       298 | PASS  
+rust     | build/bin/rust_demo            | YES     | 0x3d0        |       298 | PASS  
+
+</system-out><system-err>test_polyglot_debug_smoke_matrix (e2e.test_gui_polyglot_matrix.TestGuiPolyglotMatrixLive.test_polyglot_debug_smoke_matrix) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 54.167s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_backend_and_matrix" time="52.057"><system-out>
+kind   | name                           | backend  | stopped | disasm       | registers | orphans | status            
+-------+--------------------------------+----------+---------+--------------+-----------+---------+-------------------
+parity | build/bin/c17_demo             | gdb      | YES     | 0x4003b0     |       298 |       0 | PASS              
+parity | build/bin/c17_demo             | lldb-dap | YES     | 0x4003b0     |       298 |       0 | PASS              
+
+
+kind   | name                           | backend  | stopped | disasm       | registers | orphans | status            
+-------+--------------------------------+----------+---------+--------------+-----------+---------+-------------------
+matrix | omp-libgomp/omp_parallel       | gdb      | YES     | 0x400420     |       298 |       0 | PASS              
+matrix | omp-libomp/omp_parallel        | gdb      | YES     | 0x400470     |       298 |       0 | PASS              
+matrix | ompi-ofi-local/mpi_halo        | gdb      | YES     | 0x400450     |       298 |       0 | PASS              
+matrix | ompi-ucx-local/mpi_halo        | gdb      | YES     | 0x400450     |       298 |       0 | PASS              
+matrix | ompi5-pmix/mpi_halo            | gdb      | YES     | 0x400450     |       298 |       0 | PASS              
+matrix | mpich-hydra                    | -        | NO      | -            |         0 |       0 | SKIP (not built)  
+matrix | intel-mpi                      | -        | NO      | -            |         0 |       0 | SKIP (not built)  
+matrix | omp-libiomp                    | -        | NO      | -            |         0 |       0 | SKIP (not built)  
+
+</system-out><system-err>test_backend_parity_gdb_vs_lldb_dap (e2e.test_gui_backend_and_matrix.TestGuiBackendAndMatrixLive.test_backend_parity_gdb_vs_lldb_dap) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+test_runtime_matrix_binaries (e2e.test_gui_backend_and_matrix.TestGuiBackendAndMatrixLive.test_runtime_matrix_binaries) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 51.966s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_hpc_tools_and_patching" time="20.114"><system-out>[hpc_tools] Caliper .cali sample file load: SKIP (no *.cali fixtures in repo); menu action &amp; Caliper Report tab verified.
+
+[hpc_tools] MI trace exported (119178 bytes, sanitized=True); Memory View, Evaluator ('1 + 2' =&gt; 3), MPI/OpenMP/Threads tabs, Compare Ranks, and Revert All Patches (disabled) verified.
+
+</system-out><system-err>test_caliper_and_mi_trace_menu_actions_accessible (e2e.test_gui_hpc_tools_and_patching.TestGuiHpcToolsAndPatchingLive.test_caliper_and_mi_trace_menu_actions_accessible) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+test_live_mpi_inspection_tabs_compare_ranks_patch_safety_and_trace_export (e2e.test_gui_hpc_tools_and_patching.TestGuiHpcToolsAndPatchingLive.test_live_mpi_inspection_tabs_compare_ranks_patch_safety_and_trace_export) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 20.020s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_sessions_and_resilience" time="25.153"><system-err>test_01_session_save_reload_and_layout_recovery (e2e.test_gui_sessions_and_resilience.TestGuiSessionsAndResilienceLive.test_01_session_save_reload_and_layout_recovery) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+test_02_negative_resilience_missing_target_corrupt_toml_and_empty_workspace (e2e.test_gui_sessions_and_resilience.TestGuiSessionsAndResilienceLive.test_02_negative_resilience_missing_target_corrupt_toml_and_empty_workspace) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 25.054s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_resolutions_and_ocr" time="42.640"><failure message="AssertionError: False is not true : Multi-tab OCR sweep failed: {'tab': 'Terminal', 'screenshot': 'tab_terminal.png', 'ocr_hits': '3/3 (100%)', 'missing': &quot;Terminal stayed blank..." type="Failure">Repro: CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_resolutions_and_ocr.py
+
+test_bottom_dock_multi_tab_ocr_sweep (e2e.test_gui_resolutions_and_ocr.TestGuiResolutionsAndOcrLive.test_bottom_dock_multi_tab_ocr_sweep) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+FAIL
+test_multi_resolution_geometry_and_ocr (e2e.test_gui_resolutions_and_ocr.TestGuiResolutionsAndOcrLive.test_multi_resolution_geometry_and_ocr) ... ok
+test_per_dock_geometry_and_central_split_matrix (e2e.test_gui_resolutions_and_ocr.TestGuiResolutionsAndOcrLive.test_per_dock_geometry_and_central_split_matrix) ... ok
+
+======================================================================
+FAIL: test_bottom_dock_multi_tab_ocr_sweep (e2e.test_gui_resolutions_and_ocr.TestGuiResolutionsAndOcrLive.test_bottom_dock_multi_tab_ocr_sweep)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "&lt;HOME&gt;/Projects/Software_Dev/C++/gridlock-testbed/e2e/test_gui_resolutions_and_ocr.py", line 1333, in test_bottom_dock_multi_tab_ocr_sweep
+    self.assertTrue(
+    ~~~~~~~~~~~~~~~^
+        str(r["status"]).startswith("PASS"),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"Multi-tab OCR sweep failed: {r}",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: False is not true : Multi-tab OCR sweep failed: {'tab': 'Terminal', 'screenshot': 'tab_terminal.png', 'ocr_hits': '3/3 (100%)', 'missing': "Terminal stayed blank (0 chars rendered) after 6.0s timeout despite running child shell(s): ['/usr/bin/zsh']", 'status': 'FAIL (terminal load timeout)'}
+
+----------------------------------------------------------------------
+Ran 3 tests in 42.541s
+
+FAILED (failures=1)
+</failure><system-out>[tab_ocr] Terminal load wait: loaded=False elapsed=6.15s chars=0 shells=['/usr/bin/zsh'] reason=Terminal stayed blank (0 chars rendered) after 6.0s timeout despite running child shell(s): ['/usr/bin/zsh']
+
+[tab_ocr] Bottom Dock Multi-Tab OCR Sweep (1920x1080):
+tab           | screenshot            | ocr_hits   | missing                                                                                                      | status                      
+--------------+-----------------------+------------+--------------------------------------------------------------------------------------------------------------+-----------------------------
+GDB Console   | tab_gdb_console.png   | 4/4 (100%) | -                                                                                                            | PASS                        
+Memory View   | tab_memory_view.png   | 4/4 (100%) | -                                                                                                            | PASS                        
+Find in Files | tab_find_in_files.png | 4/4 (100%) | -                                                                                                            | PASS                        
+Terminal      | tab_terminal.png      | 3/3 (100%) | Terminal stayed blank (0 chars rendered) after 6.0s timeout despite running child shell(s): ['/usr/bin/zsh'] | FAIL (terminal load timeout)
+
+
+[res_ocr] Tools detected: screenshot=grim (import=True, xdotool=True), ocr=tesseract
+resolution | actual_size | clipped | zero_size | screenshot               | ocr_hits           | status          
+-----------+-------------+---------+-----------+--------------------------+--------------------+-----------------
+1280x720   | 1280x720    |       0 |         0 | gridlock_1280x720.png    | 6/6 (100%)         | PASS            
+1440x900   | 1440x900    |       0 |         0 | gridlock_1440x900.png    | 6/6 (100%)         | PASS            
+1920x1080  | 1920x1080   |       0 |         0 | gridlock_1920x1080.png   | 6/6 (100%)         | PASS            
+2560x1440  | 2560x1340   |       0 |         0 | gridlock_2560x1440.png   | 6/6 (100%)         | PASS            
+
+
+[dock_audit] Per-Dock Resolution Matrix (DEBUG perspective):
+dock                    | 1280x720        | 1440x900        | 1920x1080       | 2560x1440      
+------------------------+-----------------+-----------------+-----------------+----------------
+Project / Files         | OK (230x629)    | OK (230x809)    | OK (230x989)    | OK (230x1249)  
+Registers               | OK (310x309)    | OK (310x408)    | OK (310x507)    | OK (310x650)   
+Watch                   | OK (310x309)    | OK (310x408)    | OK (310x507)    | OK (310x650)   
+Symbols                 | OK (310x309)    | OK (310x408)    | OK (310x507)    | OK (310x650)   
+Server Rack             | OK (310x247)    | OK (310x328)    | OK (310x409)    | OK (310x526)   
+Plugin Reports          | HIDDEN (167x30) | HIDDEN (167x30) | HIDDEN (167x30) | HIDDEN (167x30)
+Variables               | OK (310x309)    | OK (310x408)    | OK (310x507)    | OK (310x650)   
+Breakpoints             | OK (310x247)    | OK (310x328)    | OK (310x409)    | OK (310x526)   
+Call Stack              | OK (310x247)    | OK (310x328)    | OK (310x409)    | OK (310x526)   
+Central Editor / DISASM | OK (730x629)    | OK (890x809)    | OK (1370x989)   | OK (2010x1249) 
+
+[dock_audit] JSON artifact: &lt;HOME&gt;/Projects/Software_Dev/C++/gridlock-testbed/qa_results/artifacts/resolutions/dock_layout_matrix.json
+[dock_audit] Offenders (HIDDEN / SQUOOSHED / CLIPPED):
+  - 1280x720 (frame 1280x720): Plugin Reports -&gt; HIDDEN (167x30, header_ok=True)
+  - 1440x900 (frame 1440x900): Plugin Reports -&gt; HIDDEN (167x30, header_ok=True)
+  - 1920x1080 (frame 1920x1080): Plugin Reports -&gt; HIDDEN (167x30, header_ok=True)
+  - 2560x1440 (frame 2560x1340): Plugin Reports -&gt; HIDDEN (167x30, header_ok=True)
+</system-out><system-err>test_bottom_dock_multi_tab_ocr_sweep (e2e.test_gui_resolutions_and_ocr.TestGuiResolutionsAndOcrLive.test_bottom_dock_multi_tab_ocr_sweep) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+FAIL
+test_multi_resolution_geometry_and_ocr (e2e.test_gui_resolutions_and_ocr.TestGuiResolutionsAndOcrLive.test_multi_resolution_geometry_and_ocr) ... ok
+test_per_dock_geometry_and_central_split_matrix (e2e.test_gui_resolutions_and_ocr.TestGuiResolutionsAndOcrLive.test_per_dock_geometry_and_central_split_matrix) ... ok
+
+======================================================================
+FAIL: test_bottom_dock_multi_tab_ocr_sweep (e2e.test_gui_resolutions_and_ocr.TestGuiResolutionsAndOcrLive.test_bottom_dock_multi_tab_ocr_sweep)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "&lt;HOME&gt;/Projects/Software_Dev/C++/gridlock-testbed/e2e/test_gui_resolutions_and_ocr.py", line 1333, in test_bottom_dock_multi_tab_ocr_sweep
+    self.assertTrue(
+    ~~~~~~~~~~~~~~~^
+        str(r["status"]).startswith("PASS"),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"Multi-tab OCR sweep failed: {r}",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: False is not true : Multi-tab OCR sweep failed: {'tab': 'Terminal', 'screenshot': 'tab_terminal.png', 'ocr_hits': '3/3 (100%)', 'missing': "Terminal stayed blank (0 chars rendered) after 6.0s timeout despite running child shell(s): ['/usr/bin/zsh']", 'status': 'FAIL (terminal load timeout)'}
+
+----------------------------------------------------------------------
+Ran 3 tests in 42.541s
+
+FAILED (failures=1)
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_themes" time="115.599"><system-out>
+[themes] Swept 21 GridLock theme(s) (1440x900):
+theme                       | applied                   | screenshot                          | ocr_hits   | status
+----------------------------+---------------------------+-------------------------------------+------------+-------
+GridLock Slate              | yes (gridlock_slate)      | theme_gridlock_slate.png            | 5/5 (100%) | PASS  
+Obsidian Teal               | yes (dark_teal)           | theme_obsidian_teal.png             | 5/5 (100%) | PASS  
+Tokyo Night                 | yes (tokyo_night)         | theme_tokyo_night.png               | 5/5 (100%) | PASS  
+Catppuccin Mocha            | yes (catppuccin_mocha)    | theme_catppuccin_mocha.png          | 5/5 (100%) | PASS  
+Gruvbox Industrial          | yes (gruvbox_dark)        | theme_gruvbox_industrial.png        | 5/5 (100%) | PASS  
+Nord                        | yes (nord_dark)           | theme_nord.png                      | 5/5 (100%) | PASS  
+One Dark                    | yes (one_dark)            | theme_one_dark.png                  | 5/5 (100%) | PASS  
+One Dark Pro                | yes (one_dark_pro)        | theme_one_dark_pro.png              | 5/5 (100%) | PASS  
+Dracula                     | yes (dracula_dark)        | theme_dracula.png                   | 5/5 (100%) | PASS  
+Miasma                      | yes (miasma)              | theme_miasma.png                    | 5/5 (100%) | PASS  
+Bluloco Dark                | yes (bluloco_dark)        | theme_bluloco_dark.png              | 5/5 (100%) | PASS  
+Adwaita Dark                | yes (adwaita_dark)        | theme_adwaita_dark.png              | 5/5 (100%) | PASS  
+Tango Dark                  | yes (tango_dark)          | theme_tango_dark.png                | 5/5 (100%) | PASS  
+Daylight Paper (Light)      | yes (daylight_light)      | theme_daylight_paper_light.png      | 5/5 (100%) | PASS  
+Solarized Warm (Light)      | yes (solarized_light)     | theme_solarized_warm_light.png      | 5/5 (100%) | PASS  
+Catppuccin Latte (Light)    | yes (catppuccin_latte)    | theme_catppuccin_latte_light.png    | 5/5 (100%) | PASS  
+One Light (Light)           | yes (one_light)           | theme_one_light_light.png           | 5/5 (100%) | PASS  
+Bluloco Light (Light)       | yes (bluloco_light)       | theme_bluloco_light_light.png       | 5/5 (100%) | PASS  
+Adwaita Light (Light)       | yes (adwaita_light)       | theme_adwaita_light_light.png       | 5/5 (100%) | PASS  
+High Contrast Dark          | yes (high_contrast_dark)  | theme_high_contrast_dark.png        | 5/5 (100%) | PASS  
+High Contrast Light (Light) | yes (high_contrast_light) | theme_high_contrast_light_light.png | 5/5 (100%) | PASS  
+
+</system-out><system-err>test_all_themes_visibility_and_ocr (e2e.test_gui_themes.TestGuiThemesLive.test_all_themes_visibility_and_ocr) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 115.496s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_execution_center" time="11.435"><system-out>
+[ecc] Execution Control Center Coverage Summary:
+section              | controls_found | exercised | skipped | status
+---------------------+----------------+-----------+---------+-------
+Inspector Tabs (6)   | 6              | 6         | 0       | PASS  
+Breakpoints          | 32             | 2         | 6       | PASS  
+Watchpoints          | 32             | 2         | 6       | PASS  
+Catchpoints          | 32             | 2         | 6       | PASS  
+Tracepoints          | 32             | 2         | 6       | PASS  
+Timepoints           | 33             | 2         | 7       | PASS  
+MPI Events           | 32             | 2         | 6       | PASS  
+Dependencies         | 32             | 2         | 6       | PASS  
+Signal Disposition   | 19             | 1         | 3       | PASS  
+Execution Scope      | 19             | 1         | 2       | PASS  
+Caliper Profiler     | 24             | 1         | 5       | PASS  
+Checkpoints          | 20             | 2         | 3       | PASS  
+Snapshots            | 18             | 1         | 2       | PASS  
+Hit History          | 20             | 2         | 3       | PASS  
+Groups &amp; Presets     | 17             | 1         | 2       | PASS  
+Defaults             | 18             | 1         | 2       | PASS  
+Paused MPI (2 ranks) | 66             | 4         | 19      | PASS  
+[ecc] Skipped destructive/modal controls (15):
+  - button:(unnamed): unnamed icon/inline button
+  - button:+ New Event Point: opens event creation modal/state mutation
+  - button:Browse .so...: opens native file chooser dialog
+  - button:Browse...: opens native file chooser dialog
+  - button:Close EXECUTION CONTROL CENTER: closes ECC window
+  - button:Open Full Hit History: opens nested hit history view
+  - button:Open Process Checkpoints Dialog...: opens nested Process Checkpoints dialog
+  - button:Open Signals  Catchpoints Matrix...: opens nested Signals &amp; Catchpoints dialog
+  - button:Open in Caliper Report: switches dock to Caliper Report
+  - button:Plot Report...: opens separate plot dialog
+  - button:Plot Timepoints...: opens separate plot dialog
+  - button:Redock Execution Control Center: redocks floating ECC window
+  - button:Reset Stats: destructive reset action
+  - button:Scroll Left: tab bar scroll chrome
+  - button:Scroll Right: tab bar scroll chrome
+</system-out><system-err>test_execution_control_center_full_walkthrough_and_paused_mpi (e2e.test_gui_execution_center.TestGuiExecutionCenterLive.test_execution_control_center_full_walkthrough_and_paused_mpi) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 11.341s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_catchpoints_and_timepoints" time="13.915"><system-out>
+[catchpoints_timepoints] Validation Summary:
+feature                      | controls_found | action_verified                                               | status
+-----------------------------+----------------+---------------------------------------------------------------+-------
+Signals &amp; Catchpoints        | 28             | SIGUSR1 verified; added catchpoint (C++ throw); mmap toggled  | PASS  
+Process Checkpoints          | 9              | Enabled while paused; CoW checkpoint &amp; Rescan invoked cleanly | PASS  
+Command Palette (timepoint)  | 0              | SKIP: no standalone 'timepoint' command in Command Palette    | SKIP  
+Command Palette (tracepoint) | 0              | SKIP: no standalone 'tracepoint' command in Command Palette   | SKIP  
+ECC Timepoints               | 29             | Section opened; exercised 1 showing control(s)                | PASS  
+ECC Tracepoints              | 28             | Section opened; exercised 1 showing control(s)                | PASS  
+ECC Checkpoints              | 20             | Section opened; exercised 1 showing control(s)                | PASS  
+
+</system-out><system-err>test_signals_catchpoints_checkpoints_and_timepoints (e2e.test_gui_catchpoints_and_timepoints.TestGuiCatchpointsAndTimepointsLive.test_signals_catchpoints_checkpoints_and_timepoints) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 13.810s
+
+OK
+</system-err></testcase><testcase classname="gridlock.gui_e2e" name="test_gui_caliper_reports" time="13.176"><system-out>
+[caliper] cali-query=/usr/local/bin/cali-query | valid_cells=24 | compare_deltas=['+120.7%', '+14.6%', '+34.5%'] | ocr=[table=2/3, timeline=3/3, compare=3/3, flamegraph_delta=3/3] | malformed_resilience=PASS (state_label_seen=False)
+
+</system-out><system-err>test_valid_flamegraph_timeline_compare_and_malformed_caliper_reports (e2e.test_gui_caliper_reports.TestGuiCaliperReportsLive.test_valid_flamegraph_timeline_compare_and_malformed_caliper_reports) ... /usr/lib/python3.14/site-packages/pyatspi/action.py:91: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  return Atspi.Action.get_action_name(self.obj, index)
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 13.079s
+
+OK
+</system-err></testcase></testsuite></testsuites>

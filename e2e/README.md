@@ -1,6 +1,6 @@
-# End-to-End GUI Smoke Harnesses (`e2e/`)
+# End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock**.
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (19 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -25,94 +25,437 @@ Dumps the accessible widget hierarchy to `qa_results/artifacts/<run_id>/pyatspi_
 
 ## 2. Reusable Native `pyatspi` Driver Harness (`e2e/pyatspi_harness.py`)
 
-Provides `GridLockSession` (PID-matched AT-SPI2 launch/teardown with failure tree + log capture), node lookup/polling (`find_first`, `find_all`, `wait_for`), and safe AT-SPI2 interaction/state helpers (`invoke_action`, `set_text`, `get_state_names`, `is_enabled`, `is_checked`):
+Provides `GridLockSession` (PID-matched AT-SPI2 launch/teardown with failure tree + log capture), node lookup/polling (`find_first`, `find_all`, `wait_for`), and safe AT-SPI2 interaction/state helpers (`invoke_action`, `set_text`, `set_spin_value`, `get_state_names`, `is_enabled`, `is_checked`):
 
 ```bash
 # Offline unit tests for the driver harness (mocked AT-SPI nodes, no display required)
 CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 
-# Chrome, toolbars, and menu bar suite (offline contract + live AT-SPI2)
-CI=true python3 -m unittest -v e2e/test_gui_chrome_and_menus_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_chrome_and_menus.py
-
-# Left and side docks suite (offline contract + live AT-SPI2)
-CI=true python3 -m unittest -v e2e/test_gui_docks_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_docks.py
-
-# Bottom tabs, DISASM controls, and status bar suite (offline contract + live AT-SPI2)
-CI=true python3 -m unittest -v e2e/test_gui_tabs_and_views_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_tabs_and_views.py
-
-# Edge cases (invalid inputs, rapid switching, dual-window PID isolation) & full runner
-CI=true python3 -m unittest -v e2e/test_gui_edge_cases_offline.py
+# Core 4-suite runner (chrome, docks, tabs, edge cases)
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
-
-# Real OpenMP/MPI execution, DISASM, Registers, Call Stack & Watch (offline + live AT-SPI2)
-CI=true python3 -m unittest -v e2e/test_gui_hpc_execution_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_hpc_execution.py
-
-# Find in Files search & Command Palette coverage (offline + live AT-SPI2)
-CI=true python3 -m unittest -v e2e/test_gui_search_and_palette_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_search_and_palette.py
-
-# clangd LSP diagnostics, editor navigation, formatting & View toggles (offline + live AT-SPI2)
-CI=true python3 -m unittest -v e2e/test_gui_lsp_and_editor_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_lsp_and_editor.py
-
-# Isolated Lua init.lua reload, plugins dock & snippets UI (offline + live AT-SPI2)
-CI=true python3 -m unittest -v e2e/test_gui_plugins_and_snippets_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_plugins_and_snippets.py
-
-# Git / VCS dock, sub-views, dialogs & plumbing runner in a temp repo (offline + live AT-SPI2)
-CI=true python3 -m unittest -v e2e/test_gui_git_vcs_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_git_vcs.py
-
-# Full 17-dialog menu audit (offline + live AT-SPI2)
-CI=true python3 -m unittest -v e2e/test_gui_all_dialogs_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_all_dialogs.py
-
-# Polyglot 7-language debug smoke matrix (set GRIDLOCK_FULL_MATRIX=1 for every binary)
-CI=true python3 -m unittest -v e2e/test_gui_polyglot_matrix_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_polyglot_matrix.py
-
-# Runtime matrix (build/matrix/*) & GDB/MI vs LLDB-DAP backend parity (offline + live AT-SPI2)
-CI=true python3 -m unittest -v e2e/test_gui_backend_and_matrix_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_backend_and_matrix.py
-
-# HPC tools (Memory View, Evaluator, MPI/OpenMP/Threads, Compare Ranks, Caliper, MI trace, patch safety)
-CI=true python3 -m unittest -v e2e/test_gui_hpc_tools_and_patching_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_hpc_tools_and_patching.py
-
-# Session persistence, layout recovery (ZEN/Redock/Reset), and negative error resilience (offline + live)
-CI=true python3 -m unittest -v e2e/test_gui_sessions_and_resilience_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_sessions_and_resilience.py
-
-# Multi-resolution layout geometry audit & Tesseract OCR legibility (optional host deps: tesseract, import/spectacle/grim, xdotool)
-CI=true python3 -m unittest -v e2e/test_gui_resolutions_and_ocr_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_resolutions_and_ocr.py
-
-# Theme sweep across every GridLock theme (contrast stats + Tesseract OCR legibility)
-CI=true python3 -m unittest -v e2e/test_gui_themes_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_themes.py
-
-# Deep walkthrough of Execution Control Center (all sections/tabs + paused 2-rank MPI)
-CI=true python3 -m unittest -v e2e/test_gui_execution_center_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_execution_center.py
-
-# Functional validation for Signals & Catchpoints, Process Checkpoints, Tracepoints, and Timepoints
-CI=true python3 -m unittest -v e2e/test_gui_catchpoints_and_timepoints_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_catchpoints_and_timepoints.py
-
-# Live Caliper Report (.cali) loading, OCR check, and malformed file resilience
-CI=true python3 -m unittest -v e2e/test_gui_caliper_reports_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_caliper_reports.py
 
 # Exhaustive 19-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
-## 3. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
+<details>
+<summary><strong>Architecture Flow: Exhaustive 19-Suite Runner &amp; Reporting Pipeline</strong></summary>
+
+```mermaid
+flowchart TD
+    A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
+    B --> C["Emit live progress: [i/19] Running ..."]
+    C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
+    D --> E["Execute 19 Sequential GUI Test Suites"]
+    E --> F["Always Stop Session and Terminate Spawned PID in finally"]
+    F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
+    G --> H["qa/report_gen.py --format all"]
+    H --> I["Publish Offline Reports (HTML, JSON, CSV, MD, JUnit XML, Gnuplot PNG) to ./reports/"]
+```
+
+</details>
+
+## 3. Suite-by-Suite Flow Graphs (19 Exhaustive Suites)
+
+Click any suite dropdown below to inspect what it tests step by step.
+
+### Core UI Chrome, Docks, Tabs & Edge Cases
+
+<details>
+<summary><strong>1. <code>test_gui_chrome_and_menus.py</code> - Main Toolbar, Address Space Bar, Chrome &amp; Menu Bar</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_chrome_and_menus_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_chrome_and_menus.py
+```
+
+```mermaid
+flowchart TD
+    S["Start GridLockSession (workspace=repo root)"] --> T1["test_01: Verify Main Toolbar controls, Build and Step Into submenus"]
+    T1 --> T2["test_02: Toggle SOURCE/DEBUG/BINARY and Record History; type/clear Go to Address"]
+    T2 --> T3["test_03: Verify Address Space Navigation (.plt, .text, .rodata, .data, stack)"]
+    T3 --> T4["test_04: Verify top-level window chrome buttons enabled"]
+    T4 --> T5["test_05: Verify Menu Bar (File..Help) and key submenus"]
+    T5 --> E["Restore defaults and cleanly exit GridLock"]
+```
+
+</details>
+
+<details>
+<summary><strong>2. <code>test_gui_docks.py</code> - Project/Files, Variables, Watch, Breakpoints &amp; Call Stack Docks</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_docks_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_docks.py
+```
+
+```mermaid
+flowchart TD
+    S["Start GridLockSession"] --> D1["Project / Files: Switch Files, Symbols, Strings and filter input"]
+    D1 --> D2["Variables: Verify Scope combo, Filter variables and Name/Value/Type columns"]
+    D2 --> D3["Watch: Enter and clear Watch expression; verify watchpoint controls"]
+    D3 --> D4["Breakpoints: Enter and clear Function breakpoint symbol; verify Breakpoints list"]
+    D4 --> D5["Call Stack: Verify Call stack frames table and mode toggle"]
+    D5 --> D6["Dock Headers: Verify Pop Out and Close buttons enabled"]
+    D6 --> E["Clean teardown"]
+```
+
+</details>
+
+<details>
+<summary><strong>3. <code>test_gui_tabs_and_views.py</code> - Bottom Category Rail, 15 Bottom Tabs, DISASM &amp; Status Bar</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_tabs_and_views_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_tabs_and_views.py
+```
+
+```mermaid
+flowchart TD
+    S["Start GridLockSession"] --> C1["Verify 7 Bottom Category Toggles (Build, Debug, MPI, Threading, Terminal, Git, Docs)"]
+    C1 --> C2["Verify all 15 Bottom Tabs, Scroll Left/Right and Pop Out"]
+    C2 --> C3["select_bottom_tab with QTabBar scroll/category retry: Build -> GDB Console -> Memory View -> Terminal -> Git"]
+    C3 --> C4["Restore initial bottom tab"]
+    C4 --> C5["Verify DISASM controls; toggle and restore CFG (Space) and Decompile"]
+    C5 --> C6["Verify Status Bar (ARCH/MPI RANK telemetry, Errors/Warnings, GIT branch)"]
+```
+
+</details>
+
+<details>
+<summary><strong>4. <code>test_gui_edge_cases.py</code> - Invalid Inputs, Rapid Switching &amp; Dual-Window PID Isolation</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_edge_cases_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_edge_cases.py
+```
+
+```mermaid
+flowchart TD
+    S["Start GridLockSession"] --> E1["Submit empty Watch, nonexistent breakpoint symbol and invalid 0xdeadbeef_invalid address"]
+    E1 --> E2["Assert main window remains responsive (no crash/hang)"]
+    E2 --> E3["Rapidly cycle SOURCE -> DEBUG -> BINARY -> SOURCE and 5 bottom tabs"]
+    E3 --> E4["Launch Session A + Session B simultaneously"]
+    E4 --> E5["Assert pid_A != pid_B and each AT-SPI frame matches its own PID"]
+    E5 --> E6["Close Session B; assert Session A still responsive; close Session A"]
+```
+
+</details>
+
+### Real Debugging, Polyglot Binaries & HPC Workflows
+
+<details>
+<summary><strong>5. <code>test_gui_hpc_execution.py</code> - Live OpenMP &amp; 2-Rank MPI Breakpoints, Stepping, DISASM &amp; Registers</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_hpc_execution_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_hpc_execution.py
+```
+
+```mermaid
+flowchart TD
+    S["Verify Main Toolbar target combo lists OpenMP and MPI fixtures"] --> OMP["Copy hpc_c_omp_parallel to temp ws + isolated --config-dir"]
+    OMP --> OMP2["Set MPI Rank Count=1; add bp 'main'; Run until paused"]
+    OMP2 --> OMP3["Verify Registers (0x..), DISASM address, Call Stack 'main'"]
+    OMP3 --> OMP4["Step Over, Step Instruction (stepi), Step Over Instruction (nexti) and Stop Session"]
+    OMP4 --> MPI["Copy hpc_c_mpi_halo (--ranks 2) to temp ws + isolated --config-dir"]
+    MPI --> MPI2["Add bp 'main'; Run until paused; verify Watch and Merged Call Stack"]
+    MPI2 --> MPI3["Continue and verify Program Output / clean Stop Session in finally"]
+```
+
+</details>
+
+<details>
+<summary><strong>6. <code>test_gui_polyglot_matrix.py</code> - 7-Language Debug Matrix (C, C++, Fortran, ASM, Odin, Zig, Rust)</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_polyglot_matrix_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_polyglot_matrix.py
+```
+
+```mermaid
+flowchart TD
+    S["Discover compiled ELF demos across build/bin/ and rust/target/debug/"] --> L["For each language family (C, C++, Fortran, ASM, Odin, Zig, Rust)"]
+    L --> C["Copy binary to isolated temp ws + --config-dir"]
+    C --> BP["Add entry breakpoint (main / MAIN__ / language entry) and click Run"]
+    BP --> V["Wait paused; assert DISASM 0x.. address, Registers 0x.. and Call Stack non-empty"]
+    V --> ST["Execute Step Over and Stop Session cleanly in finally"]
+    ST --> R["Print per-language summary table"]
+```
+
+</details>
+
+<details>
+<summary><strong>7. <code>test_gui_backend_and_matrix.py</code> - Runtime Matrix (<code>build/matrix/</code>) &amp; GDB/MI vs LLDB-DAP Parity</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_backend_and_matrix_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_backend_and_matrix.py
+```
+
+```mermaid
+flowchart TD
+    S["Discover built build/matrix/* profiles (OpenMP + Open MPI UCX/OFI/PMIx)"] --> M["For each available profile (use --ranks 2 for MPI)"]
+    M --> M2["Add bp 'main', Run until paused, verify DISASM and Registers, Stop Session"]
+    M2 --> M3["Verify zero leaked mpirun/orted/prted/gdb processes"]
+    M3 --> P1["Run baseline c17_demo parity check on GDB/MI backend"]
+    P1 --> P2{"lldb-dap / lldb-vscode on PATH?"}
+    P2 -- "Yes" --> P3["Run identical c17_demo parity check on LLDB-DAP and print comparison table"]
+    P2 -- "No" --> P4["Record explicit SKIP for LLDB-DAP parity"]
+```
+
+</details>
+
+<details>
+<summary><strong>8. <code>test_gui_hpc_tools_and_patching.py</code> - Memory View, Evaluator, Rank Diff, Patch Safety &amp; MI Trace Export</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_hpc_tools_and_patching_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_hpc_tools_and_patching.py
+```
+
+```mermaid
+flowchart TD
+    S["Launch temp hpc_c_mpi_halo (--ranks 2, --export-mi-trace tmp/trace.log)"] --> P["Add bp 'main'; Run until paused"]
+    P --> T1["Inspect Memory View (argc addr), Evaluator (1 + 2), MPI Diagnostics, OpenMP Inspector and OS Threads Locks"]
+    T1 --> T2["Open Tools -> Compare Ranks in Memory...; inspect and dismiss"]
+    T2 --> T3["Verify DISASM Revert All Patches disabled when unpatched"]
+    T3 --> T4["Stop Session and clean File -> Exit to flush sanitized MI trace"]
+    T4 --> T5["Verify exported MI trace non-empty and contains zero user home path leaks"]
+```
+
+</details>
+
+<details>
+<summary><strong>9. <code>test_gui_execution_center.py</code> - Deep Walkthrough of Execution Control Center (15 Sections + Paused MPI)</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_execution_center_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_execution_center.py
+```
+
+```mermaid
+flowchart TD
+    S["Launch temp hpc_c_mpi_halo (--ranks 2, isolated --config-dir)"] --> O1["Open Debug -> Execution Control Center..."]
+    O1 --> T1["Cycle all 6 Inspector page tabs (General..Timing Metrics)"]
+    T1 --> S1["Cycle all 15 sidebar sections (Breakpoints..Defaults)"]
+    S1 --> E1["Exercise safe showing text/spin/checkbox controls; skip destructive/modal buttons with logged reasons"]
+    E1 --> CL["Close Execution Control Center"]
+    CL --> P1["Add bp 'main'; Run until paused on 2-rank MPI"]
+    P1 --> O2["Re-open ECC; verify Breakpoints table shows 'main' and Execution Scope combos enabled"]
+    O2 --> END["Close ECC, Stop Session and audit zero leaked child PIDs"]
+```
+
+</details>
+
+<details>
+<summary><strong>10. <code>test_gui_catchpoints_and_timepoints.py</code> - Signals &amp; Catchpoints, Process Checkpoints &amp; ECC Timepoints</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_catchpoints_and_timepoints_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_catchpoints_and_timepoints.py
+```
+
+```mermaid
+flowchart TD
+    S["Launch temp c17_demo; add bp 'main'; Run until paused"] --> SC["Open Debug -> Signals and Catchpoints..."]
+    SC --> SC1["Verify SIGUSR1 in Signal Disposition Matrix and test valid/invalid filters"]
+    SC1 --> SC2["Switch to Catchpoints tab; click Add C++ Catchpoint; assert 'C++ throw' row appears"]
+    SC2 --> SC3["Toggle/restore mmap syscall checkbox; test invalid syscall input safely"]
+    SC3 --> PC["Open Debug -> Process Checkpoints...; verify Create CoW Checkpoint enabled while paused and invoke"]
+    PC --> CP["Inspect Command Palette for timepoint/tracepoint/checkpoint (explicit SKIP if absent)"]
+    CP --> ECC["Open Execution Control Center -> Timepoints, Tracepoints and Checkpoints sections"]
+    ECC --> END["Stop Session and audit zero leaked child PIDs"]
+```
+
+</details>
+
+### Search, Editor/LSP, Plugins, Git/VCS, Dialogs & Sessions
+
+<details>
+<summary><strong>11. <code>test_gui_search_and_palette.py</code> - Find in Files (Literal/Regex/No-Match) &amp; Command Palette Coverage</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_search_and_palette_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_search_and_palette.py
+```
+
+```mermaid
+flowchart TD
+    S["Start GridLockSession (workspace=repo root)"] --> F1["select_bottom_tab('Find in Files') and wait until query_edit/Find/tree are showing"]
+    F1 --> F2["Ensure Match Case, Whole Word and Regex unchecked; commit and submit 'MPI_Init'"]
+    F2 --> F3["Assert non-zero MPI_Init matches in results tree"]
+    F3 --> F4["Enable Regex; submit 'int\\s+main'; assert matches; restore Regex"]
+    F4 --> F5["Submit unique no-match query; assert 0 results; clear query"]
+    F5 --> P1["Open View -> Command Palette...; capture all 195+ commands"]
+    P1 --> P2["Filter by 'Breakpoint'; assert 'View: Breakpoints'; restore full list"]
+    P2 --> P3["Classify and exercise all safe commands (skip destructive); dismiss dialogs cleanly"]
+```
+
+</details>
+
+<details>
+<summary><strong>12. <code>test_gui_lsp_and_editor.py</code> - clangd LSP Diagnostics, Editor Navigation, Formatting &amp; View Toggles</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_lsp_and_editor_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_lsp_and_editor.py
+```
+
+```mermaid
+flowchart TD
+    S["Launch GridLock against testbed workspace"] --> L1["Open c/c17/diagnostics_demo.c and refactor/warnings_sample.cpp"]
+    L1 --> L2["Wait for clangd diagnostics in Code Diagnostics tab / status bar count"]
+    L2 --> N1["Exercise Edit -> Go to Line... (valid 5 and out-of-range 99999), Find in View and Go to Definition"]
+    N1 --> V1["Toggle and restore LSP Inlay Hints, Sticky Scope Headers and Inline Rank Value Lenses"]
+    V1 --> E1["Open disposable /tmp copy; exercise Toggle Comment, Format Document, Undo and Redo without saving over repo"]
+```
+
+</details>
+
+<details>
+<summary><strong>13. <code>test_gui_plugins_and_snippets.py</code> - Isolated Lua <code>init.lua</code> Reload, Malformed Lua Resilience &amp; Snippets UI</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_plugins_and_snippets_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_plugins_and_snippets.py
+```
+
+```mermaid
+flowchart TD
+    S["Create temp workspace with valid init.lua + isolated --config-dir"] --> R1["Launch GridLock; invoke Tools -> Reload init.lua"]
+    R1 --> P1["Inspect Tools -> Plugins submenu and Plugin Reports dock"]
+    P1 --> B1["Write syntactically malformed Lua to temp init.lua and reload"]
+    B1 --> B2["Assert GridLock logs error cleanly without crashing or freezing"]
+    B2 --> R2["Restore valid init.lua and reload again"]
+    R2 --> SN["Open Edit -> Preferences... -> Snippets UI; inspect controls and dismiss cleanly"]
+```
+
+</details>
+
+<details>
+<summary><strong>14. <code>test_gui_git_vcs.py</code> - Disposable Temp Git Repo, Git Dock Sub-Views &amp; Safe VCS Dialogs</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_git_vcs_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_git_vcs.py
+```
+
+```mermaid
+flowchart TD
+    S["Create disposable temp Git repo with commit + unstaged edit"] --> SB["Verify Status Bar shows GIT branch"]
+    SB --> D1["Open VCS -> Git Dock and cycle Staging, Branches, History, Notes and Worktrees sub-views"]
+    D1 --> D2["Open and inspect Config and Aliases, Clean Preview (read-only), GC/Fsck and Add Note dialogs"]
+    D2 --> D3["Verify Git plumbing/status controls stay responsive; dismiss all dialogs cleanly"]
+```
+
+</details>
+
+<details>
+<summary><strong>15. <code>test_gui_all_dialogs.py</code> - Full 17-Dialog Menu Audit &amp; Per-Dialog Control Check</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_all_dialogs_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_all_dialogs.py
+```
+
+```mermaid
+flowchart TD
+    S["Start GridLockSession (isolated --config-dir)"] --> L["Iterate across all 17 menu-launched dialogs (File, Edit, View, Debug, Tools, Help)"]
+    L --> O["Open dialog via helper subprocess and wait visible"]
+    O --> A["Audit interactive control counts (text, checkbox, combo, spin, button, tabs)"]
+    A --> X["Safely exercise harmless inputs (e.g. Calculator 0x10 + 16) and Preference tabs"]
+    X --> C["Dismiss via Cancel/Close/OK and verify zero orphan windows"]
+```
+
+</details>
+
+<details>
+<summary><strong>16. <code>test_gui_sessions_and_resilience.py</code> - Session Snapshots, Layout Recovery &amp; Negative Error Paths</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_sessions_and_resilience_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_sessions_and_resilience.py
+```
+
+```mermaid
+flowchart TD
+    S["Phase A: Isolated temp ws + --config-dir; add bp 'main' and watch 'argc'"] --> SV["Save Session As... and File -> Session Snapshots -> Save Named Snapshot..."]
+    SV --> LY["Toggle ZEN Editing Mode (on/off), Redock All Floating Panels and Reset Default Layout"]
+    LY --> RL["Phase B: Relaunch with --session e2e_snap; verify zero modal hangs and Recent Sessions"]
+    RL --> N1["Negative 1: Missing target binary exits non-zero cleanly (no segfault)"]
+    N1 --> N2["Negative 2: Corrupt settings.toml recovers cleanly without crash"]
+    N2 --> N3["Negative 3: Empty temp workspace loads cleanly; zero leaked child PIDs"]
+```
+
+</details>
+
+### Visual, OCR, Theme & Caliper Profiler Audits
+
+<details>
+<summary><strong>17. <code>test_gui_resolutions_and_ocr.py</code> - Multi-Resolution Geometry, Per-Dock Matrix &amp; Multi-Tab OCR Sweep</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_resolutions_and_ocr_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_resolutions_and_ocr.py
+```
+
+```mermaid
+flowchart TD
+    S["Test 1: Resize 1280x720 -> 1440x900 -> 1920x1080 -> 2560x1440 (XCB + xdotool)"] --> G1["Audit zero-size and out-of-frame clipped interactive widgets + Tesseract OCR anchors"]
+    G1 --> D1["Test 2: Switch to DEBUG perspective; measure all 9 docks + Central Editor/DISASM across all 4 resolutions"]
+    D1 --> D2["Classify OK / SQUOOSHED / HIDDEN / CLIPPED; save dock_layout_matrix.json"]
+    D2 --> T1["Test 3: Sweep GDB Console, Memory View, Find in Files and Terminal at 1920x1080"]
+    T1 --> T2["On Terminal: wait_for_terminal_loaded (6.0s timeout) to catch blank PTY/fallback shells"]
+    T2 --> T3["Capture tab_*.png and verify Tesseract OCR legibility"]
+```
+
+</details>
+
+<details>
+<summary><strong>18. <code>test_gui_themes.py</code> - 21-Theme Sweep with QSS Verification, Contrast Stats &amp; OCR Legibility</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_themes_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_themes.py
+```
+
+```mermaid
+flowchart TD
+    S["Open Edit -> Preferences... and dynamically enumerate all 21 GridLock themes"] --> L["For each discovered theme"]
+    L --> C["Write theme_id into isolated temp --config-dir and workspace.toml; launch GridLock (1440x900)"]
+    C --> Q["Verify compiled acss/theme_id-*.qss loaded and core AT-SPI chrome visible"]
+    Q --> P["Capture theme_slug.png; check grayscale luminance stddev (flag blank/flat screenshots)"]
+    P --> O["Run Tesseract OCR; assert all 5 UI anchors (File, Edit, View, Debug, ARCH/GIT/IDLE) legible"]
+    O --> R["Print 21-theme summary table"]
+```
+
+</details>
+
+<details>
+<summary><strong>19. <code>test_gui_caliper_reports.py</code> - Caliper Table, Flamegraph/Icicle, Swimlane Timeline, Run Compare &amp; Resilience</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_caliper_reports_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_caliper_reports.py
+```
+
+```mermaid
+flowchart TD
+    S["Generate synthetic baseline_run.cali, regression_run.cali and malformed_sample.cali in temp dir"] --> L1["Load baseline_run.cali via Tools -> Open Caliper Report (.cali)..."]
+    L1 --> TB["Verify Caliper Report Table cells (mpi_halo_exchange, compute_stencil, timings) + OCR"]
+    TB --> FG["Open Timeline and Flamegraph sub-tab; pop out window (1400x720); verify Total Time metadata"]
+    FG --> TL["Switch to Timeline mode; verify multi-rank swimlanes (Rank 0 / Rank 1) + OCR"]
+    TL --> CM["Click Add Compare... to load regression_run.cali; wait for Color by Delta enabled"]
+    CM --> CV["Switch to Compare mode; assert delta percentages (+120.7%, +14.6%, +34.5%) + OCR"]
+    CV --> DL["Switch to Flamegraph + Color by Delta + Icicle + Fit; verify red delta bars + OCR"]
+    DL --> MF["Load malformed_sample.cali; assert zero crash, zero modal hang and responsive UI"]
+```
+
+</details>
+
+## 4. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
 
 Full WebDriver/Appium headless Wayland E2E scaffold for `selenium-webdriver-at-spi` and `kwin_wayland`. See [selenium_atspi/README.md](selenium_atspi/README.md).
