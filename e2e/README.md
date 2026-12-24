@@ -23,6 +23,15 @@ bazel run //qa:web_dashboard
 
 Dumps the accessible widget hierarchy to `qa_results/artifacts/<run_id>/pyatspi_tree.json`, reports `total_nodes` and `unnamed_nodes`, and always terminates the spawned `GridLock` process in `finally`.
 
-## 2. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
+## 2. Reusable Native `pyatspi` Driver Harness (`e2e/pyatspi_harness.py`)
+
+Provides `GridLockSession` (PID-matched AT-SPI2 launch/teardown with failure tree + log capture), node lookup/polling (`find_first`, `find_all`, `wait_for`), and safe AT-SPI2 interaction/state helpers (`invoke_action`, `set_text`, `get_state_names`, `is_enabled`, `is_checked`):
+
+```bash
+# Offline unit tests for the driver harness (mocked AT-SPI nodes, no display required)
+CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
+```
+
+## 3. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
 
 Full WebDriver/Appium headless Wayland E2E scaffold for `selenium-webdriver-at-spi` and `kwin_wayland`. See [selenium_atspi/README.md](selenium_atspi/README.md).
