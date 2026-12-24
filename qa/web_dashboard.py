@@ -286,6 +286,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <option value="matrix">matrix</option>
           <option value="lua">lua</option>
           <option value="gui">gui</option>
+          <option value="pyatspi">pyatspi</option>
         </select>
       </div>
       <div class="field">

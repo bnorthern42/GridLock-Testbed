@@ -26,7 +26,7 @@ if str(FALLBACK_REPO_ROOT) not in sys.path:
 
 from qa.db import QaDatabase, open_qa_db  # noqa: E402
 
-ALLOWED_SUITES: tuple[str, ...] = ("all", "validate", "matrix", "lua", "gui")
+ALLOWED_SUITES: tuple[str, ...] = ("all", "validate", "matrix", "lua", "gui", "pyatspi")
 PROFILE_PATTERN = re.compile(r"^[a-zA-Z0-9._-]+$")
 MATRIX_PROFILES: tuple[str, ...] = (
     "ompi5-pmix",
@@ -430,6 +430,62 @@ def _run_gui_suite(
     _log(f"[qa_runner] Suite gui finished (exit={rc}, {dur} ms)")
 
 
+def _run_pyatspi_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    dry_run: bool,
+    gridlock_bin: str,
+    artifacts_dir: Path,
+    timeout_sec: int,
+) -> None:
+    _log(f"[qa_runner] Running suite: pyatspi (dry_run={dry_run})")
+    script = str(repo_root / "e2e" / "pyatspi_smoke.py")
+    run_rel_dir = f"run_{run_id}"
+    run_art_dir = artifacts_dir / run_rel_dir
+    run_art_dir.mkdir(parents=True, exist_ok=True)
+
+    args = [
+        sys.executable,
+        script,
+        "--workspace",
+        str(repo_root),
+        "--artifacts-dir",
+        str(run_art_dir),
+        "--timeout",
+        str(min(timeout_sec, 30)),
+        "--no-db",
+    ]
+    if gridlock_bin:
+        args.extend(["--gridlock", gridlock_bin])
+    if dry_run:
+        args.append("--dry-run")
+
+    rc, stdout, stderr, dur = _exec_cmd(args, cwd=repo_root, timeout_sec=timeout_sec + 10)
+    status_match = re.search(r"^status:\s*(PASS|FAIL|SKIP)\s*$", stdout, re.MULTILINE)
+    if status_match:
+        status = status_match.group(1)
+    else:
+        status = "PASS" if rc == 0 else "FAIL"
+
+    tc_id = db.insert_test_case(
+        run_id=run_id,
+        suite="gui_e2e",
+        name="pyatspi-smoke",
+        profile="pyatspi",
+        status=status,
+        duration_ms=dur,
+        stdout=stdout,
+        stderr=stderr,
+    )
+
+    tree_json = run_art_dir / "latest" / "pyatspi_tree.json"
+    if tree_json.is_file():
+        db.insert_artifact(tc_id, "log", f"{run_rel_dir}/latest/pyatspi_tree.json")
+
+    _log(f"[qa_runner] Suite pyatspi finished (status={status}, exit={rc}, {dur} ms)")
+
+
 def run_qa_orchestrator(
     *,
     suite: str = "all",
@@ -478,6 +534,8 @@ def run_qa_orchestrator(
             _run_lua_suite(db, run_id, root, dry_run, resolved_gl, timeout_sec)
         if run_all or suite == "gui":
             _run_gui_suite(db, run_id, root, dry_run, resolved_gl, resolved_art, timeout_sec)
+        if suite == "pyatspi":
+            _run_pyatspi_suite(db, run_id, root, dry_run, resolved_gl, resolved_art, timeout_sec)
 
         total_ms = int((time.monotonic() - t0) * 1000)
         finalized = db.finalize_run(run_id, duration_ms=total_ms)
