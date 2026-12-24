@@ -495,27 +495,23 @@ def _run_pyatspi_suite(
     _log(f"[qa_runner] Suite pyatspi finished (status={status}, exit={rc}, {dur} ms)")
 
 
-def _run_pyatspi_full_suite(
-    db: QaDatabase,
-    run_id: int,
+def build_pyatspi_full_cmd(
     repo_root: Path,
-    dry_run: bool,
-    gridlock_bin: str,
+    *,
+    mode: str,
     db_path: Path,
     artifacts_dir: Path,
+    summary_json: Path,
     timeout_sec: int,
-    mode: str = "full",
-) -> None:
-    suite_label = "pyatspi-exhaustive" if mode == "exhaustive" else "pyatspi-full"
-    _log(f"[qa_runner] Running suite: {suite_label} (dry_run={dry_run})")
+    gridlock_bin: str = "",
+    dry_run: bool = False,
+    prompt_on_fail: bool = False,
+) -> list[str]:
+    """Build the argv list for e2e/run_all_gui_tests.py (shell=False)."""
     script = str(repo_root / "e2e" / "run_all_gui_tests.py")
-    run_rel_dir = f"run_{run_id}"
-    run_art_dir = artifacts_dir / run_rel_dir
-    run_art_dir.mkdir(parents=True, exist_ok=True)
-    summary_json = run_art_dir / f"{suite_label.replace('-', '_')}_summary.json"
-
     args = [
         sys.executable,
+        "-u",
         script,
         "--mode",
         mode,
@@ -524,7 +520,7 @@ def _run_pyatspi_full_suite(
         "--db",
         str(db_path),
         "--artifacts-dir",
-        str(run_art_dir),
+        str(artifacts_dir),
         "--no-db",
         "--summary-json",
         str(summary_json),
@@ -535,9 +531,113 @@ def _run_pyatspi_full_suite(
         args.extend(["--gridlock", gridlock_bin])
     if dry_run:
         args.append("--dry-run")
+    if prompt_on_fail:
+        args.append("--prompt-on-fail")
+    return args
 
-    suite_mult = 11 if mode == "exhaustive" else 4
-    rc, stdout, stderr, dur = _exec_cmd(args, cwd=repo_root, timeout_sec=(timeout_sec * suite_mult) + 60)
+
+def _exec_streaming_cmd(
+    args: list[str],
+    *,
+    cwd: Path,
+    timeout_sec: int,
+    interactive: bool = False,
+) -> tuple[int, str, str, int]:
+    """Execute a subprocess while streaming stdout lines live (or inheriting TTY when interactive)."""
+    t0 = time.monotonic()
+    env = {
+        **os.environ,
+        "CI": "true",
+        "GIT_PAGER": "cat",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    if interactive:
+        try:
+            proc = subprocess.run(
+                args,
+                cwd=str(cwd),
+                env=env,
+                timeout=timeout_sec,
+                shell=False,
+                check=False,
+            )
+            dur = int((time.monotonic() - t0) * 1000)
+            return proc.returncode, "", "", dur
+        except subprocess.TimeoutExpired:
+            dur = int((time.monotonic() - t0) * 1000)
+            return 124, "", f"Timed out after {timeout_sec}s", dur
+
+    out_chunks: list[str] = []
+    proc = subprocess.Popen(
+        args,
+        cwd=str(cwd),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+        shell=False,
+    )
+    deadline = time.monotonic() + timeout_sec
+    assert proc.stdout is not None and proc.stderr is not None
+    try:
+        for line in proc.stdout:
+            out_chunks.append(line)
+            print(line, end="", flush=True)
+            if time.monotonic() > deadline:
+                proc.kill()
+                break
+        remaining = max(0.5, deadline - time.monotonic())
+        _, err_text = proc.communicate(timeout=remaining)
+        rc = proc.returncode if proc.returncode is not None else 1
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        _, err_text = proc.communicate()
+        rc = 124
+        err_text = f"{err_text}\nTimed out after {timeout_sec}s".strip()
+    dur = int((time.monotonic() - t0) * 1000)
+    return rc, "".join(out_chunks), err_text or "", dur
+
+
+def _run_pyatspi_full_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    dry_run: bool,
+    gridlock_bin: str,
+    db_path: Path,
+    artifacts_dir: Path,
+    timeout_sec: int,
+    mode: str = "full",
+    prompt_on_fail: bool = False,
+) -> None:
+    suite_label = "pyatspi-exhaustive" if mode == "exhaustive" else "pyatspi-full"
+    _log(f"[qa_runner] Running suite: {suite_label} (dry_run={dry_run})")
+    run_rel_dir = f"run_{run_id}"
+    run_art_dir = artifacts_dir / run_rel_dir
+    run_art_dir.mkdir(parents=True, exist_ok=True)
+    summary_json = run_art_dir / f"{suite_label.replace('-', '_')}_summary.json"
+
+    args = build_pyatspi_full_cmd(
+        repo_root,
+        mode=mode,
+        db_path=db_path,
+        artifacts_dir=run_art_dir,
+        summary_json=summary_json,
+        timeout_sec=timeout_sec,
+        gridlock_bin=gridlock_bin,
+        dry_run=dry_run,
+        prompt_on_fail=prompt_on_fail,
+    )
+
+    suite_mult = 15 if mode == "exhaustive" else 4
+    interactive = bool(prompt_on_fail and sys.stdin.isatty())
+    rc, stdout, stderr, dur = _exec_streaming_cmd(
+        args,
+        cwd=repo_root,
+        timeout_sec=(timeout_sec * suite_mult) + 60,
+        interactive=interactive,
+    )
     recorded = 0
     if summary_json.is_file():
         try:
@@ -587,6 +687,7 @@ def run_qa_orchestrator(
     dry_run: bool = False,
     timeout_sec: int = 120,
     repo_root: Path | None = None,
+    prompt_on_fail: bool = False,
 ) -> dict[str, Any]:
     if suite not in ALLOWED_SUITES:
         raise ValueError(f"Invalid suite '{suite}'. Allowed: {', '.join(ALLOWED_SUITES)}")
@@ -629,11 +730,29 @@ def run_qa_orchestrator(
             _run_pyatspi_suite(db, run_id, root, dry_run, resolved_gl, resolved_art, timeout_sec)
         if suite == "pyatspi-full":
             _run_pyatspi_full_suite(
-                db, run_id, root, dry_run, resolved_gl, resolved_db, resolved_art, timeout_sec, mode="full"
+                db,
+                run_id,
+                root,
+                dry_run,
+                resolved_gl,
+                resolved_db,
+                resolved_art,
+                timeout_sec,
+                mode="full",
+                prompt_on_fail=prompt_on_fail,
             )
         if suite == "pyatspi-exhaustive":
             _run_pyatspi_full_suite(
-                db, run_id, root, dry_run, resolved_gl, resolved_db, resolved_art, timeout_sec, mode="exhaustive"
+                db,
+                run_id,
+                root,
+                dry_run,
+                resolved_gl,
+                resolved_db,
+                resolved_art,
+                timeout_sec,
+                mode="exhaustive",
+                prompt_on_fail=prompt_on_fail,
             )
 
         total_ms = int((time.monotonic() - t0) * 1000)
@@ -656,6 +775,12 @@ def main(argv: list[str] | None = None) -> int:
         "--artifacts-dir", default=None, help="Artifacts root (default: qa_results/artifacts)"
     )
     parser.add_argument("--dry-run", action="store_true", help="Run non-destructive dry-run modes")
+    parser.add_argument(
+        "--prompt-on-fail",
+        action="store_true",
+        default=False,
+        help="Forward --prompt-on-fail to e2e/run_all_gui_tests.py (interactive TTY only)",
+    )
     parser.add_argument("--timeout", type=int, default=120, help="Per-suite timeout in seconds")
     args = parser.parse_args(argv)
 
@@ -668,6 +793,7 @@ def main(argv: list[str] | None = None) -> int:
             gridlock_bin=args.gridlock,
             dry_run=args.dry_run,
             timeout_sec=args.timeout,
+            prompt_on_fail=args.prompt_on_fail,
         )
     except ValueError as exc:
         print(f"[qa_runner] Error: {exc}", file=sys.stderr, flush=True)

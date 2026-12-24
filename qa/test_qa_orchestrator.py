@@ -20,6 +20,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from qa.db import open_qa_db  # noqa: E402
+from qa.qa_runner import build_pyatspi_full_cmd  # noqa: E402
 from qa.web_dashboard import create_dashboard_server  # noqa: E402
 
 
@@ -330,6 +331,35 @@ class TestQaOrchestrator(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=5)
+
+    def test_qa_runner_forwards_prompt_on_fail_flag(self) -> None:
+        cmd_default = build_pyatspi_full_cmd(
+            REPO_ROOT,
+            mode="exhaustive",
+            db_path=REPO_ROOT / "qa_results" / "results.db",
+            artifacts_dir=REPO_ROOT / "qa_results" / "artifacts" / "run_1",
+            summary_json=REPO_ROOT / "qa_results" / "artifacts" / "run_1" / "summary.json",
+            timeout_sec=120,
+            gridlock_bin="../Gridlock/bazel-bin/gridlock",
+            dry_run=False,
+            prompt_on_fail=False,
+        )
+        self.assertNotIn("--prompt-on-fail", cmd_default)
+        self.assertIn("--mode", cmd_default)
+        self.assertIn("exhaustive", cmd_default)
+
+        cmd_prompt = build_pyatspi_full_cmd(
+            REPO_ROOT,
+            mode="exhaustive",
+            db_path=REPO_ROOT / "qa_results" / "results.db",
+            artifacts_dir=REPO_ROOT / "qa_results" / "artifacts" / "run_1",
+            summary_json=REPO_ROOT / "qa_results" / "artifacts" / "run_1" / "summary.json",
+            timeout_sec=120,
+            gridlock_bin="../Gridlock/bazel-bin/gridlock",
+            dry_run=False,
+            prompt_on_fail=True,
+        )
+        self.assertIn("--prompt-on-fail", cmd_prompt)
 
 
 if __name__ == "__main__":

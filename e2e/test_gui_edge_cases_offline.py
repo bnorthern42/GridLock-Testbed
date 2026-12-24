@@ -15,6 +15,11 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.run_all_gui_tests import (  # noqa: E402
+    format_progress_result,
+    format_progress_start,
+    should_continue_after_failure,
+)
 from e2e.test_gui_edge_cases import (  # noqa: E402
     check_rapid_perspective_cycle,
     verify_dual_session_isolation,
@@ -208,6 +213,64 @@ class TestGuiEdgeCasesOffline(unittest.TestCase):
                     self.assertIn(tc["status"], ("PASS", "SKIP"))
                     self.assertIsInstance(tc["stdout"], str)
                     self.assertIsInstance(tc["stderr"], str)
+
+    def test_progress_formatters_and_prompt_on_fail_contract(self) -> None:
+        self.assertEqual(
+            format_progress_start(1, 15, "test_gui_chrome_and_menus"),
+            "[1/15] Running test_gui_chrome_and_menus ...",
+        )
+        self.assertEqual(
+            format_progress_result(1, 15, "PASS", "test_gui_chrome_and_menus", 6100),
+            "[1/15] PASS test_gui_chrome_and_menus (6.10s)",
+        )
+        self.assertEqual(
+            format_progress_result(4, 15, "FAIL", "test_gui_edge_cases", 11250),
+            "[4/15] FAIL test_gui_edge_cases (11.25s)",
+        )
+
+        # Must never invoke input_fn when prompt_on_fail=False or not a TTY
+        def _boom(_prompt: str) -> str:
+            raise AssertionError("input_fn must not be called when disabled or non-TTY")
+
+        self.assertTrue(
+            should_continue_after_failure("suite_a", prompt_on_fail=False, is_tty=True, input_fn=_boom)
+        )
+        self.assertTrue(
+            should_continue_after_failure("suite_a", prompt_on_fail=True, is_tty=False, input_fn=_boom)
+        )
+
+        # Continue responses: c, continue, empty Enter
+        prompts_seen: list[str] = []
+        for ans in ("c", "C", "continue", ""):
+            prompts_seen.clear()
+            ok = should_continue_after_failure(
+                "test_gui_docks",
+                prompt_on_fail=True,
+                is_tty=True,
+                input_fn=lambda p, a=ans: (prompts_seen.append(p) or a),
+            )
+            self.assertTrue(ok, f"Expected continue=True for reply {ans!r}")
+            self.assertEqual(
+                prompts_seen,
+                ["Suite 'test_gui_docks' failed. Continue remaining suites? [c]ontinue / [e]xit: "],
+            )
+
+        # Exit responses: e, exit, q, EOFError
+        for ans in ("e", "E", "exit", "q"):
+            ok = should_continue_after_failure(
+                "test_gui_docks",
+                prompt_on_fail=True,
+                is_tty=True,
+                input_fn=lambda _p, a=ans: a,
+            )
+            self.assertFalse(ok, f"Expected continue=False for reply {ans!r}")
+
+        def _eof(_p: str) -> str:
+            raise EOFError
+
+        self.assertFalse(
+            should_continue_after_failure("test_gui_docks", prompt_on_fail=True, is_tty=True, input_fn=_eof)
+        )
 
 
 if __name__ == "__main__":

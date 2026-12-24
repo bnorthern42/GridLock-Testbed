@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 E2E_DIR = Path(__file__).resolve().parent
 REPO_ROOT = E2E_DIR.parent
@@ -63,6 +63,48 @@ def _classify_unittest_result(returncode: int, combined_output: str) -> str:
     return "PASS"
 
 
+def format_progress_start(index: int, total: int, suite_name: str) -> str:
+    """Format the live unbuffered start line emitted before each suite runs."""
+    return f"[{index}/{total}] Running {suite_name} ..."
+
+
+def format_progress_result(
+    index: int,
+    total: int,
+    status: str,
+    suite_name: str,
+    duration_ms: int,
+) -> str:
+    """Format the live unbuffered completion line emitted after each suite finishes."""
+    secs = max(0, int(duration_ms)) / 1000.0
+    return f"[{index}/{total}] {status} {suite_name} ({secs:.2f}s)"
+
+
+def should_continue_after_failure(
+    suite_name: str,
+    *,
+    prompt_on_fail: bool,
+    is_tty: bool | None = None,
+    input_fn: Callable[[str], str] | None = None,
+) -> bool:
+    """Prompt interactively on suite failure only when --prompt-on-fail is set on a TTY."""
+    if not prompt_on_fail:
+        return True
+    tty = sys.stdin.isatty() if is_tty is None else bool(is_tty)
+    if not tty:
+        return True
+    prompt = f"Suite '{suite_name}' failed. Continue remaining suites? [c]ontinue / [e]xit: "
+    reader = input_fn or input
+    try:
+        reply = reader(prompt)
+    except (EOFError, KeyboardInterrupt):
+        return False
+    cleaned = str(reply or "").strip().lower()
+    if cleaned in ("", "c", "continue", "y", "yes"):
+        return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run all native pyatspi GUI test suites for GridLock")
     parser.add_argument("--gridlock", default=None, help="Path to GridLock binary")
@@ -73,6 +115,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--no-db", action="store_true", help="Skip SQLite persistence")
     parser.add_argument("--dry-run", action="store_true", help="Verify suites without launching live GUI")
+    parser.add_argument(
+        "--prompt-on-fail",
+        action="store_true",
+        default=False,
+        help="Prompt [c]ontinue/[e]xit on a TTY after a suite fails (default: non-interactive)",
+    )
     parser.add_argument(
         "--mode",
         default="full",
@@ -106,10 +154,13 @@ def main(argv: list[str] | None = None) -> int:
 
     t0_all = time.monotonic()
     suite_results: list[dict[str, Any]] = []
+    total_suites = len(selected_suites)
 
-    for suite_name, rel_path in selected_suites:
+    for idx, (suite_name, rel_path) in enumerate(selected_suites, start=1):
         script_path = workspace / rel_path
         t0 = time.monotonic()
+        print(format_progress_start(idx, total_suites, suite_name), flush=True)
+
         if args.dry_run:
             exists = script_path.is_file()
             dur = int((time.monotonic() - t0) * 1000)
@@ -121,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
                 else ""
             )
             stderr = "" if exists else f"[run_all_gui_tests] Missing suite file: {script_path}"
-            print(stdout or stderr, flush=True)
+            print(format_progress_result(idx, total_suites, status, suite_name, dur), flush=True)
             suite_results.append(
                 {
                     "name": suite_name,
@@ -132,11 +183,17 @@ def main(argv: list[str] | None = None) -> int:
                     "stderr": stderr,
                 }
             )
+            if status == "FAIL" and not should_continue_after_failure(
+                suite_name, prompt_on_fail=args.prompt_on_fail
+            ):
+                print("[run_all_gui_tests] Stopping remaining suites at user request.", flush=True)
+                break
             continue
 
         if not script_path.is_file():
             dur = int((time.monotonic() - t0) * 1000)
             err = f"[run_all_gui_tests] Missing suite file: {script_path}"
+            print(format_progress_result(idx, total_suites, "FAIL", suite_name, dur), flush=True)
             print(err, file=sys.stderr, flush=True)
             suite_results.append(
                 {
@@ -148,9 +205,11 @@ def main(argv: list[str] | None = None) -> int:
                     "stderr": err,
                 }
             )
+            if not should_continue_after_failure(suite_name, prompt_on_fail=args.prompt_on_fail):
+                print("[run_all_gui_tests] Stopping remaining suites at user request.", flush=True)
+                break
             continue
 
-        print(f"[run_all_gui_tests] Running {rel_path}...", flush=True)
         env = {
             **os.environ,
             "CI": "true",
@@ -182,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
             stderr = f"{stderr}\nTimed out after {args.timeout}s".strip()
             status = "FAIL"
 
-        print(f"[run_all_gui_tests] {suite_name}: {status} ({dur} ms)", flush=True)
+        print(format_progress_result(idx, total_suites, status, suite_name, dur), flush=True)
         if status == "FAIL" and stderr:
             print(stderr, file=sys.stderr, flush=True)
 
@@ -196,6 +255,11 @@ def main(argv: list[str] | None = None) -> int:
                 "stderr": stderr,
             }
         )
+        if status == "FAIL" and not should_continue_after_failure(
+            suite_name, prompt_on_fail=args.prompt_on_fail
+        ):
+            print("[run_all_gui_tests] Stopping remaining suites at user request.", flush=True)
+            break
 
     total_ms = int((time.monotonic() - t0_all) * 1000)
     passed = sum(1 for r in suite_results if r["status"] == "PASS")
