@@ -55,6 +55,303 @@ ERROR_LINE_RE = re.compile(
 )
 MAX_XML_LOG_CHARS = 65536
 
+SUITE_COVERAGE_DESCRIPTIONS: dict[str, dict[str, Any]] = {
+    "test_gui_chrome_and_menus": {
+        "category": "Chrome & UI",
+        "summary": "Verifies Main Toolbar controls, Address Space bar, top-level window chrome, and Menu Bar submenus.",
+        "assertions": [
+            "All Main Toolbar debug/run controls, Build dropdown, and Step Into submenus exist and are enabled",
+            "SOURCE/DEBUG/BINARY perspective toggles, Record Execution History, and Go to Address input respond cleanly",
+            "Address Space Navigation sections (.plt, .text, .rodata, .data, stack) and Menu Bar entries are present",
+        ],
+    },
+    "test_gui_docks": {
+        "category": "Chrome & UI",
+        "summary": "Exercises Project/Files, Variables, Watch, Breakpoints, and Call Stack docks plus Pop Out/Close headers.",
+        "assertions": [
+            "Project/Files switches across Files, Symbols, and Strings tabs and filters cleanly",
+            "Variables, Watch, Breakpoints, and Call Stack inputs/columns accept input without crashing",
+            "Dock header Pop Out and Close buttons remain enabled",
+        ],
+    },
+    "test_gui_tabs_and_views": {
+        "category": "Chrome & UI",
+        "summary": "Verifies the 7 bottom category toggles, all 15 bottom tabs with QTabBar retry, DISASM controls, and Status Bar.",
+        "assertions": [
+            "All 7 bottom category checkboxes and all 15 bottom tabs exist with Scroll Left/Right and Pop Out",
+            "Switching Build -> GDB Console -> Memory View -> Terminal -> Git selects each target reliably",
+            "DISASM CFG (Space) and Decompile toggles flip/restore and Status Bar shows ARCH/MPI/Errors/GIT",
+        ],
+    },
+    "test_gui_edge_cases": {
+        "category": "Resilience",
+        "summary": "Stress-tests invalid inputs, rapid mode/tab switching, and concurrent dual-window PID isolation.",
+        "assertions": [
+            "Empty Watch, nonexistent breakpoint symbols, and invalid 0xdeadbeef_invalid addresses never crash",
+            "Rapid SOURCE/DEBUG/BINARY perspective and 5-tab cycling keeps the UI responsive",
+            "Two simultaneous GridLockSession instances isolate cleanly by distinct PID",
+        ],
+    },
+    "test_gui_hpc_execution": {
+        "category": "HPC & MPI",
+        "summary": "Runs live OpenMP and 2-rank MPI debugging sessions with breakpoints, stepping, DISASM, Registers, and Call Stack.",
+        "assertions": [
+            "Target combo lists OpenMP and MPI fixtures; OpenMP pauses at main with 0x.. Registers and DISASM",
+            "Step Over, stepi, and nexti advance execution and Stop Session terminates cleanly",
+            "2-rank MPI session verifies Watch expressions, Merged Call Stack, and Program Output",
+        ],
+    },
+    "test_gui_search_and_palette": {
+        "category": "Editor & Search",
+        "summary": "Validates Find in Files (literal, regex, no-match) and audits safe vs. destructive Command Palette actions.",
+        "assertions": [
+            "Find in Files tab readiness check commits MPI_Init literal, regex int\\s+main, and zero-match queries",
+            "Command Palette discovers 195+ commands and filters case-insensitively on Breakpoint",
+            "Exercises all safe commands and non-modal dialogs while skipping destructive actions with reasons",
+        ],
+    },
+    "test_gui_lsp_and_editor": {
+        "category": "Editor & Search",
+        "summary": "Tests live clangd LSP diagnostics, editor navigation, LSP View toggles, and formatting on disposable temp copies.",
+        "assertions": [
+            "clangd populates Code Diagnostics and status counts for C17 and C++ warning fixtures",
+            "Go to Line (valid and out-of-range), Find in View, Go to Definition, and LSP toggles stay responsive",
+            "Toggle Comment, Format Document, Undo, and Redo execute safely on temp copies without touching repo files",
+        ],
+    },
+    "test_gui_plugins_and_snippets": {
+        "category": "Plugins & Config",
+        "summary": "Verifies isolated Lua init.lua hot-reload, malformed Lua resilience, Plugins dock, and Preferences Snippets UI.",
+        "assertions": [
+            "Valid temp init.lua reloads cleanly via Tools -> Reload init.lua and Plugins UI stays accessible",
+            "Malformed Lua syntax logs cleanly without crashing or freezing and recovers when restored",
+            "Preferences Snippets panel opens, exposes controls, and dismisses cleanly",
+        ],
+    },
+    "test_gui_git_vcs": {
+        "category": "Git & VCS",
+        "summary": "Exercises the Git dock sub-views and safe read-only VCS dialogs against a disposable temp Git repository.",
+        "assertions": [
+            "Status Bar reports active branch and Git dock cycles Staging, Branches, History, Notes, and Worktrees",
+            "Config & Aliases, Clean Preview, GC/Fsck, and Add Note dialogs open and dismiss safely",
+            "Zero mutations leak into the tracked gridlock-testbed repository",
+        ],
+    },
+    "test_gui_all_dialogs": {
+        "category": "Chrome & UI",
+        "summary": "Opens, audits interactive control counts, exercises safe inputs, and dismisses all 17 menu-launched dialogs.",
+        "assertions": [
+            "All 17 File/Edit/View/Debug/Tools/Help dialogs open without modal hangs",
+            "Safe interactive inputs (including Programmer's Calculator and Preferences sections) respond cleanly",
+            "Every dialog dismisses leaving zero orphan windows",
+        ],
+    },
+    "test_gui_polyglot_matrix": {
+        "category": "Matrix & Backends",
+        "summary": "Runs live breakpoint, DISASM, Registers, Call Stack, and Step Over smoke checks across 7 compiled languages.",
+        "assertions": [
+            "Auto-discovers compiled ELF demos for C, C++, Fortran, ASM, Odin, Zig, and Rust",
+            "Each target pauses at entry, populates 0x.. DISASM/Registers and Call Stack, and steps cleanly",
+            "Uses isolated temp workspaces so breakpoints never cross-contaminate build/bin/",
+        ],
+    },
+    "test_gui_backend_and_matrix": {
+        "category": "Matrix & Backends",
+        "summary": "Tests built build/matrix/ OpenMP/MPI runtime binaries and GDB/MI vs. LLDB-DAP debugger backend parity.",
+        "assertions": [
+            "Discovers and debugs available build/matrix/* OpenMP and Open MPI (UCX/OFI/PMIx) binaries",
+            "Verifies zero leaked mpirun/orted/prted/gdb processes after Stop Session",
+            "Compares GDB/MI vs. LLDB-DAP parity on c17_demo (explicitly skipping LLDB-DAP if absent)",
+        ],
+    },
+    "test_gui_hpc_tools_and_patching": {
+        "category": "HPC & MPI",
+        "summary": "Validates Memory View, Evaluator, MPI/OpenMP/Threads tabs, Compare Ranks, patch safety, and MI trace export.",
+        "assertions": [
+            "Paused 2-rank MPI session exercises Memory View, Evaluator, MPI Diagnostics, OpenMP, and OS Threads tabs",
+            "Tools -> Compare Ranks in Memory opens/dismisses cleanly and Revert All Patches stays disabled unpatched",
+            "Exported GDB/MI trace file is non-empty and sanitized of user home paths",
+        ],
+    },
+    "test_gui_sessions_and_resilience": {
+        "category": "Resilience",
+        "summary": "Tests session snapshot save/reload, layout recovery actions, and negative missing-target/corrupt-TOML paths.",
+        "assertions": [
+            "Saves session + named snapshot in isolated temp workspace and reloads via --session without modal hangs",
+            "ZEN Editing Mode, Redock All Floating Panels, and Reset Default Window Layout recover cleanly",
+            "Missing target exits non-zero cleanly; corrupt settings.toml and empty workspace launch without crashing",
+        ],
+    },
+    "test_gui_resolutions_and_ocr": {
+        "category": "Visual & OCR",
+        "summary": "Audits widget clipping across 4 resolutions, per-dock squooshing, and multi-tab bottom-dock OCR + Terminal load.",
+        "assertions": [
+            "Checks zero-size/clipped interactive widgets and Tesseract OCR at 1280x720, 1440x900, 1920x1080, 2560x1440",
+            "Measures all 9 docks + Central Editor/DISASM geometry in DEBUG perspective (dock_layout_matrix.json)",
+            "Sweeps GDB Console, Memory View, Find in Files, and Terminal (with 6.0s prompt-load timeout check)",
+        ],
+    },
+    "test_gui_themes": {
+        "category": "Visual & OCR",
+        "summary": "Dynamically enumerates all 21 GridLock themes, verifies QSS application, contrast stddev, and OCR legibility.",
+        "assertions": [
+            "Enumerates every theme from Edit -> Preferences... and applies each in an isolated temp --config-dir",
+            "Verifies compiled acss/<theme_id>-*.qss loaded and core AT-SPI chrome remains visible",
+            "Checks grayscale luminance contrast (no blank/flat screens) and 5/5 Tesseract OCR UI anchors",
+        ],
+    },
+    "test_gui_execution_center": {
+        "category": "HPC & MPI",
+        "summary": "Walks all 6 inspector tabs and 15 sidebar sections in Execution Control Center both idle and paused on 2-rank MPI.",
+        "assertions": [
+            "Cycles all 6 detail page tabs and all 15 sidebar sections (Breakpoints through Defaults)",
+            "Safely exercises showing text, spin, and checkbox controls while skipping destructive/modal actions",
+            "Paused 2-rank MPI check verifies live main breakpoint row and enabled Execution Scope combos",
+        ],
+    },
+    "test_gui_catchpoints_and_timepoints": {
+        "category": "HPC & MPI",
+        "summary": "Validates Signals & Catchpoints (live C++ throw add), Process Checkpoints, and ECC Timepoints/Tracepoints.",
+        "assertions": [
+            "Verifies SIGUSR1 matrix filtering, live Add C++ Catchpoint ('C++ throw' row), and mmap syscall toggle",
+            "Verifies Process Checkpoints Create CoW Checkpoint enables while paused at main and invokes cleanly",
+            "Audits Command Palette and Execution Control Center Timepoints/Tracepoints/Checkpoints sections",
+        ],
+    },
+    "test_gui_caliper_reports": {
+        "category": "Profiler",
+        "summary": "Tests synthetic Spot .cali loading across Table, Swimlane Timeline, Run Comparison deltas, Flamegraph/Icicle, and malformed resilience.",
+        "assertions": [
+            "Loads timestamped Spot .cali capture via cali-query and verifies Table cells + OCR",
+            "Pop-out Timeline & Flamegraph verifies multi-rank swimlanes, Add Compare... (+120.7% delta), and red delta bars",
+            "Loads malformed .cali without crashing, hanging, or leaving stuck modal dialogs",
+        ],
+    },
+    "test_gui_config_autoreload": {
+        "category": "Plugins & Config",
+        "summary": "Tests config editor entry points, missing-file TOML seeding, atomic debounced autoreload, and invalid TOML resilience.",
+        "assertions": [
+            "Verifies File menu, Command Palette, and Preferences config open actions and editor tab creation",
+            "Atomic valid TOML save triggers 'Reloaded config.toml' status confirmation",
+            "Malformed TOML preserves user file without crash/modal hang, recovers cleanly, and Preferences OK avoids loops",
+        ],
+    },
+    "pyatspi_smoke": {
+        "category": "Chrome & UI",
+        "summary": "Lightweight AT-SPI2 smoke launch verifying PID-matched window discovery and accessible widget tree dump.",
+        "assertions": [
+            "Spawns GridLock with QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 and attaches strictly by proc.pid",
+            "Verifies main frame is non-empty, counts unnamed widgets, and terminates cleanly in finally",
+        ],
+    },
+}
+
+KNOWN_COVERAGE_GAPS: tuple[dict[str, str], ...] = (
+    {
+        "area": "Optional MPI / OpenMP Toolchains",
+        "detail": "mpich-hydra, intel-mpi, and omp-libiomp matrix profiles are skipped when those toolchains are not installed on the host.",
+    },
+    {
+        "area": "Live Binary Patch Apply + Revert",
+        "detail": "Unpatched safety state of Revert All Patches is verified, but applying and reverting an in-memory/on-disk ELF byte patch is not yet automated.",
+    },
+    {
+        "area": "Populated Plugin Reports Dock",
+        "detail": "init.lua reload and malformed Lua recovery are verified, but an active Lua plugin populating structured rows in Plugin Reports is not yet exercised.",
+    },
+    {
+        "area": "Skipped Destructive Command Palette Actions",
+        "detail": "67 destructive or native-portal Command Palette entries (Exit, Restart, Push/Pull, Clean/Rebuild, native file portals) are intentionally skipped during batch sweeps.",
+    },
+    {
+        "area": "Docked Bottom-Panel Vertical Squooshing",
+        "detail": "Visual inspection caught vertical clipping on Git dock sub-tabs at 1280x720 and docked Caliper Flamegraph; inner-container overlap detection is not yet enforced in CI.",
+    },
+)
+
+UNITTEST_SUBTEST_START_RE = re.compile(r"^(test_\S+)\s+\([^)]+\)\s+\.\.\.\s*(.*)$")
+UNITTEST_STATUS_ONLY_RE = re.compile(
+    r"^(ok|FAIL|ERROR|skipped(?:\s+.*)?|expected failure|unexpected success)\s*$"
+)
+
+
+def _normalize_subtest_status(raw_status: str) -> str | None:
+    tok = str(raw_status or "").strip()
+    if not tok:
+        return None
+    if tok == "ok" or tok == "expected failure":
+        return "ok"
+    if tok == "FAIL" or tok == "unexpected success":
+        return "FAIL"
+    if tok == "ERROR":
+        return "ERROR"
+    if tok.startswith("skipped"):
+        return "SKIP"
+    return None
+
+
+def extract_subtests(stderr_text: str) -> list[dict[str, str]]:
+    """Parse Python unittest -v output lines from stderr into structured {name, status} entries."""
+    raw = str(stderr_text or "")
+    if not raw.strip():
+        return []
+
+    subtests: list[dict[str, str]] = []
+    pending_name: str | None = None
+
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith(("====", "----", "Traceback (", "Ran ", "FAILED (", "OK")):
+            pending_name = None
+            continue
+
+        m = UNITTEST_SUBTEST_START_RE.match(stripped)
+        if m:
+            name = m.group(1)
+            tail = m.group(2).strip()
+            norm = _normalize_subtest_status(tail)
+            if norm is not None:
+                subtests.append({"name": name, "status": norm})
+                pending_name = None
+            else:
+                # Intervening warning/output appeared after '...' before final status line
+                pending_name = name
+            continue
+
+        if pending_name is not None:
+            m_st = UNITTEST_STATUS_ONLY_RE.match(stripped)
+            if m_st:
+                norm = _normalize_subtest_status(m_st.group(1))
+                if norm is not None:
+                    subtests.append({"name": pending_name, "status": norm})
+                pending_name = None
+
+    return subtests
+
+
+def get_suite_coverage_info(name: str) -> dict[str, Any]:
+    """Return structured {category, summary, assertions} for a suite name, with a safe fallback."""
+    key = str(name or "").strip()
+    if ":" in key:
+        _, key = key.split(":", 1)
+        key = key.strip()
+    if key.endswith(".py"):
+        key = key[:-3]
+    entry = SUITE_COVERAGE_DESCRIPTIONS.get(key)
+    if entry is not None:
+        return {
+            "category": str(entry["category"]),
+            "summary": str(entry["summary"]),
+            "assertions": list(entry["assertions"]),
+        }
+    return {
+        "category": "Custom / Other",
+        "summary": "No coverage description registered",
+        "assertions": [],
+    }
+
 
 def _strip_user_home_paths(text: str) -> str:
     return USER_HOME_RE.sub("<HOME>", str(text or ""))
@@ -1656,6 +1953,83 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
         "Dialog Audit Summary", metrics.get("dialog_summary") or []
     )
 
+    # Test Coverage Breakdown section (per-suite summary, assertions, and parsed unittest sub-tests)
+    cov_rows_html: list[str] = []
+    seen_categories: set[str] = set()
+    for tc in metrics.get("test_cases") or []:
+        tc_name = str(tc.get("name", ""))
+        tc_suite = str(tc.get("suite", ""))
+        st = str(tc.get("status", ""))
+        secs = (int(tc.get("duration_ms", 0) or 0)) / 1000.0
+        cov = get_suite_coverage_info(tc_name)
+        cat = str(cov["category"])
+        seen_categories.add(cat)
+        subtests = extract_subtests(str(tc.get("stderr") or ""))
+
+        assertions_li = "".join(
+            f"<li>{_safe_esc(a)}</li>" for a in (cov.get("assertions") or [])
+        )
+        assertions_block = (
+            f'<div class="cov-subhead">Key Verified Behaviors</div><ul class="cov-list">{assertions_li}</ul>'
+            if assertions_li
+            else ""
+        )
+
+        if subtests:
+            sub_li = "".join(
+                f'<li><span class="badge {_safe_esc("PASS" if s["status"] == "ok" else ("FAIL" if s["status"] in ("FAIL", "ERROR") else "SKIP"))}">'
+                f'{_safe_esc(s["status"])}</span> <code>{_safe_esc(s["name"])}</code></li>'
+                for s in subtests
+            )
+            sub_block = (
+                f'<div class="cov-subhead">Parsed Sub-Tests ({len(subtests)})</div>'
+                f'<ul class="cov-subtests">{sub_li}</ul>'
+            )
+            details_label = f"Details ({len(cov.get('assertions') or [])} checks, {len(subtests)} sub-test(s))"
+        else:
+            sub_block = '<div class="muted" style="margin-top:0.35rem;">No unittest -v sub-tests detected in stderr.</div>'
+            details_label = f"Details ({len(cov.get('assertions') or [])} checks)"
+
+        search_blob = " ".join(
+            [tc_suite, tc_name, cat, str(cov["summary"])] + [s["name"] for s in subtests]
+        ).lower()
+        cov_rows_html.append(
+            f'<tr class="cov-row" data-category="{_safe_esc(cat)}" data-search="{_safe_esc(search_blob)}">'
+            f'<td><code>{_safe_esc(tc_name)}</code><div class="muted">{_safe_esc(tc_suite)}</div></td>'
+            f'<td><span class="cat-badge">{_safe_esc(cat)}</span></td>'
+            f'<td><span class="badge {_safe_esc(st)}">{_safe_esc(st)}</span></td>'
+            f"<td>{secs:.2f}s</td>"
+            f'<td><div>{_safe_esc(cov["summary"])}</div>'
+            f'<details style="margin-top:0.35rem;"><summary>{_safe_esc(details_label)}</summary>'
+            f"{assertions_block}{sub_block}</details></td>"
+            "</tr>"
+        )
+
+    if not cov_rows_html:
+        cov_rows_html.append('<tr><td colspan="5" class="muted">No test cases recorded.</td></tr>')
+
+    cat_options = "".join(
+        f'<option value="{_safe_esc(c)}">{_safe_esc(c)}</option>' for c in sorted(seen_categories)
+    )
+    gaps_li = "".join(
+        f'<li><strong>{_safe_esc(g["area"])}:</strong> <span class="muted">{_safe_esc(g["detail"])}</span></li>'
+        for g in KNOWN_COVERAGE_GAPS
+    )
+    coverage_section_html = (
+        '<section class="panel">'
+        f'<h2>Test Coverage Breakdown ({len(metrics.get("test_cases") or [])} suites)</h2>'
+        '<div class="cov-controls">'
+        '<input id="covSearch" type="search" placeholder="Filter suites, descriptions, or sub-tests..." aria-label="Filter coverage breakdown">'
+        f'<select id="covCat" aria-label="Filter by category"><option value="">All Categories</option>{cat_options}</select>'
+        "</div>"
+        '<div class="table-wrap"><table id="covTable"><thead>'
+        '<tr><th>Suite</th><th>Category</th><th>Status</th><th>Duration</th><th>What It Tests &amp; Sub-Tests</th></tr>'
+        f'</thead><tbody>{"".join(cov_rows_html)}</tbody></table></div>'
+        '<div class="gaps-box"><h3>Known Coverage Gaps</h3>'
+        f'<ul class="cov-list">{gaps_li}</ul></div>'
+        "</section>"
+    )
+
     tc_rows_html: list[str] = []
     for tc in metrics.get("test_cases") or []:
         st = str(tc.get("status", ""))
@@ -1758,6 +2132,15 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
   .badge.PASS {{ background: rgba(34, 197, 94, 0.18); color: var(--pass); }}
   .badge.FAIL {{ background: rgba(239, 68, 68, 0.2); color: var(--fail); }}
   .badge.SKIP {{ background: rgba(245, 158, 11, 0.2); color: var(--skip); }}
+  .cat-badge {{ display: inline-block; padding: 0.12rem 0.5rem; border-radius: 6px; font-size: 0.75rem; font-weight: 600; background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.25); white-space: nowrap; }}
+  .cov-controls {{ display: flex; flex-wrap: wrap; gap: 0.65rem; margin-bottom: 0.75rem; }}
+  .cov-controls input, .cov-controls select {{ background: #050a14; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0.42rem 0.65rem; font-size: 0.85rem; }}
+  .cov-controls input {{ flex: 1 1 260px; }}
+  .cov-subhead {{ font-size: 0.76rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; margin-top: 0.45rem; }}
+  .cov-list, .cov-subtests {{ margin: 0.3rem 0 0 1.1rem; padding: 0; display: grid; gap: 0.25rem; font-size: 0.83rem; }}
+  .cov-subtests {{ list-style: none; margin-left: 0; }}
+  .gaps-box {{ margin-top: 1rem; background: #0d1526; border: 1px solid var(--border); border-left: 4px solid var(--skip); border-radius: 8px; padding: 0.75rem 0.95rem; }}
+  .gaps-box h3 {{ margin: 0 0 0.4rem 0; font-size: 0.92rem; color: #fcd34d; }}
   .diff-list {{ list-style: none; padding: 0; margin: 0.5rem 0 0 0; display: grid; gap: 0.4rem; }}
   details summary {{ cursor: pointer; color: #38bdf8; font-weight: 600; }}
   .log-label {{ font-size: 0.74rem; color: var(--muted); margin-top: 0.45rem; font-weight: 700; }}
@@ -1799,6 +2182,7 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
 
   {polyglot_html}
   {dialog_html}
+  {coverage_section_html}
 
   <section class="panel">
     <h2>Test Cases ({len(metrics.get("test_cases") or [])})</h2>
@@ -1814,6 +2198,27 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
     </div>
   </section>
 </main>
+<script>
+(function () {{
+  var searchEl = document.getElementById('covSearch');
+  var catEl = document.getElementById('covCat');
+  if (!searchEl || !catEl) return;
+  function filterCov() {{
+    var q = (searchEl.value || '').trim().toLowerCase();
+    var cat = catEl.value || '';
+    var rows = document.querySelectorAll('#covTable tbody tr.cov-row');
+    for (var i = 0; i < rows.length; i++) {{
+      var r = rows[i];
+      var rCat = r.getAttribute('data-category') || '';
+      var rTxt = r.getAttribute('data-search') || '';
+      var show = (!cat || rCat === cat) && (!q || rTxt.indexOf(q) !== -1);
+      r.style.display = show ? '' : 'none';
+    }}
+  }}
+  searchEl.addEventListener('input', filterCov);
+  catEl.addEventListener('change', filterCov);
+}})();
+</script>
 </body>
 </html>
 """
