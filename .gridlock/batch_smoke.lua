@@ -1,143 +1,130 @@
--- GridLock Headless Automation & Assertion Harness (.gridlock/batch_smoke.lua)
--- Exercises: `--batch-script .gridlock/batch_smoke.lua` headless verification.
--- Validates core or matrix binary availability, rank discovery (PMIx / MPIR),
--- post-init checkpoint variable inspection, and OpenMP thread/region visibility.
--- Safe to run standalone via lua or inside GridLock's embedded Lua runtime.
+-- GridLock Headless Batch Lua Smoke & Assertion Harness (.gridlock/batch_smoke.lua)
+-- Exercises GridLock's real BatchLuaRunner (`batch.*` and `ctx:*`) APIs via:
+--   gridlock --batch-script .gridlock/batch_smoke.lua [-- <target_bin> [ranks]]
+-- Refuses false-green execution if the `batch` runtime API table is absent.
 
-local expect_ranks = tonumber(os.getenv("GRIDLOCK_EXPECT_RANKS") or "4") or 4
-local expect_omp_threads = tonumber(os.getenv("GRIDLOCK_EXPECT_OMP_THREADS") or "2") or 2
-local target_profile = os.getenv("GRIDLOCK_TARGET_PROFILE") or "default"
-local target_bin_override = os.getenv("GRIDLOCK_TARGET_BIN")
+if type(batch) ~= "table"
+    or type(batch.launch) ~= "function"
+    or type(batch.on_break) ~= "function"
+    or type(batch.run) ~= "function"
+    or type(batch.stop) ~= "function"
+    or type(batch.exit) ~= "function" then
+    error("BATCH_SMOKE_RESULT: FAIL (GridLock BatchLuaRunner 'batch' API table is absent; refusing false-green pass)")
+end
 
-local assertions_passed = 0
-local assertions_failed = 0
+local target_bin = (type(arg) == "table" and type(arg[1]) == "string" and arg[1] ~= "")
+    and arg[1]
+    or "build/bin/c17_demo"
+local target_ranks = (type(arg) == "table" and tonumber(arg[2])) or 1
+
+local checks_passed = 0
+local checks_failed = 0
 local failure_reasons = {}
 
-local function log_info(msg)
-    print(string.format("[batch_smoke][%s] %s", target_profile, msg))
-    if type(gridlock) == "table" and type(gridlock.log) == "function" then
-        gridlock.log(string.format("[batch_smoke][%s] %s", target_profile, msg))
+local function log_line(msg)
+    local formatted = string.format("[batch_smoke] %s", tostring(msg))
+    if type(batch.print) == "function" then
+        batch.print(formatted)
+    else
+        print(formatted)
     end
 end
 
 local function assert_true(cond, msg)
     if cond then
-        assertions_passed = assertions_passed + 1
-        return true
-    else
-        assertions_failed = assertions_failed + 1
-        table.insert(failure_reasons, msg)
-        log_info("ASSERT FAIL: " .. msg)
-        return false
-    end
-end
-
-local function assert_eq(actual, expected, msg)
-    if actual == expected then
-        assertions_passed = assertions_passed + 1
-        return true
-    else
-        local detail = string.format("%s (expected=%s, actual=%s)", msg, tostring(expected), tostring(actual))
-        assertions_failed = assertions_failed + 1
-        table.insert(failure_reasons, detail)
-        log_info("ASSERT FAIL: " .. detail)
-        return false
-    end
-end
-
-local function file_exists(path)
-    local f = io.open(path, "r")
-    if f then
-        f:close()
+        checks_passed = checks_passed + 1
         return true
     end
+    checks_failed = checks_failed + 1
+    table.insert(failure_reasons, msg)
+    log_line("ASSERT FAIL: " .. msg)
     return false
 end
 
-local function report_summary()
-    if assertions_failed == 0 then
-        log_info(string.format("Assertions passed: %d", assertions_passed))
-        print(string.format("BATCH_SMOKE_RESULT: PASS (profile=%s checks=%d)", target_profile, assertions_passed))
-        return true
-    else
-        local reason = table.concat(failure_reasons, "; ")
-        print(string.format("BATCH_SMOKE_RESULT: FAIL (%s)", reason))
-        return false
-    end
+-- 1. Configure target launch via BatchLuaRunner `batch.launch`
+local launch_res = batch.launch({
+    program = target_bin,
+    ranks = target_ranks,
+    timeout_ms = 20000,
+})
+assert_true(
+    type(launch_res) == "table" and launch_res.ok == true,
+    "batch.launch failed for " .. target_bin .. ": " .. tostring(type(launch_res) == "table" and launch_res.error or "invalid result")
+)
+
+if checks_failed > 0 then
+    log_line("BATCH_SMOKE_RESULT: FAIL (" .. table.concat(failure_reasons, "; ") .. ")")
+    batch.exit(1)
 end
 
--- 1. Verify target binary availability (supports both default build/bin and matrix profile overrides)
-local targets = {}
-if target_bin_override and target_bin_override ~= "" then
-    targets = { target_bin_override }
+-- 2. Register breakpoint on `main` and exercise `ctx` inspection APIs on stop
+local bp_hits = 0
+local rule_id = batch.on_break("main", function(ctx)
+    bp_hits = bp_hits + 1
+    assert_true(type(ctx.rank) == "number" and ctx.rank >= 0, "ctx.rank must be a non-negative integer")
+    assert_true(
+        type(ctx["function"]) == "string" and string.find(ctx["function"], "main", 1, true) ~= nil,
+        "ctx.function expected to reference 'main', got: " .. tostring(ctx["function"])
+    )
+
+    local eval_val, eval_err = ctx:eval("1 + 2")
+    assert_true(
+        eval_val ~= nil and string.find(tostring(eval_val), "3", 1, true) ~= nil,
+        "ctx:eval('1 + 2') expected '3', got: " .. tostring(eval_val) .. " err=" .. tostring(eval_err)
+    )
+
+    local bt = ctx:backtrace(8)
+    assert_true(type(bt) == "table" and #bt >= 1, "ctx:backtrace(8) must return at least 1 stack frame")
+
+    local regs = ctx:registers()
+    local reg_count = 0
+    if type(regs) == "table" then
+        for _ in pairs(regs) do
+            reg_count = reg_count + 1
+        end
+    end
+    assert_true(reg_count > 0, "ctx:registers() must return populated CPU registers")
+
+    local locals_tbl = ctx:locals()
+    assert_true(type(locals_tbl) == "table", "ctx:locals() must return a table")
+
+    local act_ok, act_err = ctx:action("continue")
+    assert_true(act_ok == true, "ctx:action('continue') failed: " .. tostring(act_err))
+    return "continue"
+end, { once = true })
+
+assert_true(type(rule_id) == "number" and rule_id > 0, "batch.on_break('main', ...) must return a positive rule id")
+
+-- 3. Execute headless batch run and verify breakpoint hit + clean exit
+local run_res = batch.run()
+batch.stop()
+
+assert_true(bp_hits >= 1, "expected at least 1 stop callback hit on 'main' (hits=" .. tostring(bp_hits) .. ")")
+assert_true(type(run_res) == "table", "batch.run() must return a status table")
+if type(run_res) == "table" then
+    assert_true(run_res.timed_out == false, "batch.run() timed out unexpectedly")
+    assert_true(
+        run_res.ok == true and run_res.exited == true and run_res.exit_code == 0,
+        string.format(
+            "batch.run() did not exit cleanly (ok=%s exited=%s exit_code=%s error=%s)",
+            tostring(run_res.ok),
+            tostring(run_res.exited),
+            tostring(run_res.exit_code),
+            tostring(run_res.error)
+        )
+    )
+end
+
+if checks_failed == 0 then
+    log_line(string.format(
+        "BATCH_SMOKE_RESULT: PASS (target=%s ranks=%d bp_hits=%d checks=%d)",
+        target_bin,
+        target_ranks,
+        bp_hits,
+        checks_passed
+    ))
+    batch.exit(0)
 else
-    targets = {
-        "build/bin/c17_demo",
-        "build/bin/cpp23_demo",
-        "build/bin/hpc_c_mpi_halo",
-        "build/bin/hpc_c_omp_parallel",
-        "build/bin/hpc_c_pthreads",
-    }
-end
-
-local found = 0
-for _, path in ipairs(targets) do
-    local ok = file_exists(path)
-    log_info(string.format("target=%s present=%s", path, tostring(ok)))
-    if ok then
-        found = found + 1
-    end
-end
-
-assert_true(found > 0, "at least one target binary must exist (run scripts/build_all.sh or scripts/run_matrix.sh)")
-
--- 2. Headless GridLock session assertions (active when embedded inside GridLock --batch-script)
-if type(gridlock) == "table" then
-    log_info("Detected GridLock embedded Lua runtime; executing debugger assertions")
-
-    -- 2a. Rank discovery validation (PMIx and MPIR attach paths)
-    if type(gridlock.rank_count) == "function" then
-        local discovered_ranks = gridlock.rank_count()
-        assert_eq(discovered_ranks, expect_ranks, "MPI rank discovery count mismatch")
-    elseif type(gridlock.ranks) == "function" then
-        local ranks = gridlock.ranks()
-        assert_true(type(ranks) == "table", "gridlock.ranks() must return a table")
-        if type(ranks) == "table" then
-            assert_eq(#ranks, expect_ranks, "MPI rank list length mismatch")
-        end
-    end
-
-    -- 2b. Breakpoint hit and post-init rank-indexed variable inspection
-    if type(gridlock.eval) == "function" then
-        local rank_val = gridlock.eval("dom.rank")
-        if rank_val ~= nil then
-            local num_rank = tonumber(rank_val)
-            assert_true(num_rank ~= nil and num_rank >= 0 and num_rank < expect_ranks,
-                "post-init checkpoint dom.rank must be within [0, expect_ranks)")
-        end
-        local size_val = gridlock.eval("dom.size")
-        if size_val ~= nil then
-            assert_eq(tonumber(size_val), expect_ranks, "post-init checkpoint dom.size mismatch")
-        end
-    end
-
-    -- 2c. OpenMP thread / region visibility check (libgomp / libomp OMPD)
-    if expect_omp_threads > 0 then
-        if type(gridlock.omp_thread_count) == "function" then
-            local omp_count = gridlock.omp_thread_count()
-            assert_true(omp_count ~= nil and omp_count >= expect_omp_threads,
-                string.format("OpenMP thread visibility expected >= %d threads", expect_omp_threads))
-        elseif type(gridlock.omp_regions) == "function" then
-            local regions = gridlock.omp_regions()
-            assert_true(type(regions) == "table" and #regions > 0,
-                "OpenMP inspector must expose at least one active/recorded region")
-        end
-    end
-else
-    log_info("Standalone Lua mode: verified target binaries and assertion harness")
-end
-
-local ok = report_summary()
-if not ok then
-    os.exit(1)
+    log_line("BATCH_SMOKE_RESULT: FAIL (" .. table.concat(failure_reasons, "; ") .. ")")
+    batch.exit(1)
 end

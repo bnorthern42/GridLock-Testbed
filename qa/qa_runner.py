@@ -30,6 +30,7 @@ ALLOWED_SUITES: tuple[str, ...] = (
     "all",
     "validate",
     "matrix",
+    "batch",
     "lua",
     "gui",
     "pyatspi",
@@ -262,6 +263,58 @@ def _run_matrix_suite(
             stderr=stderr,
         )
     _log(f"[qa_runner] Suite matrix finished (exit={rc}, profiles={parsed or 1}, {dur} ms)")
+
+
+def _run_batch_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    dry_run: bool,
+    gridlock_bin: str,
+    timeout_sec: int,
+) -> None:
+    _log(f"[qa_runner] Running suite: batch (dry_run={dry_run})")
+    batch_test = repo_root / "e2e" / "test_cli_batch_mode.py"
+
+    if not gridlock_bin and not dry_run:
+        db.insert_test_case(
+            run_id=run_id,
+            suite="lua",
+            name="test_cli_batch_mode",
+            profile="batch:headless",
+            status="SKIP",
+            duration_ms=0,
+            stdout="Skipped: --gridlock / GRIDLOCK_BIN not set",
+            stderr="",
+        )
+        _log("[qa_runner] Suite batch skipped (GRIDLOCK_BIN not set)")
+        return
+
+    extra_env: dict[str, str] = {}
+    if dry_run:
+        extra_env["GRIDLOCK_E2E_OFFLINE"] = "1"
+    else:
+        extra_env["GRIDLOCK_BIN"] = gridlock_bin
+
+    rc, stdout, stderr, dur = _exec_cmd(
+        [sys.executable, "-m", "unittest", "-v", str(batch_test)],
+        cwd=repo_root,
+        extra_env=extra_env,
+        timeout_sec=max(timeout_sec, 90),
+    )
+    status = "PASS" if rc == 0 else "FAIL"
+
+    db.insert_test_case(
+        run_id=run_id,
+        suite="lua",
+        name="test_cli_batch_mode",
+        profile="batch:dry-run" if dry_run else "batch:headless",
+        status=status,
+        duration_ms=dur,
+        stdout=stdout,
+        stderr=stderr,
+    )
+    _log(f"[qa_runner] Suite batch finished (status={status}, exit={rc}, {dur} ms)")
 
 
 def _run_lua_suite(
@@ -739,6 +792,8 @@ def run_qa_orchestrator(
             _run_validate_suite(db, run_id, root, timeout_sec)
         if run_all or suite == "matrix":
             _run_matrix_suite(db, run_id, root, dry_run, resolved_gl, profile, timeout_sec)
+        if run_all or suite == "batch":
+            _run_batch_suite(db, run_id, root, dry_run, resolved_gl, timeout_sec)
         if run_all or suite == "lua":
             _run_lua_suite(db, run_id, root, dry_run, resolved_gl, timeout_sec)
         if run_all or suite == "gui":
