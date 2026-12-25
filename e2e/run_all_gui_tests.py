@@ -68,6 +68,7 @@ EXHAUSTIVE_GUI_SUITES: tuple[tuple[str, str], ...] = (
     ("test_gui_attach_core_and_remote", "e2e/test_gui_attach_core_and_remote.py"),
     ("test_gui_debugger_edge_cases", "e2e/test_gui_debugger_edge_cases.py"),
     ("test_gui_docs_tutorial_and_theme_import", "e2e/test_gui_docs_tutorial_and_theme_import.py"),
+    ("test_gui_a11y_wayland_and_cli", "e2e/test_gui_a11y_wayland_and_cli.py"),
 )
 
 
@@ -142,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         "--mode",
         default="full",
         choices=("full", "exhaustive"),
-        help="Suite tier: 'full' (4 core suites) or 'exhaustive' (all 32 suites)",
+        help="Suite tier: 'full' (4 core suites) or 'exhaustive' (all 33 suites)",
     )
     parser.add_argument("--timeout", type=int, default=180, help="Per-suite timeout in seconds")
     parser.add_argument("--summary-json", default=None, help="Optional JSON summary output path")

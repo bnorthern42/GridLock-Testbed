@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (32 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (33 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 32-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 33-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 32-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 33-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/32] Running ..."]
+    B --> C["Emit live progress: [i/33] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 32 Sequential GUI Test Suites"]
+    D --> E["Execute 33 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (32 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (33 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -701,6 +701,25 @@ flowchart TD
     DS --> T["Open Help -> Interactive Tutorials -> step catalog entries & verify preview -> Cancel"]
     T --> A["Open Help -> About GridLock -> verify GridLock name, version & license metadata"]
     A --> TH["Seed converted VS Code theme + malformed JSON/TOML in isolated themes/ -> verify E2E VSCode Midnight in Preferences & zero crash"]
+```
+
+</details>
+
+<details>
+<summary><strong>33. <code>test_gui_a11y_wayland_and_cli.py</code> - Keyboard/A11y Unnamed-Node Gate, Wayland/HiDPI, <code>reduced_motion</code> &amp; CLI Matrix</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_a11y_wayland_and_cli_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_a11y_wayland_and_cli.py
+```
+
+```mermaid
+flowchart TD
+    A["Audit showing interactive AT-SPI2 unnamed-node ceiling (main window + Preferences)"] --> K["Cycle Tab / Shift+Tab / Escape in Preferences -> verify zero focus traps"]
+    K --> W["Launch under QT_QPA_PLATFORM=wayland + [appearance] reduced_motion=true -> assert frame geometry"]
+    W --> H["Sweep QT_SCALE_FACTOR=1.5 & 2.0 -> assert positive bounds & responsive chrome"]
+    H --> C["Verify CLI matrix: --help, --version, unknown flag rc!=0, --headless --snapshot PNG & positional file/dir args"]
+    C --> P["Check optional GRIDLOCK_APPIMAGE / GRIDLOCK_DEB_BIN smoke (or explicit SKIP)"]
 ```
 
 </details>
