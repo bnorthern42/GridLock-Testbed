@@ -81,11 +81,25 @@ DESTRUCTIVE_PATTERNS: tuple[tuple[str, str], ...] = (
     ("bisect", "mutates git state"),
 )
 
-SAFE_NONMODAL_MENU_PATHS: tuple[tuple[str, str], ...] = (
-    ("View", "Command Palette..."),
-    ("View", "Git Panel"),
-    ("Tools", "Programmer's Calculator..."),
-    ("Tools", "UI Control Showcase"),
+# Visible non-modal menu actions; note Tools -> UI Control Showcase is hidden in MainWindow
+# (setVisible(false)) and is verified via Command Palette Return execution below.
+SAFE_NONMODAL_MENU_PATHS: tuple[tuple[str, str, str, str], ...] = (
+    ("View", "Command Palette...", "dialog", "Search Everywhere"),
+    ("View", "Git Panel", "bottom_tab", "Git"),
+    ("Tools", "Programmer's Calculator...", "dialog", "Programmer's Calculator"),
+    ("Tools", "Struct Layout & Cache-Line Inspector...", "dialog", "Struct & Cache-Line Layout Inspector"),
+)
+
+# Curated safe palette commands executed via Return with concrete, observable UI side effects.
+CURATED_PALETTE_EXECUTIONS: tuple[tuple[str, str, str], ...] = (
+    ("View: Git Panel", "bottom_tab", "Git"),
+    ("View: Memory View", "bottom_tab", "Memory View"),
+    ("View: Breakpoints", "dock_toggle", "Breakpoints"),
+    ("View: Switch to Binary Perspective", "perspective", "BINARY"),
+    ("View: Switch to Source Perspective", "perspective", "SOURCE"),
+    ("View: Switch to Debug Perspective", "perspective", "DEBUG"),
+    ("Tools: Programmer's Calculator...", "dialog", "Programmer's Calculator"),
+    ("Tools: UI Control Showcase", "dialog", "UI Control Showcase"),
 )
 
 
@@ -276,12 +290,169 @@ def _dismiss_extra_dialogs(app_node: Any, main_frame: Any) -> int:
     return closed
 
 
-def _trigger_and_dismiss_menu_action(app_node: Any, main_frame: Any, action_item: Any) -> bool:
-    """Invoke a non-modal menu action and dismiss any opened dialog cleanly."""
+def _find_showing_secondary_dialog(
+    app_node: Any,
+    main_frame: Any,
+    title_substr: str,
+) -> Any | None:
+    """Find a visible secondary window/dialog whose accessible title contains title_substr."""
+    needle = title_substr.strip().lower()
+    for child in list(_safe_children(app_node)):
+        if child == main_frame:
+            continue
+        role = _safe_node_role(child).lower()
+        name = _safe_node_name(child).strip()
+        if role not in DIALOG_ROLES or not name:
+            continue
+        if needle in name.lower() and "showing" in get_state_names(child):
+            return child
+    return None
+
+
+def _is_bottom_tab_selected(frame: Any, tab_name: str) -> bool:
+    """Return True when the bottom tab matching tab_name is selected."""
+    target = " ".join(tab_name.split()).lower()
+    tab_lists = [
+        tl
+        for tl in find_all(frame, role="page tab list", max_depth=6)
+        if find_all(tl, role="page tab", max_depth=2)
+    ]
+    if not tab_lists:
+        return False
+    tab_lists.sort(key=lambda tl: len(find_all(tl, role="page tab", max_depth=2)), reverse=True)
+    tl = tab_lists[0]
+    if " ".join(_safe_node_name(tl).split()).lower() == target:
+        return True
+    for tab in find_all(tl, role="page tab", max_depth=2):
+        if " ".join(_safe_node_name(tab).split()).lower() == target:
+            if "selected" in get_state_names(tab):
+                return True
+    return False
+
+
+def _dismiss_dialog_node(app_node: Any, main_frame: Any, dlg: Any, title_substr: str, *, timeout: float = 5.0) -> None:
+    """Close a specific secondary dialog cleanly and assert it disappears."""
+    clicked = False
+    for btn_name in ("Cancel", "Close", "ESC", "OK"):
+        btn = find_first(dlg, role="button", name=btn_name, max_depth=8)
+        if btn is not None and is_enabled(btn):
+            invoke_action(btn)
+            clicked = True
+            break
+    if not clicked:
+        close_btn = find_first(dlg, role="button", name_regex=r"^(Close|Cancel|OK|ESC)$", max_depth=8)
+        if close_btn is not None and is_enabled(close_btn):
+            invoke_action(close_btn)
+            clicked = True
+    if not clicked and os.environ.get("DISPLAY") and shutil.which("xdotool"):
+        xdo = shutil.which("xdotool")
+        assert xdo is not None
+        subprocess.run([xdo, "key", "Escape"], capture_output=True, text=True, shell=False, timeout=5, check=False)
+    wait_for(
+        lambda: _find_showing_secondary_dialog(app_node, main_frame, title_substr) is None,
+        timeout=timeout,
+        interval=0.08,
+        description=f"dialog '{title_substr}' dismissed",
+    )
+
+
+def _activate_search_everywhere_window(pid: int | None, filter_edit: Any) -> None:
+    """Focus Search Everywhere dialog and its input box so Return/Escape keys route reliably."""
+    xdo = shutil.which("xdotool")
+    if xdo and os.environ.get("DISPLAY") and pid:
+        wproc = subprocess.run(
+            [xdo, "search", "--onlyvisible", "--pid", str(pid)],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=4.0,
+            check=False,
+        )
+        wids = [w.strip() for w in (wproc.stdout or "").splitlines() if w.strip().isdigit()]
+        target_wid: str | None = None
+        for wid in wids:
+            wn = subprocess.run(
+                [xdo, "getwindowname", wid],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=3.0,
+                check=False,
+            )
+            if "search everywhere" in (wn.stdout or "").lower():
+                target_wid = wid
+                break
+        if target_wid is None and wids:
+            target_wid = wids[-1]
+        if target_wid:
+            subprocess.run(
+                [xdo, "windowactivate", "--sync", target_wid],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=4.0,
+                check=False,
+            )
+            time.sleep(0.06)
+    try:
+        filter_edit.queryComponent().grabFocus()
+    except Exception:
+        pass
+    time.sleep(0.06)
+
+
+def _trigger_and_dismiss_menu_action(
+    app_node: Any,
+    main_frame: Any,
+    action_item: Any,
+    *,
+    expect_kind: str,
+    expect_target: str,
+    timeout: float = 5.0,
+) -> bool:
+    """Invoke a menu action, strictly assert the expected window/panel opened, and dismiss dialogs."""
+    if action_item is None:
+        raise AssertionError(f"Menu action item for {expect_kind}='{expect_target}' is missing (None)")
+
+    if expect_kind == "bottom_tab" and _is_bottom_tab_selected(main_frame, expect_target):
+        # Switch away first so the menu action must genuinely activate expect_target.
+        fallback_tab = "Build" if expect_target.strip().lower() != "build" else "Find in Files"
+        select_bottom_tab(main_frame, fallback_tab, timeout=4.0, interval=0.05, press_interval=0.2)
+
     invoke_action(action_item)
-    time.sleep(0.25)
-    _dismiss_extra_dialogs(app_node, main_frame)
-    return True
+
+    if expect_kind == "dialog":
+        dlg = wait_for(
+            lambda: _find_showing_secondary_dialog(app_node, main_frame, expect_target),
+            timeout=timeout,
+            interval=0.08,
+            description=f"dialog '{expect_target}' opened by menu action",
+        )
+        _dismiss_dialog_node(app_node, main_frame, dlg, expect_target, timeout=timeout)
+        return True
+
+    if expect_kind == "bottom_tab":
+        wait_for(
+            lambda: _is_bottom_tab_selected(main_frame, expect_target),
+            timeout=timeout,
+            interval=0.08,
+            description=f"bottom tab '{expect_target}' opened by menu action",
+        )
+        return True
+
+    if expect_kind == "dock":
+        wait_for(
+            lambda: (
+                (p := find_first(main_frame, role="panel", name=expect_target, max_depth=4)) is not None
+                and "showing" in get_state_names(p)
+            ),
+            timeout=timeout,
+            interval=0.08,
+            description=f"dock '{expect_target}' showing after menu action",
+        )
+        return True
+
+    raise AssertionError(f"Unsupported expect_kind: {expect_kind!r}")
 
 
 def _live_prereqs() -> tuple[bool, str]:
@@ -304,9 +475,13 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
     """Live AT-SPI2 tests for Find in Files search and Command Palette coverage."""
 
     session: GridLockSession
+    _prev_qpa: str | None = None
 
     @classmethod
     def setUpClass(cls) -> None:
+        cls._prev_qpa = os.environ.get("QT_QPA_PLATFORM")
+        if os.environ.get("DISPLAY") and shutil.which("xdotool"):
+            os.environ["QT_QPA_PLATFORM"] = "xcb"
         cls.session = GridLockSession(
             gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
             workspace=REPO_ROOT,
@@ -319,6 +494,10 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
     def tearDownClass(cls) -> None:
         if hasattr(cls, "session"):
             cls.session.__exit__(None, None, None)
+        if cls._prev_qpa is None:
+            os.environ.pop("QT_QPA_PLATFORM", None)
+        else:
+            os.environ["QT_QPA_PLATFORM"] = cls._prev_qpa
 
     def test_01_find_in_files_literal_regex_and_no_match(self) -> None:
         fif = _find_in_files_container(self.session.frame)
@@ -458,48 +637,162 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
             description="Command Palette full list restored",
         )
 
-        # Classify and exercise every safe command in the palette list
-        sel_iface = palette_list.querySelection()
+        # Classify all discovered palette commands (safe vs destructive/skipped)
         current_items = find_all(palette_list, role="list item", max_depth=2)
-        exercised_palette: list[str] = []
+        safe_palette: list[str] = []
         skipped_palette: list[tuple[str, str]] = []
-
-        for idx, item in enumerate(current_items):
+        for item in current_items:
             cmd_name = _safe_node_name(item)
             is_safe, reason = classify_palette_command(cmd_name)
-            if not is_safe:
+            if is_safe:
+                safe_palette.append(cmd_name)
+            else:
                 skipped_palette.append((cmd_name, reason))
-                continue
-            sel_iface.selectChild(idx)
-            invoke_action(item, "Toggle")
-            exercised_palette.append(cmd_name)
 
-        self.assertGreater(len(exercised_palette), 0)
+        self.assertGreater(len(safe_palette), 0)
         self.assertGreater(len(skipped_palette), 0)
 
-        # Dismiss Command Palette cleanly via ESC button
+        # Dismiss discovery pass cleanly before executing curated commands via Return
         invoke_action(esc_btn)
         wait_for(
-            lambda: all(
-                _safe_node_name(w) != "Search Everywhere"
-                for w in _safe_children(self.session.app)
-                if _safe_node_role(w).lower() == "dialog"
-            ),
+            lambda: _find_showing_secondary_dialog(self.session.app, self.session.frame, "Search Everywhere") is None,
             timeout=4.0,
             interval=0.1,
-            description="Command Palette dismissed",
+            description="Command Palette dismissed after discovery",
         )
 
-        # Exercise non-modal menu actions directly and dismiss any opened dialog cleanly
+        # Execute curated safe palette commands (perspectives, docks, dialogs) via real Return
+        # and strictly assert each command's observable UI side effect.
+        xdo = shutil.which("xdotool")
+        self.assertIsNotNone(xdo, "xdotool is required to execute Command Palette items via Return")
+        assert xdo is not None
+        self.assertTrue(
+            bool(os.environ.get("DISPLAY")),
+            "DISPLAY is required to execute Command Palette items via Return",
+        )
+
+        tb = find_first(self.session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+        self.assertIsNotNone(tb, "Main Toolbar not found")
+
+        def _open_palette_and_execute(cmd_name: str) -> None:
+            invoke_action(cp_item)
+            pdlg = wait_for(
+                lambda: _find_showing_secondary_dialog(self.session.app, self.session.frame, "Search Everywhere"),
+                timeout=5.0,
+                interval=0.08,
+                description=f"Command Palette opened for '{cmd_name}'",
+            )
+            fedit = next(
+                (t for t in find_all(pdlg, role="text", max_depth=6) if len(_safe_children(t)) <= 1),
+                None,
+            )
+            plist = find_first(pdlg, role="list", max_depth=6)
+            self.assertIsNotNone(fedit, f"Palette filter input missing for '{cmd_name}'")
+            self.assertIsNotNone(plist, f"Palette list missing for '{cmd_name}'")
+            set_text(fedit, cmd_name)
+            match_idx = wait_for(
+                lambda: next(
+                    (
+                        i
+                        for i, it in enumerate(find_all(plist, role="list item", max_depth=2))
+                        if _safe_node_name(it).strip().lower() == cmd_name.strip().lower()
+                    ),
+                    None,
+                ),
+                timeout=5.0,
+                interval=0.08,
+                description=f"Command Palette exact match for '{cmd_name}'",
+            )
+            plist.querySelection().selectChild(match_idx)
+            _activate_search_everywhere_window(self.session.pid, fedit)
+            subprocess.run([xdo, "key", "Return"], capture_output=True, text=True, shell=False, timeout=5, check=False)
+            wait_for(
+                lambda: _find_showing_secondary_dialog(self.session.app, self.session.frame, "Search Everywhere")
+                is None,
+                timeout=5.0,
+                interval=0.08,
+                description=f"Command Palette closed after Return on '{cmd_name}'",
+            )
+
+        executed_palette: list[str] = []
+        for cmd_name, effect_kind, effect_target in CURATED_PALETTE_EXECUTIONS:
+            is_safe, reason = classify_palette_command(cmd_name)
+            self.assertTrue(is_safe, f"Curated palette command '{cmd_name}' unexpectedly classified unsafe: {reason}")
+
+            if effect_kind == "bottom_tab" and _is_bottom_tab_selected(self.session.frame, effect_target):
+                other_tab = "Build" if effect_target.strip().lower() != "build" else "Find in Files"
+                select_bottom_tab(self.session.frame, other_tab, timeout=4.0, interval=0.05, press_interval=0.2)
+
+            before_dock_showing = False
+            if effect_kind == "dock_toggle":
+                bp_before = find_first(self.session.frame, role="panel", name=effect_target, max_depth=4)
+                before_dock_showing = bool(bp_before is not None and "showing" in get_state_names(bp_before))
+
+            _open_palette_and_execute(cmd_name)
+
+            if effect_kind == "perspective":
+                mode_btn = find_first(tb, role="check box", name=effect_target, max_depth=2)
+                self.assertIsNotNone(mode_btn, f"Toolbar perspective checkbox '{effect_target}' not found")
+                wait_for(
+                    lambda b=mode_btn: is_checked(b),
+                    timeout=5.0,
+                    interval=0.08,
+                    description=f"Perspective '{effect_target}' checked after palette Return '{cmd_name}'",
+                )
+            elif effect_kind == "bottom_tab":
+                wait_for(
+                    lambda t=effect_target: _is_bottom_tab_selected(self.session.frame, t),
+                    timeout=5.0,
+                    interval=0.08,
+                    description=f"Bottom tab '{effect_target}' selected after palette Return '{cmd_name}'",
+                )
+            elif effect_kind == "dock_toggle":
+                want_showing = not before_dock_showing
+                wait_for(
+                    lambda d=effect_target, want=want_showing: (
+                        bool(
+                            (p := find_first(self.session.frame, role="panel", name=d, max_depth=4)) is not None
+                            and "showing" in get_state_names(p)
+                        )
+                        == want
+                    ),
+                    timeout=5.0,
+                    interval=0.08,
+                    description=f"Dock '{effect_target}' showing={want_showing} after palette Return '{cmd_name}'",
+                )
+            elif effect_kind == "dialog":
+                opened_dlg = wait_for(
+                    lambda t=effect_target: _find_showing_secondary_dialog(self.session.app, self.session.frame, t),
+                    timeout=5.0,
+                    interval=0.08,
+                    description=f"Dialog '{effect_target}' opened after palette Return '{cmd_name}'",
+                )
+                _dismiss_dialog_node(self.session.app, self.session.frame, opened_dlg, effect_target, timeout=5.0)
+            else:
+                self.fail(f"Unknown curated effect kind: {effect_kind!r}")
+
+            executed_palette.append(cmd_name)
+
+        self.assertEqual(len(executed_palette), len(CURATED_PALETTE_EXECUTIONS))
+
+        # Exercise non-modal menu actions directly: strictly fail if any menu item is missing
+        # or fails to open its expected window/panel.
         exercised_dialogs: list[str] = []
-        for menu_name, item_name in SAFE_NONMODAL_MENU_PATHS:
+        for menu_name, item_name, expect_kind, expect_target in SAFE_NONMODAL_MENU_PATHS:
             top_menu = find_first(mb, role="menu item", name=menu_name, max_depth=2)
-            if top_menu is None:
-                continue
+            self.assertIsNotNone(top_menu, f"Required top-level menu '{menu_name}' is missing")
             action_item = find_first(top_menu, role="menu item", name=item_name, max_depth=4)
-            if action_item is None:
-                continue
-            ok_dialog = _trigger_and_dismiss_menu_action(self.session.app, self.session.frame, action_item)
+            self.assertIsNotNone(
+                action_item,
+                f"Required menu item '{menu_name} -> {item_name}' is missing",
+            )
+            ok_dialog = _trigger_and_dismiss_menu_action(
+                self.session.app,
+                self.session.frame,
+                action_item,
+                expect_kind=expect_kind,
+                expect_target=expect_target,
+            )
             self.assertTrue(ok_dialog, f"Failed to exercise non-modal menu action '{menu_name}: {item_name}'")
             exercised_dialogs.append(f"{menu_name}: {item_name}")
 
@@ -509,8 +802,9 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
 
         print(
             f"\n[Command Palette Coverage] discovered={len(all_names)} "
-            f"exercised_in_palette={len(exercised_palette)} "
-            f"exercised_dialogs={len(exercised_dialogs)} "
+            f"safe={len(safe_palette)} "
+            f"executed_via_return={len(executed_palette)} "
+            f"exercised_menus={len(exercised_dialogs)} "
             f"skipped={len(skipped_palette)}",
             flush=True,
         )

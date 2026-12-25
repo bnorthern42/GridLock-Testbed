@@ -115,14 +115,18 @@ def verify_popup_size_variant(
     large_bounds: Mapping[str, int | float],
     *,
     frame_bounds: Mapping[str, int | float] | None = None,
+    small_frame_bounds: Mapping[str, int | float] | None = None,
+    large_frame_bounds: Mapping[str, int | float] | None = None,
     tolerance: int = 16,
 ) -> dict[str, Any]:
-    """Verify Search Everywhere popup scales up between presets while staying inside frame bounds."""
+    """Verify Search Everywhere popup scales up between presets while staying inside its own frame bounds."""
     sw, sh = float(small_bounds["width"]), float(small_bounds["height"])
     lw, lh = float(large_bounds["width"]), float(large_bounds["height"])
     scaled_up = (lw > sw and lh >= sh) or (lw >= sw and lh > sh)
-    small_ok = _bounds_in_frame(small_bounds, frame_bounds, tolerance=tolerance) if frame_bounds else (sw > 0 and sh > 0)
-    large_ok = _bounds_in_frame(large_bounds, frame_bounds, tolerance=tolerance) if frame_bounds else (lw > 0 and lh > 0)
+    eff_small_frame = small_frame_bounds if small_frame_bounds is not None else frame_bounds
+    eff_large_frame = large_frame_bounds if large_frame_bounds is not None else frame_bounds
+    small_ok = _bounds_in_frame(small_bounds, eff_small_frame, tolerance=tolerance) if eff_small_frame else (sw > 0 and sh > 0)
+    large_ok = _bounds_in_frame(large_bounds, eff_large_frame, tolerance=tolerance) if eff_large_frame else (lw > 0 and lh > 0)
     return {
         "ok": bool(scaled_up and small_ok and large_ok),
         "scaled_up": bool(scaled_up),
@@ -219,28 +223,80 @@ def _open_toolbar_search_everywhere(session: GridLockSession, wid: str | None) -
     return dlg, filter_edit, palette_list, esc_btn
 
 
-def _dismiss_search_everywhere(session: GridLockSession, esc_btn: Any, *, use_escape_key: bool = False) -> None:
-    if use_escape_key and os.environ.get("DISPLAY") and shutil.which("xdotool"):
-        xdo = shutil.which("xdotool")
-        assert xdo is not None
-        subprocess.run([xdo, "key", "Escape"], capture_output=True, text=True, shell=False, timeout=5, check=False)
-        try:
-            wait_for(
-                lambda: _find_search_everywhere_dialog(session.app) is None,
-                timeout=2.0,
-                interval=0.06,
-                description="Search Everywhere dismissed via Escape",
+def _focus_search_everywhere_dialog(session: GridLockSession, dlg: Any | None = None) -> None:
+    """Activate the Search Everywhere dialog window and focus its filter input before sending key events."""
+    xdo = shutil.which("xdotool")
+    if xdo and os.environ.get("DISPLAY") and session.pid:
+        wproc = subprocess.run(
+            [xdo, "search", "--onlyvisible", "--pid", str(session.pid)],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=4.0,
+            check=False,
+        )
+        wids = [w.strip() for w in (wproc.stdout or "").splitlines() if w.strip().isdigit()]
+        se_wid: str | None = None
+        for wid in wids:
+            wn = subprocess.run(
+                [xdo, "getwindowname", wid],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=3.0,
+                check=False,
             )
-            return
-        except TimeoutError:
-            pass
+            if "search everywhere" in (wn.stdout or "").lower():
+                se_wid = wid
+                break
+        if se_wid is None and wids:
+            se_wid = wids[-1]
+        if se_wid:
+            subprocess.run(
+                [xdo, "windowactivate", "--sync", se_wid],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=4.0,
+                check=False,
+            )
+            time.sleep(0.06)
+    target_dlg = dlg or _find_search_everywhere_dialog(session.app)
+    if target_dlg is not None:
+        fedit = next(
+            (t for t in find_all(target_dlg, role="text", max_depth=6) if len(_safe_children(t)) <= 1),
+            None,
+        )
+        if fedit is not None:
+            try:
+                fedit.queryComponent().grabFocus()
+            except Exception:
+                pass
+            time.sleep(0.05)
+
+
+def _dismiss_search_everywhere(session: GridLockSession, esc_btn: Any, *, use_escape_key: bool = False) -> None:
+    if use_escape_key:
+        xdo = shutil.which("xdotool")
+        if not (xdo and os.environ.get("DISPLAY")):
+            raise AssertionError("use_escape_key=True requires DISPLAY and xdotool (no ESC button fallback)")
+        _focus_search_everywhere_dialog(session)
+        subprocess.run([xdo, "key", "Escape"], capture_output=True, text=True, shell=False, timeout=5, check=False)
+        wait_for(
+            lambda: _find_search_everywhere_dialog(session.app) is None,
+            timeout=3.0,
+            interval=0.06,
+            description="Search Everywhere dismissed via Escape key",
+        )
+        return
+
     if _find_search_everywhere_dialog(session.app) is not None and is_enabled(esc_btn):
         invoke_action(esc_btn)
     wait_for(
         lambda: _find_search_everywhere_dialog(session.app) is None,
         timeout=4.0,
         interval=0.08,
-        description="Search Everywhere dialog closed",
+        description="Search Everywhere dialog closed via ESC button",
     )
 
 
@@ -458,7 +514,7 @@ class TestGuiSearchEverywhereLive(unittest.TestCase):
             (ws_dir / "sample.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
 
             measured: dict[str, dict[str, int]] = {}
-            frame_bounds: dict[str, int] = {}
+            frame_bounds_by_preset: dict[str, dict[str, int]] = {}
 
             for label, preset in (("small", "small"), ("xlarge", "xlarge")):
                 cfg_dir = tmp_path / f"cfg_{label}"
@@ -474,7 +530,7 @@ class TestGuiSearchEverywhereLive(unittest.TestCase):
                     if wid:
                         _resize_x11_window(wid, 1440, 900)
                         time.sleep(0.25)
-                    frame_bounds = _node_bounds(sess.frame)
+                    frame_bounds_by_preset[label] = _node_bounds(sess.frame)
                     dlg, _edit, _plist, esc_btn = _open_toolbar_search_everywhere(sess, wid)
                     time.sleep(0.15)
                     measured[label] = _node_bounds(dlg)
@@ -484,12 +540,14 @@ class TestGuiSearchEverywhereLive(unittest.TestCase):
             res = verify_popup_size_variant(
                 measured["small"],
                 measured["xlarge"],
-                frame_bounds=frame_bounds,
+                small_frame_bounds=frame_bounds_by_preset["small"],
+                large_frame_bounds=frame_bounds_by_preset["xlarge"],
             )
             self.assertTrue(
                 res["ok"],
-                f"Expected xlarge popup > small popup and both within frame {frame_bounds}, got {res} "
-                f"(small={measured['small']}, xlarge={measured['xlarge']})",
+                f"Expected xlarge popup > small popup and each within its own session frame "
+                f"(small_frame={frame_bounds_by_preset['small']}, xlarge_frame={frame_bounds_by_preset['xlarge']}), "
+                f"got {res} (small={measured['small']}, xlarge={measured['xlarge']})",
             )
             self._rows.append(
                 {
