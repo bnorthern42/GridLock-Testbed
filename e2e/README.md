@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (25 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (26 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 25-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 26-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 25-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 26-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/25] Running ..."]
+    B --> C["Emit live progress: [i/26] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 25 Sequential GUI Test Suites"]
+    D --> E["Execute 26 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (25 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (26 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -568,6 +568,24 @@ flowchart TD
     S2 --> FM["Save unformatted C file with format_on_save=true -> verify disk formatting normalized"]
     FM --> OPT["Phase 3: Auto-detect rust-analyzer, zls, ols -> smoke-check installed or explicitly SKIP missing"]
     OPT --> CR["Phase 4: SIGKILL child clangd -> assert new PID restarts cleanly; test nonexistent clangd_path fallback"]
+```
+
+</details>
+
+<details>
+<summary><strong>26. <code>test_gui_workspace_trust.py</code> - Workspace Plugin SHA-256 Trust Gate &amp; Config-Dir Precedence</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_workspace_trust_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_workspace_trust.py
+```
+
+```mermaid
+flowchart TD
+    B["Compile harmless ELF constructor probe .gridlock/plugins/libtrust_probe.so in temp workspace"] --> U["Untrusted launch (empty trust table) -> assert ELF ctor blocked (0 sentinel)"]
+    U --> M["SHA-256 mismatch launch -> assert tampered digest blocked (0 sentinel)"]
+    M --> T["Trusted launch (canonical path + exact SHA-256 in [plugins.trusted_workspace_binaries]) -> assert sentinel written"]
+    T --> P["Config-dir precedence sweep: --config-dir (small) > GRIDLOCK_CONFIG_DIR (medium) > GRIDLOCK_TEST_CONFIG_DIR (xlarge)"]
 ```
 
 </details>
