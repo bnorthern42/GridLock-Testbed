@@ -743,6 +743,27 @@ flowchart TD
 
 </details>
 
+<details>
+<summary><strong>35. <code>test_gui_mcp_server.py</code> - Headless <code>--mcp-stdio</code> JSON-RPC 2.0 &amp; Loopback SSE Anti-DNS-Rebinding</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_mcp_server_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_mcp_server.py
+```
+
+```mermaid
+flowchart TD
+    S["Spawn headless gridlock --mcp-stdio (ReadOnly)"] --> I["initialize (2025-03-26) + tools/list (11 tools) + resources/list & read (4 gridlock:// URIs)"]
+    I --> RO["Assert ReadOnly rejects set_breakpoint, remove_breakpoint, step_execution & mutating eval (-32003)"]
+    RO --> RW["Relaunch --mcp-stdio --mcp-allow-write on c17_demo -> verify write tools succeed & 0 orphan PIDs"]
+    RW --> G["Launch GUI -> toggle Tools -> Enable Localhost MCP Server (127.0.0.1 SSE)"]
+    G --> H["GET 127.0.0.1:7331 /health & /discover + POST /message -> HTTP 200"]
+    H --> D["Spoof Host: evil.example & Origin: http://evil.example -> assert HTTP 403"]
+    D --> C["Toggle MCP server off -> verify port 7331 closed & 0 orphan PIDs"]
+```
+
+</details>
+
 ## 4. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
 
 Full WebDriver/Appium headless Wayland E2E scaffold for `selenium-webdriver-at-spi` and `kwin_wayland`. See [selenium_atspi/README.md](selenium_atspi/README.md).
