@@ -12,8 +12,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.test_gui_catchpoints_and_timepoints import (  # noqa: E402
+    detect_catchpoint_stop_reason,
     discover_timepoint_actions,
     format_catchpoint_timepoint_report,
+    parse_gdb_int_value,
     verify_catchpoint_entry_present,
 )
 
@@ -118,6 +120,16 @@ class TestGuiCatchpointsAndTimepointsOffline(unittest.TestCase):
         self.assertIn("Process Checkpoints", table)
         self.assertIn("SKIP", table)
         self.assertEqual(len(table.splitlines()), 5)
+
+    def test_parse_gdb_int_value_and_catchpoint_stop_reason_detection(self) -> None:
+        self.assertEqual(parse_gdb_int_value("$1 = 111\n$2 = 999\n"), 999)
+        self.assertEqual(parse_gdb_int_value("[Rank 0] $3 = 111\n"), 111)
+        self.assertIsNone(parse_gdb_int_value("No symbol in current context."))
+
+        self.assertTrue(detect_catchpoint_stop_reason("Program received signal SIGUSR1, User defined signal 1.", ("sigusr1",)))
+        self.assertTrue(detect_catchpoint_stop_reason("Catchpoint 2 (exception thrown), __cxa_throw ()", ("__cxa_throw", "throw")))
+        self.assertTrue(detect_catchpoint_stop_reason("Catchpoint 3 (call to syscall mmap)", ("mmap",)))
+        self.assertFalse(detect_catchpoint_stop_reason("Breakpoint 1, main ()", ("sigusr1", "mmap")))
 
 
 if __name__ == "__main__":

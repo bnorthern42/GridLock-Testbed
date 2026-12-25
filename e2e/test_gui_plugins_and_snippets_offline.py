@@ -16,6 +16,8 @@ from e2e.test_gui_plugins_and_snippets import (  # noqa: E402
     create_temp_lua_workspace,
     detect_hot_reload_banner,
     verify_plugin_reports_accessible,
+    verify_snippet_expansion_result,
+    verify_snippet_in_toml,
 )
 
 
@@ -127,6 +129,14 @@ class TestGuiPluginsAndSnippetsOffline(unittest.TestCase):
 
         sb_empty = _MockNode("", "status bar", [])
         self.assertIsNone(detect_hot_reload_banner(sb_empty))
+
+    def test_snippet_toml_and_expansion_verifiers(self) -> None:
+        sample_toml = '[[snippets]]\ntrigger = "gle2ex"\nname = "Custom"\nbody = "int v = 4242;"\n'
+        self.assertTrue(verify_snippet_in_toml(sample_toml, "gle2ex"))
+        self.assertFalse(verify_snippet_in_toml(sample_toml, "other_trig"))
+
+        self.assertTrue(verify_snippet_expansion_result("int main() {\n  int e2e_expanded_var = 4242;\n}\n", "e2e_expanded_var = 4242"))
+        self.assertFalse(verify_snippet_expansion_result("int main() { return 0; }\n", "e2e_expanded_var = 4242"))
 
 
 if __name__ == "__main__":

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 E2E_DIR = Path(__file__).resolve().parent
 REPO_ROOT = E2E_DIR.parent
@@ -84,6 +87,36 @@ SAFE_NONMODAL_MENU_PATHS: tuple[tuple[str, str], ...] = (
     ("Tools", "Programmer's Calculator..."),
     ("Tools", "UI Control Showcase"),
 )
+
+
+TMP_SAFE_PALETTE_PREFIXES: tuple[str, ...] = (
+    "edit: replace in files",
+    "file: save",
+    "view: reset default window layout",
+    "edit: toggle comment",
+)
+
+
+def classify_tmp_safe_palette_command(name: str) -> bool:
+    """Return True for destructive-in-real-repo commands that are safe inside an isolated /tmp workspace."""
+    low = str(name or "").strip().lower()
+    if not low:
+        return False
+    for forbidden in ("exit", "restart", "hot-reload", "push", "pull", "fetch", "clone ", "delete"):
+        if forbidden in low:
+            return False
+    return any(low.startswith(pref) for pref in TMP_SAFE_PALETTE_PREFIXES)
+
+
+def verify_workspace_replacement(files: Sequence[str | Path], old_token: str, new_token: str) -> None:
+    """Assert every file contains new_token and zero occurrences of old_token after Replace in Files."""
+    for f in files:
+        p = Path(f)
+        content = p.read_text(encoding="utf-8", errors="replace")
+        if old_token in content:
+            raise AssertionError(f"Expected '{old_token}' replaced in {p.name}, still present")
+        if new_token not in content:
+            raise AssertionError(f"Expected '{new_token}' written into {p.name}, not found")
 
 
 def classify_palette_command(name: str) -> tuple[bool, str]:
@@ -481,6 +514,258 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
             f"skipped={len(skipped_palette)}",
             flush=True,
         )
+
+    def test_03_find_filters_click_jump_replace_in_files_and_tmp_palette(self) -> None:
+        """Verify Match Case, Whole Word, glob filter, click-to-jump, Replace All, and tmp-safe palette actions."""
+        if not shutil.which("xdotool"):
+            self.skipTest("xdotool is required for click-to-jump and non-blocking Replace All click")
+
+        import pyatspi  # type: ignore[import-not-found]
+        from e2e.test_gui_chrome_and_menus import _find_x11_window_id
+
+        saved_qpa = os.environ.get("QT_QPA_PLATFORM")
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+        try:
+            with tempfile.TemporaryDirectory(prefix="gl_search_tmp_") as td:
+                root = Path(td).resolve()
+                ws = root / "ws"
+                cfg = root / "cfg"
+                ws.mkdir()
+                cfg.mkdir()
+
+                alpha_c = ws / "alpha.c"
+                beta_h = ws / "beta.h"
+                notes_txt = ws / "notes.txt"
+                alpha_c.write_text(
+                    "/* alpha */\n"
+                    "int AlphaToken = 1;\n"
+                    "int alphaToken = 2; /* OLD_REPLACE_ME */\n"
+                    "int AlphaTokenExtra = 3;\n",
+                    encoding="utf-8",
+                )
+                beta_h.write_text(
+                    "/* header */\n"
+                    "#define HDR_VAL AlphaToken /* OLD_REPLACE_ME */\n",
+                    encoding="utf-8",
+                )
+                notes_txt.write_text(
+                    "AlphaToken note with OLD_REPLACE_ME\n",
+                    encoding="utf-8",
+                )
+
+                with GridLockSession(
+                    gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
+                    workspace=ws,
+                    extra_args=["--config-dir", str(cfg)],
+                    timeout=15.0,
+                    artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                ) as s:
+                    wid = _find_x11_window_id(s.pid or 0)
+                    if wid:
+                        subprocess.run(["xdotool", "windowactivate", "--sync", wid], check=False)
+                        time.sleep(0.15)
+
+                    fif = _find_in_files_container(s.frame)
+                    fif_root = fif["root"]
+                    query_edit = fif["query_edit"]
+                    find_btn = fif["find_btn"]
+                    match_case = fif["match_case"]
+                    whole_word = fif["whole_word"]
+                    regex_chk = fif["regex"]
+                    tree = fif["tree"]
+
+                    # Locate Replace input (text[1]) and Include globs input (text[2]) inside Find in Files root
+                    all_edits = [e for e in find_all(fif_root, role="text", max_depth=5) if "editable" in get_state_names(e)]
+                    self.assertGreaterEqual(len(all_edits), 3, f"Expected query, replace, and glob inputs, got {len(all_edits)}")
+                    replace_edit = all_edits[1]
+                    glob_edit = all_edits[2]
+                    replace_all_btn = find_first(fif_root, role="button", name="Replace All", max_depth=5)
+                    self.assertIsNotNone(replace_all_btn, "Replace All button missing in Find in Files")
+
+                    def _set_opt(chk: Any, want: bool, desc: str) -> None:
+                        if is_checked(chk) != want:
+                            invoke_action(chk, "Press")
+                            wait_for(lambda: is_checked(chk) == want, timeout=2.0, interval=0.05, description=desc)
+
+                    _set_opt(regex_chk, False, "regex off")
+
+                    # 1. Match Case ON: 'AlphaToken' matches AlphaToken and excludes lowercase 'alphaToken'
+                    _set_opt(match_case, True, "Match Case ON")
+                    _set_opt(whole_word, False, "Whole Word OFF")
+                    set_text(glob_edit, "")
+                    submit_find_in_files_query(query_edit, find_btn, "AlphaToken")
+                    case_hits = wait_for(
+                        lambda: verify_search_results(tree, expect_matches=True),
+                        timeout=8.0,
+                        interval=0.15,
+                        description="Match Case AlphaToken hits",
+                    )
+                    self.assertFalse(
+                        any("alphaToken" in h for h in case_hits),
+                        f"Match Case ON should exclude 'alphaToken', got: {case_hits}",
+                    )
+
+                    # 2. Match Whole Word ON: 'AlphaToken' excludes 'AlphaTokenExtra'
+                    _set_opt(whole_word, True, "Whole Word ON")
+                    submit_find_in_files_query(query_edit, find_btn, "AlphaToken")
+                    word_hits = wait_for(
+                        lambda: (
+                            h
+                            if (h := verify_search_results(tree, expect_matches=True))
+                            and not any("AlphaTokenExtra" in x for x in h)
+                            else None
+                        ),
+                        timeout=8.0,
+                        interval=0.15,
+                        description="Match Whole Word excludes AlphaTokenExtra",
+                    )
+                    self.assertTrue(any("AlphaToken" in h for h in word_hits))
+
+                    # 3. Glob filter '*.c': matches ONLY alpha.c (excludes beta.h and notes.txt)
+                    set_text(glob_edit, "*.c")
+                    submit_find_in_files_query(query_edit, find_btn, "AlphaToken")
+                    glob_hits = wait_for(
+                        lambda: (
+                            h
+                            if (h := verify_search_results(tree, expect_matches=True))
+                            and any("alpha.c" in x for x in h)
+                            and not any("beta.h" in x or "notes.txt" in x for x in h)
+                            else None
+                        ),
+                        timeout=8.0,
+                        interval=0.15,
+                        description="Glob filter *.c matches only alpha.c",
+                    )
+                    self.assertTrue(any("alpha.c" in h for h in glob_hits))
+
+                    # 4. Click/activate a search match row in alpha.c -> verify editor opens alpha.c!
+                    match_cell = next(
+                        (
+                            c
+                            for c in find_all(tree, role="table cell", max_depth=4)
+                            if "AlphaToken" in _safe_node_name(c) and "showing" in get_state_names(c)
+                        ),
+                        None,
+                    )
+                    self.assertIsNotNone(match_cell, "Showing match cell in Find in Files tree not found")
+                    cbb = match_cell.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                    tbb = tree.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                    cx = int(cbb.x + min(40, max(10, cbb.width // 3)))
+                    cy = int(max(tbb.y + 32, cbb.y + cbb.height // 2))
+                    subprocess.run(["xdotool", "mousemove", str(cx), str(cy), "click", "--repeat", "2", "--delay", "50", "1"], check=False)
+                    time.sleep(0.15)
+                    subprocess.run(["xdotool", "key", "Return"], check=False)
+
+                    wait_for(
+                        lambda: any(
+                            "alpha.c" in _safe_node_name(tab)
+                            for tab in find_all(s.frame, role="page tab", max_depth=8)
+                        ),
+                        timeout=5.0,
+                        interval=0.1,
+                        description="Editor opened alpha.c after clicking Find in Files match",
+                    )
+
+                    # 5. Replace in Files (Replace All) across all 3 temp workspace files
+                    set_text(glob_edit, "")
+                    _set_opt(match_case, False, "Match Case OFF")
+                    _set_opt(whole_word, False, "Whole Word OFF")
+                    set_text(replace_edit, "NEW_REPLACED_OK")
+                    submit_find_in_files_query(query_edit, find_btn, "OLD_REPLACE_ME")
+                    wait_for(
+                        lambda: is_enabled(replace_all_btn)
+                        and any("OLD_REPLACE_ME" in h for h in verify_search_results(tree, expect_matches=True))
+                        and any("notes.txt" in h for h in verify_search_results(tree, expect_matches=True)),
+                        timeout=8.0,
+                        interval=0.15,
+                        description="OLD_REPLACE_ME matches across all 3 files ready for Replace All",
+                    )
+                    rbb = replace_all_btn.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                    subprocess.run(
+                        ["xdotool", "mousemove", str(int(rbb.x + rbb.width // 2)), str(int(rbb.y + rbb.height // 2)), "click", "1"],
+                        check=False,
+                    )
+                    confirm_dlg = wait_for(
+                        lambda: next(
+                            (
+                                w
+                                for w in _safe_children(s.app)
+                                if _safe_node_role(w).lower() in ("dialog", "alert")
+                                and "replace" in _safe_node_name(w).lower()
+                            ),
+                            None,
+                        ),
+                        timeout=5.0,
+                        interval=0.1,
+                        description="Confirm Replace All dialog",
+                    )
+                    yes_btn = find_first(confirm_dlg, role="button", name="Yes", max_depth=6)
+                    self.assertIsNotNone(yes_btn, "Yes button missing in Confirm Replace All dialog")
+                    invoke_action(yes_btn, "Press")
+
+                    wait_for(
+                        lambda: all(
+                            "NEW_REPLACED_OK" in p.read_text(encoding="utf-8", errors="replace")
+                            and "OLD_REPLACE_ME" not in p.read_text(encoding="utf-8", errors="replace")
+                            for p in (alpha_c, beta_h, notes_txt)
+                        ),
+                        timeout=8.0,
+                        interval=0.15,
+                        description="Replace All updated alpha.c, beta.h, and notes.txt on disk",
+                    )
+                    verify_workspace_replacement([alpha_c, beta_h, notes_txt], "OLD_REPLACE_ME", "NEW_REPLACED_OK")
+
+                    # 6. Exercise safe-in-/tmp Command Palette actions in this isolated temp workspace
+                    mb = find_first(s.frame, role="menu bar", max_depth=3)
+                    view_menu = find_first(mb, role="menu item", name="View", max_depth=2)
+                    cp_item = find_first(view_menu, role="menu item", name="Command Palette...", max_depth=4)
+                    self.assertIsNotNone(cp_item)
+
+                    exercised_tmp: list[str] = []
+                    for cmd_query in ("Edit: Replace in Files...", "View: Reset Default Window Layout"):
+                        self.assertTrue(classify_tmp_safe_palette_command(cmd_query))
+                        invoke_action(cp_item)
+                        dlg = wait_for(
+                            lambda: next(
+                                (
+                                    w
+                                    for w in _safe_children(s.app)
+                                    if _safe_node_role(w).lower() == "dialog" and _safe_node_name(w) == "Search Everywhere"
+                                ),
+                                None,
+                            ),
+                            timeout=5.0,
+                            interval=0.1,
+                            description=f"Command Palette for {cmd_query}",
+                        )
+                        fedit = next((t for t in find_all(dlg, role="text", max_depth=6) if len(_safe_children(t)) <= 1), None)
+                        plist = find_first(dlg, role="list", max_depth=6)
+                        self.assertIsNotNone(fedit)
+                        self.assertIsNotNone(plist)
+                        set_text(fedit, cmd_query)
+                        wait_for(
+                            lambda q=cmd_query: any(
+                                q.lower() in _safe_node_name(it).lower()
+                                for it in find_all(plist, role="list item", max_depth=2)
+                            ),
+                            timeout=4.0,
+                            interval=0.1,
+                            description=f"Palette narrowed to {cmd_query}",
+                        )
+                        fedit.queryComponent().grabFocus()
+                        time.sleep(0.08)
+                        subprocess.run(["xdotool", "key", "Return"], check=False)
+                        time.sleep(0.25)
+                        _dismiss_extra_dialogs(s.app, s.frame)
+                        exercised_tmp.append(cmd_query)
+
+                    self.assertEqual(len(exercised_tmp), 2)
+                    self.assertIsNotNone(find_first(s.frame, role="tool bar", name="Main Toolbar", max_depth=3))
+        finally:
+            if saved_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = saved_qpa
 
 
 if __name__ == "__main__":

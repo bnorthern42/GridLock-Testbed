@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,10 +15,12 @@ if str(REPO_ROOT) not in sys.path:
 from e2e.test_gui_search_and_palette import (  # noqa: E402
     _find_in_files_container,
     classify_palette_command,
+    classify_tmp_safe_palette_command,
     filter_palette_items,
     read_node_text,
     submit_find_in_files_query,
     verify_search_results,
+    verify_workspace_replacement,
 )
 
 
@@ -235,6 +238,23 @@ class TestGuiSearchAndPaletteOffline(unittest.TestCase):
         self.assertIs(res["find_btn"], find_btn)
         self.assertIs(res["query_edit"], query_edit)
         self.assertIs(res["tree"], tree)
+
+    def test_tmp_safe_palette_classification_and_workspace_replacement_check(self) -> None:
+        self.assertTrue(classify_tmp_safe_palette_command("Edit: Replace in Files..."))
+        self.assertTrue(classify_tmp_safe_palette_command("View: Reset Default Window Layout"))
+        self.assertFalse(classify_tmp_safe_palette_command("File: Exit"))
+        self.assertFalse(classify_tmp_safe_palette_command("VCS: Push"))
+
+        with tempfile.TemporaryDirectory(prefix="gl_repl_off_") as td:
+            p1 = Path(td) / "a.c"
+            p2 = Path(td) / "b.h"
+            p1.write_text("int NEW_TOK = 1;\n", encoding="utf-8")
+            p2.write_text("#define X NEW_TOK\n", encoding="utf-8")
+            verify_workspace_replacement([p1, p2], "OLD_TOK", "NEW_TOK")
+
+            p2.write_text("#define X OLD_TOK\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                verify_workspace_replacement([p1, p2], "OLD_TOK", "NEW_TOK")
 
 
 if __name__ == "__main__":
