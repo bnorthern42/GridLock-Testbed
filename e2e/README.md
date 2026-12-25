@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (33 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (34 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 33-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 34-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 33-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 34-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/33] Running ..."]
+    B --> C["Emit live progress: [i/34] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 33 Sequential GUI Test Suites"]
+    D --> E["Execute 34 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (33 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (34 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -720,6 +720,25 @@ flowchart TD
     W --> H["Sweep QT_SCALE_FACTOR=1.5 & 2.0 -> assert positive bounds & responsive chrome"]
     H --> C["Verify CLI matrix: --help, --version, unknown flag rc!=0, --headless --snapshot PNG & positional file/dir args"]
     C --> P["Check optional GRIDLOCK_APPIMAGE / GRIDLOCK_DEB_BIN smoke (or explicit SKIP)"]
+```
+
+</details>
+
+<details>
+<summary><strong>34. <code>test_gui_xdg_and_cache_pruning.py</code> - XDG State/Cache Separation, Stale Cache Pruning &amp; Zero <code>~/.config</code> Leaks</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_xdg_and_cache_pruning_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_xdg_and_cache_pruning.py
+```
+
+```mermaid
+flowchart TD
+    S["Snapshot real ~/.config/ top-level entries"] --> X["Set isolated temp XDG_CONFIG_HOME, XDG_STATE_HOME & XDG_CACHE_HOME"]
+    X --> P["Seed stale versioned .qss & duplicate .colorscheme hash files in $XDG_CACHE_HOME/gridlock/"]
+    P --> R["Launch GridLock -> debug c17_demo & run GDB cmd -> close via File -> Exit"]
+    R --> A["Audit $XDG_STATE_HOME/gridlock/ (state.toml, gdb_history) & $XDG_CACHE_HOME/gridlock/ (acss, clangd_xdg)"]
+    A --> L["Verify stale .qss pruned & assert 0 newly leaked entries under real ~/.config/"]
 ```
 
 </details>
