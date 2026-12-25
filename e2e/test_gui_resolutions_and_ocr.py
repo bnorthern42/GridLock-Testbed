@@ -56,7 +56,6 @@ KNOWN_DOCKS: tuple[str, ...] = (
     "Watch",
     "Symbols",
     "Server Rack",
-    "Plugin Reports",
     "Variables",
     "Breakpoints",
     "Call Stack",

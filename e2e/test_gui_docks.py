@@ -42,7 +42,6 @@ EXPECTED_DOCK_HEADERS: list[tuple[str, str, str, str]] = [
     ("Watch", "WATCH", "Pop Out Watch", "Close WATCH"),
     ("Symbols", "SYMBOLS / STRINGS", "Pop Out Symbols / Strings", "Close SYMBOLS / STRINGS"),
     ("Server Rack", "SERVER RACK", "Pop Out Server Rack", "Close SERVER RACK"),
-    ("Plugin Reports", "PLUGIN REPORTS", "Pop Out Plugin Reports", "Close PLUGIN REPORTS"),
     ("Variables", "VARIABLES", "Pop Out Variables", "Close VARIABLES"),
     ("Breakpoints", "BREAKPOINTS", "Pop Out Breakpoints", "Close BREAKPOINTS"),
     ("Call Stack", "CALL STACK", "Pop Out Call Stack", "Close CALL STACK"),
@@ -264,21 +263,32 @@ class TestGuiDocksLive(unittest.TestCase):
     """Live AT-SPI2 tests exercising GridLock left and side docks."""
 
     session: GridLockSession
+    _cfg_tmp: tempfile.TemporaryDirectory[str]
 
     @classmethod
     def setUpClass(cls) -> None:
+        cls._cfg_tmp = tempfile.TemporaryDirectory(prefix="gridlock-docks-cfg-")
         cls.session = GridLockSession(
             gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
             workspace=REPO_ROOT,
+            extra_args=["--config-dir", cls._cfg_tmp.name],
             timeout=15.0,
             artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
         )
-        cls.session.__enter__()
+        try:
+            cls.session.__enter__()
+        except Exception:
+            cls._cfg_tmp.cleanup()
+            raise
 
     @classmethod
     def tearDownClass(cls) -> None:
-        if hasattr(cls, "session"):
-            cls.session.__exit__(None, None, None)
+        try:
+            if hasattr(cls, "session"):
+                cls.session.__exit__(None, None, None)
+        finally:
+            if hasattr(cls, "_cfg_tmp"):
+                cls._cfg_tmp.cleanup()
 
     def test_01_project_files_dock_tabs_and_filter(self) -> None:
         controls = check_project_files_dock(self.session.frame)

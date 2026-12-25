@@ -15,7 +15,7 @@ if str(REPO_ROOT) not in sys.path:
 from e2e.test_gui_plugins_and_snippets import (  # noqa: E402
     create_temp_lua_workspace,
     detect_hot_reload_banner,
-    verify_plugin_reports_accessible,
+    verify_plugins_menu_accessible,
     verify_snippet_expansion_result,
     verify_snippet_in_toml,
 )
@@ -68,7 +68,7 @@ class _MockNode:
 
 
 class TestGuiPluginsAndSnippetsOffline(unittest.TestCase):
-    """Validates temp Lua/snippet workspace creation, Plugin Reports check, and Hot-Reload banner detection."""
+    """Validates temp Lua/snippet workspace creation, Plugins submenu check, and Hot-Reload banner detection."""
 
     def test_create_temp_lua_workspace_writes_valid_and_malformed_lua(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-lua-ws-") as tmp:
@@ -86,23 +86,29 @@ class TestGuiPluginsAndSnippetsOffline(unittest.TestCase):
             bad_lua = bad["init_lua"].read_text(encoding="utf-8")
             self.assertIn("{{{", bad_lua)
 
-    def test_verify_plugin_reports_accessible_passes_and_rejects_incomplete_panel(self) -> None:
-        panel = _MockNode(
-            "Plugin Reports",
-            "panel",
+    def test_verify_plugins_menu_accessible_passes_and_rejects_missing_manage_item(self) -> None:
+        plugins_sub = _MockNode(
+            "Plugins",
+            "menu item",
             [
-                _MockNode("Pop Out Plugin Reports", "button"),
-                _MockNode("PLUGIN REPORTS", "label"),
-                _MockNode("Close PLUGIN REPORTS", "button"),
+                _MockNode(
+                    "",
+                    "popup menu",
+                    [
+                        _MockNode("Manage Plugins...", "menu item"),
+                    ],
+                )
             ],
         )
-        info = verify_plugin_reports_accessible(panel)
-        self.assertEqual(info["pop_out"].name, "Pop Out Plugin Reports")
-        self.assertEqual(info["close"].name, "Close PLUGIN REPORTS")
+        info = verify_plugins_menu_accessible(plugins_sub)
+        self.assertEqual(info["manage_plugins"].name, "Manage Plugins...")
 
-        broken = _MockNode("Plugin Reports", "panel", [_MockNode("PLUGIN REPORTS", "label")])
+        broken = _MockNode("Plugins", "menu item", [_MockNode("", "popup menu", [])])
         with self.assertRaises(AssertionError):
-            verify_plugin_reports_accessible(broken)
+            verify_plugins_menu_accessible(broken)
+
+        with self.assertRaises(AssertionError):
+            verify_plugins_menu_accessible(None)
 
     def test_detect_hot_reload_banner_returns_only_hot_reload_button(self) -> None:
         sb_with_banner = _MockNode(

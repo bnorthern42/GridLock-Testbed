@@ -14,6 +14,7 @@ import os
 import platform
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Mapping
@@ -202,6 +203,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Lightweight pyatspi GUI smoke runner for GridLock")
     parser.add_argument("--gridlock", default=None, help="Path to GridLock binary")
     parser.add_argument("--workspace", default=None, help="Workspace path passed to GridLock")
+    parser.add_argument(
+        "--config-dir",
+        default=None,
+        help="Isolated GridLock config directory (defaults to an auto-cleaned temporary directory)",
+    )
     parser.add_argument("--timeout", type=float, default=15.0, help="AT-SPI discovery timeout (seconds)")
     parser.add_argument("--max-depth", type=int, default=6, help="Max widget tree dump depth")
     parser.add_argument("--db", default=None, help="SQLite DB path (default: qa_results/results.db)")
@@ -254,14 +260,23 @@ def main(argv: list[str] | None = None) -> int:
         stderr_lines.append(f"[pyatspi_smoke] FAIL: GridLock binary missing or not executable: {gridlock_bin or '(unset)'}")
     else:
         proc: subprocess.Popen[str] | None = None
+        tmp_cfg_dir: tempfile.TemporaryDirectory[str] | None = None
         launch_env = {
             **os.environ,
             "QT_LINUX_ACCESSIBILITY_ALWAYS_ON": "1",
         }
         try:
-            stdout_lines.append(f"[pyatspi_smoke] Launching {gridlock_bin} against {workspace}")
+            if args.config_dir:
+                effective_cfg = Path(args.config_dir).resolve()
+                effective_cfg.mkdir(parents=True, exist_ok=True)
+            else:
+                tmp_cfg_dir = tempfile.TemporaryDirectory(prefix="gridlock-smoke-cfg-")
+                effective_cfg = Path(tmp_cfg_dir.name)
+            stdout_lines.append(
+                f"[pyatspi_smoke] Launching {gridlock_bin} against {workspace} (--config-dir {effective_cfg})"
+            )
             proc = subprocess.Popen(
-                [gridlock_bin, str(workspace)],
+                [gridlock_bin, str(workspace), "--config-dir", str(effective_cfg)],
                 cwd=str(workspace),
                 env=launch_env,
                 stdout=subprocess.PIPE,
@@ -308,6 +323,8 @@ def main(argv: list[str] | None = None) -> int:
                         stderr_lines.append(err_tail.strip())
                 except Exception:
                     pass
+            if tmp_cfg_dir is not None:
+                tmp_cfg_dir.cleanup()
 
     duration_ms = int((time.monotonic() - t0) * 1000)
     stdout_text = "\n".join(line for line in stdout_lines if line)

@@ -219,14 +219,16 @@ class TestGuiHpcExecutionLive(unittest.TestCase):
     """Live AT-SPI2 end-to-end debugging tests for OpenMP and MPI fixtures in GridLock."""
 
     def test_01_workspace_target_combo_lists_hpc_fixtures(self) -> None:
-        with GridLockSession(
-            gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
-            workspace=REPO_ROOT,
-            timeout=15.0,
-            artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
-        ) as session:
-            verify_target_present(session.frame, "hpc_c_omp_parallel (build/bin)")
-            verify_target_present(session.frame, "hpc_c_mpi_halo (build/bin)")
+        with tempfile.TemporaryDirectory(prefix="gridlock-hpc-combo-cfg-") as cfg_dir:
+            with GridLockSession(
+                gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
+                workspace=REPO_ROOT,
+                extra_args=["--config-dir", cfg_dir],
+                timeout=15.0,
+                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+            ) as session:
+                verify_target_present(session.frame, "hpc_c_omp_parallel (build/bin)")
+                verify_target_present(session.frame, "hpc_c_mpi_halo (build/bin)")
 
     def test_02_openmp_breakpoint_stepping_disasm_and_registers(self) -> None:
         tmp = tempfile.TemporaryDirectory(prefix="gridlock-hpc-omp-")

@@ -89,29 +89,18 @@ def create_temp_lua_workspace(tmp_dir: str | Path, *, valid: bool = True) -> dic
     }
 
 
-def verify_plugin_reports_accessible(panel: Any) -> dict[str, Any]:
-    """Verify the Plugin Reports dock panel exposes its header label, Pop Out, and Close controls."""
-    if panel is None:
-        raise AssertionError("Plugin Reports dock panel is None")
+def verify_plugins_menu_accessible(plugins_menu: Any) -> dict[str, Any]:
+    """Verify the Tools -> Plugins submenu exposes its enabled Manage Plugins... action."""
+    if plugins_menu is None:
+        raise AssertionError("Tools -> Plugins submenu is None")
 
-    lbl = find_first(panel, role="label", name="PLUGIN REPORTS", max_depth=4)
-    pop_out = find_first(panel, role="button", name="Pop Out Plugin Reports", max_depth=4)
-    close_btn = find_first(panel, role="button", name="Close PLUGIN REPORTS", max_depth=4)
+    manage_item = find_first(plugins_menu, role="menu item", name="Manage Plugins...", max_depth=4)
+    if manage_item is None:
+        raise AssertionError("Tools -> Plugins submenu missing 'Manage Plugins...' menu item")
+    if not is_enabled(manage_item):
+        raise AssertionError("Tools -> Plugins -> 'Manage Plugins...' menu item must be enabled")
 
-    missing: list[str] = []
-    if lbl is None:
-        missing.append("PLUGIN REPORTS label")
-    if pop_out is None:
-        missing.append("Pop Out Plugin Reports button")
-    if close_btn is None:
-        missing.append("Close PLUGIN REPORTS button")
-    if missing:
-        raise AssertionError(f"Plugin Reports dock missing controls: {', '.join(missing)}")
-
-    if not is_enabled(pop_out) or not is_enabled(close_btn):
-        raise AssertionError("Plugin Reports Pop Out / Close buttons must be enabled")
-
-    return {"label": lbl, "pop_out": pop_out, "close": close_btn}
+    return {"manage_plugins": manage_item}
 
 
 def detect_hot_reload_banner(status_bar: Any) -> Any | None:
@@ -201,9 +190,8 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                 invoke_action(reload_lua)
                 time.sleep(0.25)
 
-                # 2. Verify Plugin Reports dock
-                pr_panel = find_first(session.frame, role="panel", name="Plugin Reports", max_depth=3)
-                verify_plugin_reports_accessible(pr_panel)
+                # 2. Verify Tools -> Plugins submenu exposes Manage Plugins... cleanly
+                verify_plugins_menu_accessible(plugins_sub)
 
                 # 3. Check optional Hot-Reload Now banner (never click Restart GridLock Now)
                 sb = find_first(session.frame, role="status bar", max_depth=3)

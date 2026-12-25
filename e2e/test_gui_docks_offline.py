@@ -120,11 +120,6 @@ def _make_full_docks_frame() -> _MockNode:
         "panel",
         _make_header_nodes("SERVER RACK", "Pop Out Server Rack", "Close SERVER RACK"),
     )
-    plugin_reports_panel = _MockNode(
-        "Plugin Reports",
-        "panel",
-        _make_header_nodes("PLUGIN REPORTS", "Pop Out Plugin Reports", "Close PLUGIN REPORTS"),
-    )
     variables_panel = _MockNode(
         "Variables",
         "panel",
@@ -185,7 +180,6 @@ def _make_full_docks_frame() -> _MockNode:
             watch_panel,
             symbols_panel,
             server_rack_panel,
-            plugin_reports_panel,
             variables_panel,
             breakpoints_panel,
             call_stack_panel,
@@ -256,7 +250,7 @@ class TestGuiDocksOffline(unittest.TestCase):
         self.assertIn("Call stack frames", found)
         self.assertIn("Merged parallel call stack tree", found)
 
-        frame[8]._children = [c for c in frame[8]._children if c.name != "Call stack frames"]
+        frame[7]._children = [c for c in frame[7]._children if c.name != "Call stack frames"]
         with self.assertRaises(AssertionError) as ctx:
             check_call_stack_dock(frame)
         self.assertIn("Call stack frames", str(ctx.exception))
@@ -264,8 +258,9 @@ class TestGuiDocksOffline(unittest.TestCase):
     def test_dock_headers_verify_pop_out_and_close_enabled(self) -> None:
         frame = _make_full_docks_frame()
         headers = check_dock_headers(frame)
-        self.assertEqual(len(headers), 9)
+        self.assertEqual(len(headers), 8)
         self.assertIn("SERVER RACK", headers)
+        self.assertNotIn("PLUGIN REPORTS", headers)
 
         # Disable Pop Out Server Rack
         for c in frame[4]._children:

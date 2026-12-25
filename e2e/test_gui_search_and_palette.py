@@ -475,6 +475,7 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
     """Live AT-SPI2 tests for Find in Files search and Command Palette coverage."""
 
     session: GridLockSession
+    _cfg_tmp: tempfile.TemporaryDirectory[str]
     _prev_qpa: str | None = None
 
     @classmethod
@@ -482,22 +483,32 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
         cls._prev_qpa = os.environ.get("QT_QPA_PLATFORM")
         if os.environ.get("DISPLAY") and shutil.which("xdotool"):
             os.environ["QT_QPA_PLATFORM"] = "xcb"
+        cls._cfg_tmp = tempfile.TemporaryDirectory(prefix="gridlock-search-cfg-")
         cls.session = GridLockSession(
             gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
             workspace=REPO_ROOT,
+            extra_args=["--config-dir", cls._cfg_tmp.name],
             timeout=15.0,
             artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
         )
-        cls.session.__enter__()
+        try:
+            cls.session.__enter__()
+        except Exception:
+            cls._cfg_tmp.cleanup()
+            raise
 
     @classmethod
     def tearDownClass(cls) -> None:
-        if hasattr(cls, "session"):
-            cls.session.__exit__(None, None, None)
-        if cls._prev_qpa is None:
-            os.environ.pop("QT_QPA_PLATFORM", None)
-        else:
-            os.environ["QT_QPA_PLATFORM"] = cls._prev_qpa
+        try:
+            if hasattr(cls, "session"):
+                cls.session.__exit__(None, None, None)
+        finally:
+            if hasattr(cls, "_cfg_tmp"):
+                cls._cfg_tmp.cleanup()
+            if cls._prev_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = cls._prev_qpa
 
     def test_01_find_in_files_literal_regex_and_no_match(self) -> None:
         fif = _find_in_files_container(self.session.frame)

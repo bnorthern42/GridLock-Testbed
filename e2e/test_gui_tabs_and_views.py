@@ -335,21 +335,32 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
     """Live AT-SPI2 tests exercising bottom tabs, DISASM view controls, and status bar."""
 
     session: GridLockSession
+    _cfg_tmp: tempfile.TemporaryDirectory[str]
 
     @classmethod
     def setUpClass(cls) -> None:
+        cls._cfg_tmp = tempfile.TemporaryDirectory(prefix="gridlock-tabs-cfg-")
         cls.session = GridLockSession(
             gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
             workspace=REPO_ROOT,
+            extra_args=["--config-dir", cls._cfg_tmp.name],
             timeout=15.0,
             artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
         )
-        cls.session.__enter__()
+        try:
+            cls.session.__enter__()
+        except Exception:
+            cls._cfg_tmp.cleanup()
+            raise
 
     @classmethod
     def tearDownClass(cls) -> None:
-        if hasattr(cls, "session"):
-            cls.session.__exit__(None, None, None)
+        try:
+            if hasattr(cls, "session"):
+                cls.session.__exit__(None, None, None)
+        finally:
+            if hasattr(cls, "_cfg_tmp"):
+                cls._cfg_tmp.cleanup()
 
     def test_01_bottom_category_toggles(self) -> None:
         toggles = check_bottom_category_toggles(self.session.frame)

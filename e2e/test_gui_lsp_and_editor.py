@@ -239,27 +239,29 @@ class TestGuiLspAndEditorLive(unittest.TestCase):
             fixture_path = REPO_ROOT / rel_fixture
             before = _snapshot_side_effects(fixture_path)
             try:
-                with GridLockSession(
-                    gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
-                    workspace=REPO_ROOT,
-                    target=rel_fixture,
-                    timeout=15.0,
-                    artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
-                ) as session:
-                    counts = wait_for(
-                        lambda: (
-                            res
-                            if (res := _read_status_bar_diag(session.frame)) is not None and (res[0] + res[1]) > 0
-                            else None
-                        ),
-                        timeout=10.0,
-                        interval=0.2,
-                        description=f"clangd diagnostics for {rel_fixture}",
-                    )
-                    self.assertGreater(counts[0] + counts[1], 0)
-                    _select_code_diagnostics_tab(session.frame)
-                    summary = verify_diagnostics_populated(session.frame)
-                    self.assertGreater(summary["total"], 0)
+                with tempfile.TemporaryDirectory(prefix="gridlock-lsp-diag-cfg-") as cfg_dir:
+                    with GridLockSession(
+                        gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
+                        workspace=REPO_ROOT,
+                        target=rel_fixture,
+                        extra_args=["--config-dir", cfg_dir],
+                        timeout=15.0,
+                        artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                    ) as session:
+                        counts = wait_for(
+                            lambda: (
+                                res
+                                if (res := _read_status_bar_diag(session.frame)) is not None and (res[0] + res[1]) > 0
+                                else None
+                            ),
+                            timeout=10.0,
+                            interval=0.2,
+                            description=f"clangd diagnostics for {rel_fixture}",
+                        )
+                        self.assertGreater(counts[0] + counts[1], 0)
+                        _select_code_diagnostics_tab(session.frame)
+                        summary = verify_diagnostics_populated(session.frame)
+                        self.assertGreater(summary["total"], 0)
             finally:
                 _cleanup_gridlock_side_effects(fixture_path, before)
 
@@ -267,72 +269,74 @@ class TestGuiLspAndEditorLive(unittest.TestCase):
         fixture_path = REPO_ROOT / "refactor" / "warnings_sample.cpp"
         before = _snapshot_side_effects(fixture_path)
         try:
-            with GridLockSession(
-                gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
-                workspace=REPO_ROOT,
-                target="refactor/warnings_sample.cpp",
-                timeout=15.0,
-                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
-            ) as session:
-                # Wait for editor tab to mount so active SourceCodeView is ready
-                wait_for(
-                    lambda: find_first(
-                        session.frame, role="page tab", name="warnings_sample.cpp", max_depth=8
-                    ),
-                    timeout=8.0,
-                    interval=0.1,
-                    description="warnings_sample.cpp editor tab mounted",
-                )
-                time.sleep(0.25)
-
-                # 1. Go to Line (valid line 5 and out-of-range line 99999)
-                _exercise_go_to_line(session, 5)
-                _exercise_go_to_line(session, 99999)
-
-                mb = find_first(session.frame, role="menu bar", max_depth=3)
-                self.assertIsNotNone(mb)
-                edit_m = find_first(mb, role="menu item", name="Edit", max_depth=2)
-                file_m = find_first(mb, role="menu item", name="File", max_depth=2)
-                view_m = find_first(mb, role="menu item", name="View", max_depth=2)
-                self.assertIsNotNone(edit_m)
-                self.assertIsNotNone(file_m)
-                self.assertIsNotNone(view_m)
-
-                # 2. Find in View..., Go to Definition, Switch Header / Source
-                invoke_action(find_first(edit_m, role="menu item", name="Find in View...", max_depth=4))
-                time.sleep(0.2)
-                invoke_action(find_first(edit_m, role="menu item", name="Go to Definition", max_depth=4))
-                invoke_action(find_first(file_m, role="menu item", name="Switch Header / Source", max_depth=4))
-                time.sleep(0.15)
-
-                # 3. Toggle View / LSP options and restore original states
-                for toggle_name in (
-                    "Show LSP Inlay Hints",
-                    "Sticky Scope Headers",
-                    "Inline Rank Value Lenses",
-                ):
-                    item = find_first(view_m, role="menu item", name=toggle_name, max_depth=4)
-                    self.assertIsNotNone(item, f"View menu missing '{toggle_name}'")
-                    before_chk = is_checked(item)
-                    invoke_action(item)
+            with tempfile.TemporaryDirectory(prefix="gridlock-lsp-nav-cfg-") as cfg_dir:
+                with GridLockSession(
+                    gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
+                    workspace=REPO_ROOT,
+                    target="refactor/warnings_sample.cpp",
+                    extra_args=["--config-dir", cfg_dir],
+                    timeout=15.0,
+                    artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                ) as session:
+                    # Wait for editor tab to mount so active SourceCodeView is ready
                     wait_for(
-                        lambda it=item, b=before_chk: is_checked(it) != b,
-                        timeout=3.0,
-                        interval=0.05,
-                        description=f"View toggle '{toggle_name}' changed",
+                        lambda: find_first(
+                            session.frame, role="page tab", name="warnings_sample.cpp", max_depth=8
+                        ),
+                        timeout=8.0,
+                        interval=0.1,
+                        description="warnings_sample.cpp editor tab mounted",
                     )
-                    invoke_action(item)
-                    wait_for(
-                        lambda it=item, b=before_chk: is_checked(it) == b,
-                        timeout=3.0,
-                        interval=0.05,
-                        description=f"View toggle '{toggle_name}' restored",
-                    )
+                    time.sleep(0.25)
 
-                # Confirm main toolbar remains responsive
-                tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
-                self.assertIsNotNone(tb)
-                self.assertTrue(is_enabled(find_first(tb, role="check box", name="SOURCE", max_depth=2)))
+                    # 1. Go to Line (valid line 5 and out-of-range line 99999)
+                    _exercise_go_to_line(session, 5)
+                    _exercise_go_to_line(session, 99999)
+
+                    mb = find_first(session.frame, role="menu bar", max_depth=3)
+                    self.assertIsNotNone(mb)
+                    edit_m = find_first(mb, role="menu item", name="Edit", max_depth=2)
+                    file_m = find_first(mb, role="menu item", name="File", max_depth=2)
+                    view_m = find_first(mb, role="menu item", name="View", max_depth=2)
+                    self.assertIsNotNone(edit_m)
+                    self.assertIsNotNone(file_m)
+                    self.assertIsNotNone(view_m)
+
+                    # 2. Find in View..., Go to Definition, Switch Header / Source
+                    invoke_action(find_first(edit_m, role="menu item", name="Find in View...", max_depth=4))
+                    time.sleep(0.2)
+                    invoke_action(find_first(edit_m, role="menu item", name="Go to Definition", max_depth=4))
+                    invoke_action(find_first(file_m, role="menu item", name="Switch Header / Source", max_depth=4))
+                    time.sleep(0.15)
+
+                    # 3. Toggle View / LSP options and restore original states
+                    for toggle_name in (
+                        "Show LSP Inlay Hints",
+                        "Sticky Scope Headers",
+                        "Inline Rank Value Lenses",
+                    ):
+                        item = find_first(view_m, role="menu item", name=toggle_name, max_depth=4)
+                        self.assertIsNotNone(item, f"View menu missing '{toggle_name}'")
+                        before_chk = is_checked(item)
+                        invoke_action(item)
+                        wait_for(
+                            lambda it=item, b=before_chk: is_checked(it) != b,
+                            timeout=3.0,
+                            interval=0.05,
+                            description=f"View toggle '{toggle_name}' changed",
+                        )
+                        invoke_action(item)
+                        wait_for(
+                            lambda it=item, b=before_chk: is_checked(it) == b,
+                            timeout=3.0,
+                            interval=0.05,
+                            description=f"View toggle '{toggle_name}' restored",
+                        )
+
+                    # Confirm main toolbar remains responsive
+                    tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                    self.assertIsNotNone(tb)
+                    self.assertTrue(is_enabled(find_first(tb, role="check box", name="SOURCE", max_depth=2)))
         finally:
             _cleanup_gridlock_side_effects(fixture_path, before)
 
@@ -342,10 +346,13 @@ class TestGuiLspAndEditorLive(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="gridlock-editor-e2e-") as tmp:
             temp_copy = prepare_temp_source_copy(orig_fixture, tmp)
+            cfg_dir = Path(tmp) / "cfg"
+            cfg_dir.mkdir(parents=True, exist_ok=True)
             with GridLockSession(
                 gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
                 workspace=REPO_ROOT,
                 target=str(temp_copy),
+                extra_args=["--config-dir", str(cfg_dir)],
                 timeout=15.0,
                 artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
             ) as session:

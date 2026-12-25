@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
@@ -130,21 +131,32 @@ class TestGuiEdgeCasesLive(unittest.TestCase):
     """Live AT-SPI2 edge-case tests: invalid inputs, rapid switching, and dual-window PID isolation."""
 
     session: GridLockSession
+    _cfg_tmp: tempfile.TemporaryDirectory[str]
 
     @classmethod
     def setUpClass(cls) -> None:
+        cls._cfg_tmp = tempfile.TemporaryDirectory(prefix="gridlock-edge-cfg-")
         cls.session = GridLockSession(
             gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
             workspace=REPO_ROOT,
+            extra_args=["--config-dir", cls._cfg_tmp.name],
             timeout=15.0,
             artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
         )
-        cls.session.__enter__()
+        try:
+            cls.session.__enter__()
+        except Exception:
+            cls._cfg_tmp.cleanup()
+            raise
 
     @classmethod
     def tearDownClass(cls) -> None:
-        if hasattr(cls, "session"):
-            cls.session.__exit__(None, None, None)
+        try:
+            if hasattr(cls, "session"):
+                cls.session.__exit__(None, None, None)
+        finally:
+            if hasattr(cls, "_cfg_tmp"):
+                cls._cfg_tmp.cleanup()
 
     def _assert_session_responsive(self, sess: GridLockSession) -> None:
         toolbar = find_first(sess.frame, role="tool bar", name="Main Toolbar", max_depth=3)
@@ -222,14 +234,16 @@ class TestGuiEdgeCasesLive(unittest.TestCase):
         self._assert_session_responsive(self.session)
 
     def test_03_concurrent_dual_window_pid_isolation(self) -> None:
-        with GridLockSession(
-            gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
-            workspace=REPO_ROOT,
-            timeout=15.0,
-            artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
-        ) as session_b:
-            verify_dual_session_isolation(self.session, session_b)
-            self._assert_session_responsive(session_b)
+        with tempfile.TemporaryDirectory(prefix="gridlock-edge-b-cfg-") as cfg_b:
+            with GridLockSession(
+                gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
+                workspace=REPO_ROOT,
+                extra_args=["--config-dir", cfg_b],
+                timeout=15.0,
+                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+            ) as session_b:
+                verify_dual_session_isolation(self.session, session_b)
+                self._assert_session_responsive(session_b)
 
         # After session_b exits cleanly, session_a must remain alive and responsive
         self._assert_session_responsive(self.session)
