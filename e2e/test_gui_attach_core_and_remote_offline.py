@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -18,10 +19,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.test_gui_attach_core_and_remote import (  # noqa: E402
+    BROKEN_C_ERROR_LINE,
     check_ptrace_allowed,
     parse_build_error_line,
     verify_launch_config_toml,
     write_broken_c_fixture,
+    write_workspace_source_map_toml,
 )
 
 
@@ -76,25 +79,83 @@ class AttachCoreAndRemoteOfflineTests(unittest.TestCase):
 
         self.assertIsNone(parse_build_error_line("Build succeeded with 0 errors\n", "broken_demo.c"))
 
-    def test_verify_launch_config_toml_validates_entries(self) -> None:
+    def test_write_workspace_source_map_toml_targets_workspace_toml(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_srcmap_") as td:
+            root = Path(td).resolve()
+            ws_dir = root / "ws"
+            sidecar_dir = root / "sidecar_src"
+            ws_dir.mkdir(parents=True)
+            sidecar_dir.mkdir(parents=True)
+
+            out = write_workspace_source_map_toml(ws_dir, "/opt/external_build", sidecar_dir)
+            self.assertEqual(out, ws_dir / ".gridlock" / "workspace.toml")
+            self.assertTrue(out.is_file())
+            self.assertFalse((ws_dir / "config.toml").exists())
+
+            parsed = tomllib.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(parsed.get("schema_version"), 1)
+            self.assertEqual(
+                parsed.get("debugger", {}).get("source_map", {}).get("/opt/external_build"),
+                str(sidecar_dir.resolve()),
+            )
+
+    def test_verify_launch_config_toml_validates_camelcase_keys_and_env(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gl_launch_toml_") as td:
             settings = Path(td) / "settings.toml"
             settings.write_text(
                 '[[launch_config]]\n'
                 'name = "E2E Remote Profile"\n'
-                'args = "--mesh fine.msh"\n'
-                'mpi_ranks = 2\n'
-                'enablePmpiQueueSidecar = true\n',
+                'programArgs = "--mesh fine.msh"\n'
+                'mpiRanks = 2\n'
+                'enablePmpiQueueSidecar = true\n'
+                '\n'
+                '[launch_config.env]\n'
+                'E2E_ENV_VAR = "hello_world"\n',
                 encoding="utf-8",
             )
+            self.assertEqual(BROKEN_C_ERROR_LINE, 8)
             self.assertTrue(
-                verify_launch_config_toml(settings, "E2E Remote Profile", expected_args="--mesh fine.msh")
+                verify_launch_config_toml(
+                    settings,
+                    "E2E Remote Profile",
+                    expected_args="--mesh fine.msh",
+                    expected_mpi_ranks=2,
+                    expected_env={"E2E_ENV_VAR": "hello_world"},
+                )
             )
             self.assertFalse(
                 verify_launch_config_toml(settings, "E2E Remote Profile", expected_args="--wrong")
             )
+            self.assertFalse(
+                verify_launch_config_toml(settings, "E2E Remote Profile", expected_mpi_ranks=4)
+            )
+            self.assertFalse(
+                verify_launch_config_toml(
+                    settings, "E2E Remote Profile", expected_env={"E2E_ENV_VAR": "wrong"}
+                )
+            )
             self.assertFalse(verify_launch_config_toml(settings, "Missing Profile"))
             self.assertFalse(verify_launch_config_toml(Path(td) / "missing.toml", "E2E Remote Profile"))
+
+            # Stale snake_case args/mpi_ranks keys must not pass canonical camelCase validation
+            legacy_settings = Path(td) / "legacy_settings.toml"
+            legacy_settings.write_text(
+                '[[launch_config]]\n'
+                'name = "Legacy Profile"\n'
+                'args = "--mesh fine.msh"\n'
+                'mpi_ranks = 2\n',
+                encoding="utf-8",
+            )
+            self.assertFalse(
+                verify_launch_config_toml(
+                    legacy_settings, "Legacy Profile", expected_args="--mesh fine.msh"
+                )
+            )
+            self.assertFalse(
+                verify_launch_config_toml(
+                    legacy_settings, "Legacy Profile", expected_mpi_ranks=2
+                )
+            )
 
 
 if __name__ == "__main__":

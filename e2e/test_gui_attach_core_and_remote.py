@@ -27,6 +27,7 @@ from e2e.pyatspi_harness import (  # noqa: E402
     invoke_action,
     is_checked,
     is_enabled,
+    set_spin_value,
     set_text,
     wait_for,
 )
@@ -36,16 +37,29 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
+from e2e.test_gui_backend_and_matrix import (  # noqa: E402
+    find_descendant_process_comms,
+    write_backend_config,
+)
+from e2e.test_gui_caliper_reports import _click_button_async  # noqa: E402
 from e2e.test_gui_config_autoreload import atomic_write_text  # noqa: E402
+from e2e.test_gui_debugger_edge_cases import _wait_for_stopped  # noqa: E402
 from e2e.test_gui_git_vcs import _read_text_node  # noqa: E402
+from e2e.test_gui_hpc_execution import (  # noqa: E402
+    _add_function_breakpoint,
+    _stop_session_if_active,
+)
 from e2e.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
     _dismiss_dialogs,
+    _find_visible_dialogs,
     _finish_helper,
     _open_menu_dialog,
+    _snapshot_child_pids,
+    _trigger_menu_subprocess,
+    detect_child_orphans,
+    find_visible_dialog,
 )
-
-BROKEN_C_ERROR_LINE = 7
 
 BROKEN_C_SOURCE = (
     "#include <stdio.h>\n"
@@ -58,7 +72,6 @@ BROKEN_C_SOURCE = (
     "    return undeclared_gridlock_symbol;\n"
     "}\n"
 )
-# Line 8 contains undeclared_gridlock_symbol -> let's keep BROKEN_C_ERROR_LINE exact!
 BROKEN_C_ERROR_LINE = 8
 
 
@@ -109,13 +122,34 @@ def parse_build_error_line(text: str, filename: str) -> tuple[str, int] | None:
     return m.group(1), int(m.group(2))
 
 
+def write_workspace_source_map_toml(
+    ws_dir: str | Path,
+    remote_prefix: str,
+    local_dir: str | Path,
+) -> Path:
+    """Write canonical schema_version = 1 [debugger.source_map] into <ws_dir>/.gridlock/workspace.toml."""
+    ws_root = Path(ws_dir).resolve()
+    gl_dir = ws_root / ".gridlock"
+    gl_dir.mkdir(parents=True, exist_ok=True)
+    esc_remote = str(remote_prefix).replace("\\", "\\\\").replace('"', '\\"')
+    esc_local = str(Path(local_dir).resolve()).replace("\\", "\\\\").replace('"', '\\"')
+    toml_text = (
+        "schema_version = 1\n\n"
+        "[debugger.source_map]\n"
+        f'"{esc_remote}" = "{esc_local}"\n'
+    )
+    return atomic_write_text(gl_dir / "workspace.toml", toml_text)
+
+
 def verify_launch_config_toml(
     settings_path: str | Path,
     expected_name: str,
     *,
     expected_args: str | None = None,
+    expected_mpi_ranks: int | None = None,
+    expected_env: Mapping[str, str] | None = None,
 ) -> bool:
-    """Verify .gridlock/settings.toml contains a [[launch_config]] entry matching expected_name (and optional args)."""
+    """Verify .gridlock/settings.toml contains a [[launch_config]] entry with canonical camelCase keys."""
     p = Path(settings_path)
     if not p.is_file():
         return False
@@ -133,9 +167,25 @@ def verify_launch_config_toml(
         if str(item.get("name", "")).strip() != expected_name:
             continue
         if expected_args is not None:
-            actual_args = str(item.get("programArgs", item.get("args", ""))).strip()
-            if actual_args != expected_args.strip():
+            if "programArgs" not in item:
                 return False
+            if str(item.get("programArgs", "")).strip() != expected_args.strip():
+                return False
+        if expected_mpi_ranks is not None:
+            if "mpiRanks" not in item:
+                return False
+            try:
+                if int(item["mpiRanks"]) != int(expected_mpi_ranks):
+                    return False
+            except (TypeError, ValueError):
+                return False
+        if expected_env is not None:
+            env_tbl = item.get("env")
+            if not isinstance(env_tbl, dict):
+                return False
+            for k, v in expected_env.items():
+                if str(env_tbl.get(k, "")) != str(v):
+                    return False
         return True
     return False
 
@@ -191,6 +241,48 @@ def _select_bottom_build_tab(frame: Any) -> None:
                 invoke_action(tab)
             time.sleep(0.25)
             return
+
+
+def _close_gridlock_cleanly(session: GridLockSession, timeout: float = 8.0) -> None:
+    """Close GridLock via File -> Exit so closeEvent() reaps debugger children cleanly."""
+    if session.pid is None or session.proc is None or session.proc.poll() is not None:
+        return
+    helper = _trigger_menu_subprocess(session.pid, "File", "Exit")
+    try:
+        deadline = time.monotonic() + float(timeout)
+        confirmed = False
+        while time.monotonic() < deadline:
+            if session.proc.poll() is not None:
+                break
+            if not confirmed:
+                quit_dlg = find_visible_dialog(session.app, session.frame, title_contains="Quit")
+                if quit_dlg is not None:
+                    yes_btn = (
+                        find_first(quit_dlg, role="button", name="Yes", max_depth=8)
+                        or find_first(quit_dlg, role="button", name="OK", max_depth=8)
+                        or find_first(quit_dlg, role="button", name="Exit", max_depth=8)
+                    )
+                    if yes_btn is not None and is_enabled(yes_btn):
+                        try:
+                            invoke_action(yes_btn, "Press")
+                        except Exception as exc:
+                            msg = str(exc).lower()
+                            if (
+                                "did not receive a reply" not in msg
+                                and "disconnected" not in msg
+                                and session.proc.poll() is None
+                            ):
+                                raise
+                        confirmed = True
+            time.sleep(0.1)
+    finally:
+        _finish_helper(helper)
+    wait_for(
+        lambda: session.proc is not None and session.proc.poll() is not None,
+        timeout=timeout,
+        interval=0.1,
+        description="clean GridLock exit via File -> Exit",
+    )
 
 
 class AttachCoreAndRemoteLiveTests(unittest.TestCase):
@@ -459,38 +551,106 @@ class AttachCoreAndRemoteLiveTests(unittest.TestCase):
                 }
             )
 
-            # 3. Sidecar directory: configure DWARF source-map & open sidecar external source file cleanly
-            escaped_sidecar = str(sidecar_dir.resolve()).replace("\\", "\\\\").replace('"', '\\"')
-            atomic_write_text(
-                cfg_dir / "config.toml",
-                "schema_version = 1\n\n"
-                "[debugger.source_map]\n"
-                f'"/opt/external_build" = "{escaped_sidecar}"\n',
+            # 3. Sidecar directory: compile helper with -fdebug-prefix-map, write [debugger.source_map]
+            # to <ws>/.gridlock/workspace.toml, pause in debugger, and assert GridLock opens the remapped file
+            cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+            self.assertIsNotNone(cc, "C compiler (cc/gcc/clang) required for -fdebug-prefix-map sidecar test")
+            assert cc is not None
+
+            ext_src.write_text(
+                "#include <stdio.h>\n"
+                "int ext_sidecar_fn(int x) {\n"
+                "    volatile int v = x * 3 + 1;\n"
+                "    return v;\n"
+                "}\n"
+                "int main(void) {\n"
+                "    return ext_sidecar_fn(14) == 43 ? 0 : 1;\n"
+                "}\n",
+                encoding="utf-8",
             )
+            sidecar_bin = ws_dir / "sidecar_remapped_demo"
+            comp = subprocess.run(
+                [
+                    cc,
+                    "-g",
+                    "-O0",
+                    f"-fdebug-prefix-map={sidecar_dir.resolve()}=/opt/external_build",
+                    str(ext_src),
+                    "-o",
+                    str(sidecar_bin),
+                ],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=15,
+                check=False,
+            )
+            self.assertEqual(
+                comp.returncode,
+                0,
+                f"Failed to compile sidecar helper with -fdebug-prefix-map: {comp.stderr or comp.stdout}",
+            )
+
+            sidecar_cfg_dir = root / "cfg_sidecar"
+            sidecar_cfg_dir.mkdir(parents=True, exist_ok=True)
+            ws_toml = write_workspace_source_map_toml(ws_dir, "/opt/external_build", sidecar_dir)
+            self.assertTrue(ws_toml.is_file())
+            self.assertFalse(
+                (sidecar_cfg_dir / "config.toml").exists(),
+                "[debugger.source_map] must be written to <ws>/.gridlock/workspace.toml, not global config.toml",
+            )
+
+            before_pids = _snapshot_child_pids()
             with GridLockSession(
                 gridlock_bin=self.gridlock_bin,
                 workspace=ws_dir,
-                target=ext_src,
-                extra_args=["--config-dir", str(cfg_dir)],
+                target=sidecar_bin,
+                extra_args=["--config-dir", str(sidecar_cfg_dir)],
                 timeout=15.0,
             ) as session:
                 _assert_frame_responsive(session.frame)
-                # Verify sidecar external file opened cleanly in editor tab
-                wait_for(
-                    lambda: any(
-                        ext_src.name in _safe_node_name(t)
-                        for t in find_all(session.frame, role="page tab", max_depth=10)
-                    ),
-                    timeout=6.0,
-                    description=f"sidecar file tab '{ext_src.name}' opened",
+                try:
+                    tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                    self.assertIsNotNone(tb, "Main Toolbar not found")
+                    spin = find_first(tb, role="spin button", name="MPI Rank Count", max_depth=2)
+                    if spin is not None:
+                        set_spin_value(spin, 1)
+                    _add_function_breakpoint(session.frame, "ext_sidecar_fn")
+                    run_btn = find_first(tb, role="button", name="Run", max_depth=2)
+                    self.assertIsNotNone(run_btn, "Main Toolbar Run button not found")
+                    self.assertTrue(is_enabled(run_btn), "Main Toolbar Run button disabled")
+                    invoke_action(run_btn, "Press")
+                    _wait_for_stopped(session.frame, timeout=12.0)
+
+                    # Assert GridLock automatically opened the remapped sidecar source file via [debugger.source_map]
+                    wait_for(
+                        lambda: any(
+                            ext_src.name in _safe_node_name(t)
+                            for t in find_all(session.frame, role="page tab", max_depth=10)
+                        ),
+                        timeout=8.0,
+                        interval=0.1,
+                        description=f"remapped sidecar file tab '{ext_src.name}' opened on debugger pause",
+                    )
+                finally:
+                    _stop_session_if_active(session.frame)
+
+            if (sidecar_cfg_dir / "config.toml").is_file():
+                self.assertNotIn(
+                    "source_map",
+                    (sidecar_cfg_dir / "config.toml").read_text(encoding="utf-8", errors="replace"),
+                    "Global config.toml must not carry [debugger.source_map]",
                 )
-                rows.append(
-                    {
-                        "check": "sidecar_directory_source_open",
-                        "details": f"{ext_src.name} opened with source_map configured",
-                        "status": "PASS",
-                    }
-                )
+
+            leaked = detect_child_orphans(before_pids, _snapshot_child_pids())
+            self.assertEqual(leaked, [], f"Leaked child processes after sidecar debug session: {leaked}")
+            rows.append(
+                {
+                    "check": "sidecar_workspace_source_map_pause",
+                    "details": f"{ext_src.name} remapped from /opt/external_build via workspace.toml on pause",
+                    "status": "PASS",
+                }
+            )
 
         print("\n" + format_attach_remote_report(rows))
 
@@ -779,6 +939,307 @@ class AttachCoreAndRemoteLiveTests(unittest.TestCase):
                 }
             ]
             print("\n" + format_attach_remote_report(rows))
+
+    def test_06_launch_config_env_vars_runtime_gdb_dap_and_ctrl_f5(self) -> None:
+        """Set E2E_ENV_VAR=hello_world in LaunchConfigDialog and verify runtime env under Ctrl+F5, GDB, and DAP."""
+        cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if not cc:
+            self.skipTest("C compiler (cc/gcc/clang) required for runtime envVars probe binary")
+
+        rows: list[dict[str, Any]] = []
+        failures: list[str] = []
+        before_pids = _snapshot_child_pids()
+
+        with tempfile.TemporaryDirectory(prefix="gl_env_vars_") as td:
+            root = Path(td).resolve()
+            ws_dir = root / "ws"
+            cfg_gdb = root / "cfg_gdb"
+            cfg_dap = root / "cfg_dap"
+            ws_dir.mkdir(parents=True, exist_ok=True)
+            cfg_gdb.mkdir(parents=True, exist_ok=True)
+            cfg_dap.mkdir(parents=True, exist_ok=True)
+
+            out_file = root / "env_observed.txt"
+            probe_src = ws_dir / "env_probe.c"
+            probe_bin = ws_dir / "env_probe"
+            esc_out = str(out_file).replace("\\", "\\\\").replace('"', '\\"')
+            probe_src.write_text(
+                "#include <stdio.h>\n"
+                "#include <stdlib.h>\n"
+                "int main(void) {\n"
+                '    const char *v = getenv("E2E_ENV_VAR");\n'
+                '    printf("E2E_ENV_OBSERVED=%s\\n", v ? v : "(null)");\n'
+                "    fflush(stdout);\n"
+                f'    FILE *f = fopen("{esc_out}", "w");\n'
+                "    if (f) {\n"
+                '        fprintf(f, "%s\\n", v ? v : "(null)");\n'
+                "        fclose(f);\n"
+                "    }\n"
+                "    return 0;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            comp = subprocess.run(
+                [cc, "-g", "-O0", str(probe_src), "-o", str(probe_bin)],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=15,
+                check=False,
+            )
+            self.assertEqual(comp.returncode, 0, f"Failed to compile env_probe: {comp.stderr or comp.stdout}")
+            settings_toml = ws_dir / ".gridlock" / "settings.toml"
+
+            def _wait_env_observed(
+                label: str,
+                *,
+                frame: Any | None = None,
+                root_pid: int | None = None,
+                timeout: float = 15.0,
+            ) -> tuple[str, set[str]]:
+                observed_comms: set[str] = set()
+                deadline = time.monotonic() + timeout
+                last_continue = 0.0
+                while time.monotonic() < deadline:
+                    if root_pid:
+                        for _, comm in find_descendant_process_comms(root_pid):
+                            if comm:
+                                observed_comms.add(comm)
+                    if out_file.is_file() and out_file.stat().st_size > 0:
+                        return out_file.read_text(encoding="utf-8").strip(), observed_comms
+                    if frame is not None and (time.monotonic() - last_continue) >= 0.4:
+                        tb_cur = find_first(frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                        cont_btn = (
+                            find_first(tb_cur, role="button", name="Continue", max_depth=2)
+                            if tb_cur is not None
+                            else None
+                        )
+                        if cont_btn is not None and is_enabled(cont_btn):
+                            try:
+                                invoke_action(cont_btn, "Press")
+                                last_continue = time.monotonic()
+                            except Exception:
+                                pass
+                    time.sleep(0.1)
+                raise TimeoutError(
+                    f"Timed out after {timeout}s waiting for env_probe output file written ({label}); "
+                    f"observed_comms={sorted(observed_comms)}"
+                )
+
+            # Phase 1: Configure E2E_ENV_VAR=hello_world via LaunchConfigDialog UI, then verify Ctrl+F5 and GDB
+            with GridLockSession(
+                gridlock_bin=self.gridlock_bin,
+                workspace=ws_dir,
+                target=probe_bin,
+                extra_args=["--config-dir", str(cfg_gdb)],
+                timeout=15.0,
+            ) as session:
+                assert session.pid is not None
+                _assert_frame_responsive(session.frame)
+
+                dlg, helper = _open_menu_dialog(
+                    session.app,
+                    session.frame,
+                    session.pid,
+                    "Debug",
+                    "Run / Debug Configurations...",
+                    title_contains="Configurations",
+                    timeout=6.0,
+                )
+                try:
+                    edits = [n for n in find_all(dlg, role="text", max_depth=12) if _is_showing(n) and is_enabled(n)]
+                    self.assertGreaterEqual(len(edits), 2, f"LaunchConfigDialog missing Name/Target edits: {len(edits)}")
+                    name_edit = find_first(dlg, role="text", name_regex=r"^Name:?$", max_depth=12) or edits[0]
+                    set_text(name_edit, "E2E Env Profile")
+                    # Ensure Target Binary combo edit points to probe_bin
+                    target_combo = find_first(dlg, role="combo box", max_depth=10)
+                    target_edit = (
+                        find_first(target_combo, role="text", max_depth=4) if target_combo is not None else None
+                    ) or edits[1]
+                    set_text(target_edit, str(probe_bin))
+
+                    # Click "Paste KEY=VALUE..." to enter E2E_ENV_VAR=hello_world via EnvVarsEditorWidget
+                    paste_btn = find_first(dlg, role="button", name="Paste KEY=VALUE...", max_depth=14)
+                    self.assertIsNotNone(paste_btn, "LaunchConfigDialog missing 'Paste KEY=VALUE...' button")
+                    paste_helper = _click_button_async(session.pid, "Paste KEY=VALUE...")
+                    try:
+                        paste_dlg = wait_for(
+                            lambda: next(
+                                (
+                                    d
+                                    for d in _find_visible_dialogs(session.app, session.frame)
+                                    if d != dlg
+                                    and (
+                                        "paste environment" in _safe_node_name(d).lower()
+                                        or find_first(d, role="text", max_depth=6) is not None
+                                    )
+                                ),
+                                None,
+                            ),
+                            timeout=6.0,
+                            interval=0.1,
+                            description="Paste Environment Variables dialog",
+                        )
+                        paste_edit = find_first(paste_dlg, role="text", max_depth=6)
+                        self.assertIsNotNone(paste_edit, "Paste Environment Variables dialog missing text edit")
+                        set_text(paste_edit, "E2E_ENV_VAR=hello_world")
+                        paste_ok = find_first(paste_dlg, role="button", name="OK", max_depth=6)
+                        self.assertIsNotNone(paste_ok, "Paste Environment Variables dialog missing OK button")
+                        invoke_action(paste_ok, "Press")
+                        wait_for(
+                            lambda: not any(
+                                d != dlg and "paste environment" in _safe_node_name(d).lower()
+                                for d in _find_visible_dialogs(session.app, session.frame)
+                            ),
+                            timeout=5.0,
+                            interval=0.1,
+                            description="Paste Environment Variables dialog closed",
+                        )
+                    finally:
+                        _finish_helper(paste_helper)
+
+                    ok_btn = find_first(dlg, role="button", name="OK", max_depth=8) or find_first(
+                        dlg, role="button", name="Save", max_depth=8
+                    )
+                    self.assertIsNotNone(ok_btn, "LaunchConfigDialog missing OK button")
+                    invoke_action(ok_btn, "Press")
+                finally:
+                    _dismiss_dialogs(session.app, session.frame)
+                    _finish_helper(helper)
+
+                wait_for(
+                    lambda: verify_launch_config_toml(
+                        settings_toml,
+                        "E2E Env Profile",
+                        expected_env={"E2E_ENV_VAR": "hello_world"},
+                    ),
+                    timeout=5.0,
+                    interval=0.1,
+                    description=".gridlock/settings.toml persisting E2E_ENV_VAR=hello_world",
+                )
+                rows.append(
+                    {
+                        "check": "launch_config_env_persisted",
+                        "details": "E2E_ENV_VAR=hello_world saved via LaunchConfigDialog",
+                        "status": "PASS",
+                    }
+                )
+
+                # 1. Ctrl+F5 / Debug -> Run without Debugger
+                if out_file.exists():
+                    out_file.unlink()
+                mb = find_first(session.frame, role="menu bar", max_depth=3)
+                dbg_menu = find_first(mb, role="menu item", name="Debug", max_depth=2) if mb else None
+                run_no_dbg = (
+                    find_first(dbg_menu, role="menu item", name="Run without Debugger", max_depth=4)
+                    if dbg_menu
+                    else None
+                )
+                self.assertIsNotNone(run_no_dbg, "Debug -> Run without Debugger menu item missing")
+                invoke_action(run_no_dbg)
+                ctrl_f5_val, _ = _wait_env_observed("Ctrl+F5")
+                if ctrl_f5_val == "hello_world":
+                    rows.append({"check": "env_runtime_ctrl_f5", "details": f"observed={ctrl_f5_val!r}", "status": "PASS"})
+                else:
+                    rows.append({"check": "env_runtime_ctrl_f5", "details": f"observed={ctrl_f5_val!r}", "status": "FAIL"})
+                    failures.append(f"Ctrl+F5 (Run without Debugger): expected 'hello_world', got {ctrl_f5_val!r}")
+
+                # 2. GDB backend launch (auto-Continue past stopAtMainOnLaunch if paused)
+                if out_file.exists():
+                    out_file.unlink()
+                tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                self.assertIsNotNone(tb, "Main Toolbar missing for GDB env launch")
+                spin = find_first(tb, role="spin button", name="MPI Rank Count", max_depth=2)
+                if spin is not None:
+                    set_spin_value(spin, 1)
+                run_btn = find_first(tb, role="button", name="Run", max_depth=2)
+                self.assertIsNotNone(run_btn, "Main Toolbar Run button missing")
+                try:
+                    invoke_action(run_btn, "Press")
+                    gdb_val, gdb_comms = _wait_env_observed("GDB", frame=session.frame, root_pid=session.pid)
+                finally:
+                    _stop_session_if_active(session.frame)
+                if gdb_val == "hello_world":
+                    rows.append(
+                        {
+                            "check": "env_runtime_gdb",
+                            "details": f"observed={gdb_val!r} comms={sorted(gdb_comms)}",
+                            "status": "PASS",
+                        }
+                    )
+                else:
+                    rows.append(
+                        {
+                            "check": "env_runtime_gdb",
+                            "details": f"observed={gdb_val!r} comms={sorted(gdb_comms)}",
+                            "status": "FAIL",
+                        }
+                    )
+                    failures.append(f"GDB launch: expected 'hello_world', got {gdb_val!r}")
+                _close_gridlock_cleanly(session)
+
+            # Phase 2: DAP (lldb-dap) launch using the exact same LaunchConfigDialog-persisted .gridlock/settings.toml
+            dap_bin = shutil.which("lldb-dap") or shutil.which("lldb-vscode")
+            if not dap_bin:
+                rows.append({"check": "env_runtime_dap", "details": "lldb-dap not installed on host", "status": "SKIP"})
+            else:
+                write_backend_config(cfg_dap, "lldb-dap")
+                if out_file.exists():
+                    out_file.unlink()
+                with GridLockSession(
+                    gridlock_bin=self.gridlock_bin,
+                    workspace=ws_dir,
+                    target=probe_bin,
+                    extra_args=["--config-dir", str(cfg_dap)],
+                    timeout=15.0,
+                ) as dap_sess:
+                    assert dap_sess.pid is not None
+                    _assert_frame_responsive(dap_sess.frame)
+                    tb_d = find_first(dap_sess.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                    self.assertIsNotNone(tb_d, "Main Toolbar missing for DAP env launch")
+                    spin_d = find_first(tb_d, role="spin button", name="MPI Rank Count", max_depth=2)
+                    if spin_d is not None:
+                        set_spin_value(spin_d, 1)
+                    run_d = find_first(tb_d, role="button", name="Run", max_depth=2)
+                    self.assertIsNotNone(run_d, "Main Toolbar Run button missing for DAP")
+                    try:
+                        invoke_action(run_d, "Press")
+                        dap_val, dap_comms = _wait_env_observed("DAP", frame=dap_sess.frame, root_pid=dap_sess.pid)
+                        for _, comm in find_descendant_process_comms(dap_sess.pid):
+                            if comm:
+                                dap_comms.add(comm)
+                    finally:
+                        _stop_session_if_active(dap_sess.frame)
+                    _close_gridlock_cleanly(dap_sess)
+                used_dap = any(c in ("lldb-dap", "lldb-vscode") for c in dap_comms)
+                used_gdb = any(c == "gdb" or c.startswith("gdb") for c in dap_comms)
+                if dap_val == "hello_world" and used_dap and not used_gdb:
+                    rows.append(
+                        {
+                            "check": "env_runtime_dap",
+                            "details": f"observed={dap_val!r} comms={sorted(dap_comms)}",
+                            "status": "PASS",
+                        }
+                    )
+                else:
+                    rows.append(
+                        {
+                            "check": "env_runtime_dap",
+                            "details": f"observed={dap_val!r} comms={sorted(dap_comms)} dap_seen={used_dap}",
+                            "status": "FAIL",
+                        }
+                    )
+                    if used_gdb or not used_dap:
+                        failures.append(
+                            f"DAP launch did not verify lldb-dap process (dap_seen={used_dap}, comms={sorted(dap_comms)})"
+                        )
+                    if dap_val != "hello_world":
+                        failures.append(f"DAP (lldb-dap) launch: expected 'hello_world', got {dap_val!r}")
+
+        leaked = detect_child_orphans(before_pids, _snapshot_child_pids())
+        self.assertEqual(leaked, [], f"Leaked child processes after envVars launch checks: {leaked}")
+        print("\n" + format_attach_remote_report(rows))
+        self.assertEqual(failures, [], "LaunchConfigDialog envVars runtime propagation failed:\n  - " + "\n  - ".join(failures))
 
 
 if __name__ == "__main__":
