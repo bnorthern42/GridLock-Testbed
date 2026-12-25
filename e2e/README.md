@@ -801,6 +801,24 @@ flowchart TD
 
 </details>
 
+<details>
+<summary><strong>38. <code>test_gui_make_autotools.py</code> - GNU Make &amp; Autotools Static Parse, Recursive Build Jump &amp; Persistence</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_make_autotools_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_make_autotools.py
+```
+
+```mermaid
+flowchart TD
+    U["Untrusted PlainMake workspace -> open Tools -> Make & Autotools Project..."] --> S["Verify static Makefile parser populates targets while introspect/build are disabled and 0 sentinel created"]
+    S --> T["Trusted PlainMake -> persist [make_autotools] in .gridlock/settings.toml & run make -rRp -n introspection"]
+    T --> B["Run recursive make -w -> Entering directory sub/broken.c:5 diagnostic -> click row -> editor jumps to sub/broken.c:5"]
+    B --> A["Trusted Autotools -> verify Mode: Autotools (Unconfigured) + configure_args persistence; run autoreconf/configure & bear/compiledb or SKIP explicitly"]
+```
+
+</details>
+
 ## 4. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
 
 Full WebDriver/Appium headless Wayland E2E scaffold for `selenium-webdriver-at-spi` and `kwin_wayland`. See [selenium_atspi/README.md](selenium_atspi/README.md).
