@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (20 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (21 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 20-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 21-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 20-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 21-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/20] Running ..."]
+    B --> C["Emit live progress: [i/21] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 20 Sequential GUI Test Suites"]
+    D --> E["Execute 21 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (20 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (21 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -472,6 +472,25 @@ flowchart TD
     R1 --> B1["Atomic save malformed TOML ([broken = {{{); assert non-blocking error notice, no crash and file preserved"]
     B1 --> RC["Atomic restore valid TOML; wait for 'Reloaded config.toml' recovery"]
     RC --> P1["Save via Edit -> Preferences... OK; assert zero reload error loop and responsive UI"]
+```
+
+</details>
+
+<details>
+<summary><strong>21. <code>test_gui_modal_and_multicursor.py</code> - Vim Modal, Which-Key, Emacs Chords &amp; Multi-Cursor Atomic Undo</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_modal_and_multicursor_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_modal_and_multicursor.py
+```
+
+```mermaid
+flowchart TD
+    S["Phase 1: Isolated config.toml (vim_mode=true, leader_key=Space, which_key_delay_ms=150)"] --> WK["Press Space in NORMAL mode; assert Which-Key popup renders and dismisses on Escape"]
+    WK --> V1["Vim i -> type VIM_ -> Escape; save and verify buffer; test j/w/x/dd, u undo and Ctrl+R redo"]
+    V1 --> EM["Phase 2: Isolated config.toml (emacs_mode=true); test Ctrl+E, Ctrl+A, Ctrl+K kill and Ctrl+Y yank"]
+    EM --> MC["Phase 3: Multi-line file in default mode; select 3 occurrences via Ctrl+D and replace with BAR_EDIT"]
+    MC --> UN["Verify 3/3 lines updated, single Undo reverts all 3 atomically and single Redo reapplies all 3"]
 ```
 
 </details>
