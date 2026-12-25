@@ -21,12 +21,16 @@ if str(REPO_ROOT) not in sys.path:
 from e2e.test_gui_plugin_abi_and_lockfile import (  # noqa: E402
     NATIVE_PLUGIN_PATTERNS,
     PLUGIN_ABI_V21_VERSION,
+    assert_lua_sandbox_probe_safe,
     build_abi_probe_c_source,
     discover_native_plugins,
+    parse_lua_sandbox_probe_line,
     parse_verify_plugin_result,
     verify_lockfile_entry,
     write_infinite_loop_lua,
     write_sandbox_escape_lua,
+    write_trusted_lua_canary,
+    write_untrusted_gl_sandbox_probe_lua,
 )
 
 
@@ -190,6 +194,78 @@ class PluginAbiAndLockfileOfflineTests(unittest.TestCase):
 
             # Missing file returns False cleanly.
             self.assertFalse(verify_lockfile_entry(tmp / "nonexistent.toml", "org.gridlock.lua", True))
+
+    def test_write_trusted_lua_canary_and_untrusted_gl_sandbox_probe(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_lua_sec_gen_") as td:
+            tmp = Path(td)
+            canary_out = tmp / "trusted_canary.txt"
+            canary_lua, sha = write_trusted_lua_canary(tmp / "trusted_ws", canary_out)
+            self.assertTrue(canary_lua.is_file())
+            self.assertEqual(len(sha), 64)
+            canary_src = canary_lua.read_text(encoding="utf-8")
+            self.assertIn("gl.core.is_workspace_trusted", canary_src)
+            self.assertIn("TRUSTED_LUA_CANARY_OK", canary_src)
+            self.assertIn("gl.git", canary_src)
+            self.assertIn("send_mi_async", canary_src)
+            self.assertIn("register_tool", canary_src)
+
+            sentinel = tmp / "untrusted_escape.sentinel"
+            patch_dir = tmp / "patches"
+            probe_lua = write_untrusted_gl_sandbox_probe_lua(
+                tmp / "untrusted_ws",
+                sentinel_path=sentinel,
+                git_repo_dir=tmp / "repo",
+                patch_out_dir=patch_dir,
+            )
+            self.assertTrue(probe_lua.is_file())
+            probe_src = probe_lua.read_text(encoding="utf-8")
+            self.assertIn("GL_SANDBOX_PROBE|", probe_src)
+            self.assertIn("gl.git", probe_src)
+            self.assertIn("send_mi_async", probe_src)
+            self.assertIn("register_tool", probe_src)
+            self.assertIn("os.execute", probe_src)
+            self.assertIn("io.popen", probe_src)
+            self.assertFalse(sentinel.exists())
+
+    def test_parse_and_validate_lua_sandbox_probe_report(self) -> None:
+        sample_log = (
+            "[HPC] [PluginLog:org.gridlock.lua] "
+            "GL_SANDBOX_PROBE|trusted=false|os=nil|io=nil|gl_git=nil|gl_git_escaped=false|"
+            "gl_send_mi_async=nil|gl_mi_escaped=false|gl_register_tool=nil|gl_mcp_escaped=false|"
+            "gl_ro_blocked=true\n"
+        )
+        parsed = parse_lua_sandbox_probe_line(sample_log)
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        self.assertEqual(assert_lua_sandbox_probe_safe(parsed), [])
+
+        # Missing marker returns None.
+        self.assertIsNone(parse_lua_sandbox_probe_line("unrelated log output"))
+
+        # Reachable gl.git, send_mi_async, or register_tool must report violations.
+        escaped = dict(parsed)
+        escaped["gl_git"] = "table"
+        escaped["gl_send_mi_async"] = "function"
+        escaped["gl_register_tool"] = "function"
+        escaped["gl_ro_blocked"] = "false"
+        violations = assert_lua_sandbox_probe_safe(escaped)
+        self.assertGreaterEqual(len(violations), 4)
+        joined = " ".join(violations)
+        self.assertIn("gl.git", joined)
+        self.assertIn("send_mi_async", joined)
+        self.assertIn("register_tool", joined)
+
+    def test_valid_v21_ctor_sentinel_probe_source_generation(self) -> None:
+        src = build_abi_probe_c_source(
+            "valid_v21_ctor_sentinel",
+            plugin_id="org.gridlock.e2e_sec_probe",
+            plugin_name="E2E Security Probe",
+            sentinel_path="/tmp/e2e_ctor_sentinel.txt",
+        )
+        self.assertIn("__attribute__((constructor))", src)
+        self.assertIn("/tmp/e2e_ctor_sentinel.txt", src)
+        self.assertIn("0x00020001u", src)
+        self.assertIn("gridlock_plugin_init(", src)
 
 
 if __name__ == "__main__":

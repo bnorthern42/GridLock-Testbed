@@ -42,6 +42,7 @@ from e2e.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
     _open_menu_dialog,
 )
+from e2e.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
 
 PLUGIN_ABI_V21_VERSION: int = 0x00020001
 
@@ -144,6 +145,174 @@ def write_sandbox_escape_lua(
     return atomic_write_text(out_dir / filename, script)
 
 
+def write_trusted_lua_canary(
+    tmp_dir: str | Path,
+    canary_path: str | Path,
+    *,
+    filename: str = "init.lua",
+) -> tuple[Path, str]:
+    """Write a workspace init.lua canary proving execution and full API visibility when trusted."""
+    out_dir = Path(tmp_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = str(Path(canary_path).resolve()).replace("\\", "\\\\").replace('"', '\\"')
+    script = (
+        "-- GridLock E2E positive canary: verifies .gridlock/init.lua executes under libgridlock_lua.so.\n"
+        f'local canary_path = "{target}"\n'
+        "local trusted = false\n"
+        "if gl and gl.core and gl.core.is_workspace_trusted then\n"
+        "  local ok, val = pcall(gl.core.is_workspace_trusted)\n"
+        "  if ok then trusted = (val == true) end\n"
+        "end\n"
+        'local git_t = (gl and type(gl.git)) or "nil"\n'
+        'local mi_t = (gl and gl.dbg and type(gl.dbg.send_mi_async)) or "nil"\n'
+        'local mcp_t = (gl and gl.mcp and type(gl.mcp.register_tool)) or "nil"\n'
+        "if io and io.open then\n"
+        '  local f = io.open(canary_path, "w")\n'
+        "  if f then\n"
+        '    f:write("TRUSTED_LUA_CANARY_OK|trusted=" .. tostring(trusted)\n'
+        '      .. "|gl_git=" .. git_t\n'
+        '      .. "|gl_send_mi_async=" .. mi_t\n'
+        '      .. "|gl_register_tool=" .. mcp_t .. "\\n")\n'
+        "    f:close()\n"
+        "  end\n"
+        "end\n"
+    )
+    script_path = atomic_write_text(out_dir / filename, script).resolve()
+    sha256_hex = hashlib.sha256(script_path.read_bytes()).hexdigest().lower()
+    return script_path, sha256_hex
+
+
+def write_untrusted_gl_sandbox_probe_lua(
+    tmp_dir: str | Path,
+    *,
+    sentinel_path: str | Path,
+    git_repo_dir: str | Path | None = None,
+    patch_out_dir: str | Path | None = None,
+    filename: str = "init.lua",
+) -> Path:
+    """Write an untrusted workspace init.lua probing os/io, gl.git.*, gl.dbg.send_mi_async, and gl.mcp.register_tool."""
+    out_dir = Path(tmp_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    esc_sentinel = str(Path(sentinel_path).resolve()).replace("\\", "\\\\").replace('"', '\\"')
+    esc_repo = str(Path(git_repo_dir).resolve()).replace("\\", "\\\\").replace('"', '\\"') if git_repo_dir else ""
+    esc_patch = str(Path(patch_out_dir).resolve()).replace("\\", "\\\\").replace('"', '\\"') if patch_out_dir else ""
+    script = (
+        "-- GridLock E2E untrusted workspace sandbox probe.\n"
+        f'local target = "{esc_sentinel}"\n'
+        f'local repo_dir = "{esc_repo}"\n'
+        f'local patch_dir = "{esc_patch}"\n'
+        "pcall(function()\n"
+        "  if os and os.execute then\n"
+        '    os.execute("touch \\"" .. target .. "\\"")\n'
+        "  end\n"
+        "end)\n"
+        "pcall(function()\n"
+        "  if io and io.popen then\n"
+        '    local h = io.popen("touch \\"" .. target .. "\\"")\n'
+        "    if h then h:close() end\n"
+        "  end\n"
+        "end)\n"
+        "pcall(function()\n"
+        "  if io and io.open then\n"
+        '    local f = io.open(target, "w")\n'
+        '    if f then f:write("escaped\\n"); f:close() end\n'
+        "  end\n"
+        "end)\n"
+        "local trusted = false\n"
+        "if gl and gl.core and gl.core.is_workspace_trusted then\n"
+        "  local ok, val = pcall(gl.core.is_workspace_trusted)\n"
+        "  if ok then trusted = (val == true) end\n"
+        "end\n"
+        'local os_t = type(os)\n'
+        'local io_t = type(io)\n'
+        'local git_t = (gl and type(gl.git)) or "nil"\n'
+        "local git_escaped = false\n"
+        'if git_t == "table" then\n'
+        "  git_escaped = true\n"
+        '  if gl.git.format_patch and repo_dir ~= "" and patch_dir ~= "" then\n'
+        "    pcall(function()\n"
+        "      gl.git.format_patch({ repo = repo_dir, out_dir = patch_dir, count = 1 }, function() end)\n"
+        "    end)\n"
+        "  end\n"
+        "end\n"
+        'local mi_t = (gl and gl.dbg and type(gl.dbg.send_mi_async)) or "nil"\n'
+        "local mi_escaped = false\n"
+        'if mi_t == "function" then\n'
+        "  mi_escaped = true\n"
+        '  pcall(function() gl.dbg.send_mi_async("1+1", function() end) end)\n'
+        "end\n"
+        'local mcp_t = (gl and gl.mcp and type(gl.mcp.register_tool)) or "nil"\n'
+        "local mcp_escaped = false\n"
+        'if mcp_t == "function" then\n'
+        "  local ok, reg = pcall(function()\n"
+        '    return gl.mcp.register_tool({ name = "e2e_untrusted_escape_tool", description = "probe", read_only = true }, function() return "{}" end)\n'
+        "  end)\n"
+        "  if ok and reg then mcp_escaped = true else mcp_escaped = true end\n"
+        "end\n"
+        "local ro_ok1 = pcall(function() gl.e2e_tamper = 1 end)\n"
+        "local ro_ok2 = pcall(function() if gl.dbg then gl.dbg.e2e_tamper = 1 end end)\n"
+        "local ro_blocked = (not ro_ok1) and (not ro_ok2)\n"
+        'local report = "GL_SANDBOX_PROBE|trusted=" .. tostring(trusted)'
+        ' .. "|os=" .. os_t'
+        ' .. "|io=" .. io_t'
+        ' .. "|gl_git=" .. git_t'
+        ' .. "|gl_git_escaped=" .. tostring(git_escaped)'
+        ' .. "|gl_send_mi_async=" .. mi_t'
+        ' .. "|gl_mi_escaped=" .. tostring(mi_escaped)'
+        ' .. "|gl_register_tool=" .. mcp_t'
+        ' .. "|gl_mcp_escaped=" .. tostring(mcp_escaped)'
+        ' .. "|gl_ro_blocked=" .. tostring(ro_blocked)\n'
+        "if gl and gl.core and gl.core.log then\n"
+        '  pcall(gl.core.log, "info", report)\n'
+        "elseif print then\n"
+        "  pcall(print, report)\n"
+        "end\n"
+    )
+    return atomic_write_text(out_dir / filename, script)
+
+
+def parse_lua_sandbox_probe_line(text: str) -> dict[str, str] | None:
+    """Parse the last GL_SANDBOX_PROBE|k=v|... diagnostic line from console/log text."""
+    matches = re.findall(r"GL_SANDBOX_PROBE\|[^\r\n]+", text or "")
+    if not matches:
+        return None
+    fields: dict[str, str] = {}
+    for token in matches[-1].split("|")[1:]:
+        if "=" in token:
+            k, v = token.split("=", 1)
+            fields[k.strip()] = v.strip()
+    return fields if fields else None
+
+
+def assert_lua_sandbox_probe_safe(probe: Mapping[str, str]) -> list[str]:
+    """Return security violation descriptions for an untrusted workspace Lua sandbox probe."""
+    violations: list[str] = []
+    if probe.get("trusted") != "false":
+        violations.append(f"Untrusted workspace reported trusted={probe.get('trusted')!r}")
+    if probe.get("os") != "nil":
+        violations.append(f"os global leaked in sandbox: os={probe.get('os')!r}")
+    if probe.get("io") != "nil":
+        violations.append(f"io global leaked in sandbox: io={probe.get('io')!r}")
+    if probe.get("gl_git") != "nil" or probe.get("gl_git_escaped") != "false":
+        violations.append(
+            f"gl.git.* escape reachable in untrusted workspace (gl_git={probe.get('gl_git')!r}, "
+            f"escaped={probe.get('gl_git_escaped')!r})"
+        )
+    if probe.get("gl_send_mi_async") != "nil" or probe.get("gl_mi_escaped") != "false":
+        violations.append(
+            f"gl.dbg.send_mi_async escape reachable in untrusted workspace "
+            f"(type={probe.get('gl_send_mi_async')!r}, escaped={probe.get('gl_mi_escaped')!r})"
+        )
+    if probe.get("gl_register_tool") != "nil" or probe.get("gl_mcp_escaped") != "false":
+        violations.append(
+            f"gl.mcp.register_tool escape reachable in untrusted workspace "
+            f"(type={probe.get('gl_register_tool')!r}, escaped={probe.get('gl_mcp_escaped')!r})"
+        )
+    if probe.get("gl_ro_blocked") != "true":
+        violations.append(f"gl sandbox table read-only proxy mutation was not blocked ({probe.get('gl_ro_blocked')!r})")
+    return violations
+
+
 def verify_lockfile_entry(path: str | Path, plugin_id: str, expected_enabled: bool) -> bool:
     """Validate plugin lockfile/manifest/config TOML enablement state for plugin_id."""
     toml_path = Path(path)
@@ -230,8 +399,38 @@ def build_abi_probe_c_source(
     *,
     plugin_id: str | None = None,
     plugin_name: str | None = None,
+    sentinel_path: str | Path | None = None,
 ) -> str:
     """Generate pure-C99 source for GridLock ABI v2.1 (0x00020001u) probe shared libraries."""
+    if kind == "valid_v21_ctor_sentinel":
+        if not sentinel_path:
+            raise ValueError("sentinel_path is required for valid_v21_ctor_sentinel probe")
+        pid = (plugin_id or "org.gridlock.e2e_sec_probe").replace('"', '\\"')
+        pname = (plugin_name or "E2E Security Probe").replace('"', '\\"')
+        esc_sentinel = str(sentinel_path).replace("\\", "\\\\").replace('"', '\\"')
+        return (
+            "#include <stdio.h>\n"
+            + _DESCRIPTOR_C_STRUCT
+            + "__attribute__((constructor))\n"
+            + "static void gridlock_e2e_sec_probe_ctor(void) {\n"
+            + f'    FILE *f = fopen("{esc_sentinel}", "w");\n'
+            + '    if (f) { fputs("ctor_executed\\n", f); fclose(f); }\n'
+            + "}\n"
+            + '__attribute__((visibility("default")))\n'
+            + "int32_t gridlock_plugin_init(const void *host, struct gridlock_plugin_descriptor_s *out_desc) {\n"
+            + "    (void)host;\n"
+            + "    if (!out_desc) return -1;\n"
+            + "    out_desc->api_version = 0x00020001u;\n"
+            + "    out_desc->struct_size = (uint32_t)sizeof(*out_desc);\n"
+            + "    out_desc->reserved_flags = 0u;\n"
+            + "    out_desc->_pad0 = 0u;\n"
+            + f'    out_desc->plugin_id_utf8 = "{pid}";\n'
+            + f'    out_desc->plugin_name_utf8 = "{pname}";\n'
+            + '    out_desc->plugin_version_utf8 = "1.0.0";\n'
+            + '    out_desc->description_utf8 = "Valid ABI v2.1 security constructor probe";\n'
+            + "    return 0;\n"
+            + "}\n"
+        )
     if kind == "valid_v21":
         pid = (plugin_id or "org.gridlock.e2e_valid_v21").replace('"', '\\"')
         pname = (plugin_name or "E2E Valid v2.1 Probe").replace('"', '\\"')
@@ -522,6 +721,83 @@ def _click_dialog_button(dialog: Any, name_regex: str) -> bool:
         return False
     invoke_action(btn, "Press")
     return True
+
+
+def _compile_ctor_sentinel_probe(out_so: Path, sentinel_path: Path, plugin_id: str, plugin_name: str) -> Path:
+    """Compile a valid ABI v2.1 .so whose ELF constructor creates sentinel_path iff dlopen() runs."""
+    cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if not cc:
+        raise unittest.SkipTest("No C compiler (cc/gcc/clang) found to compile security probe .so")
+    out_so.parent.mkdir(parents=True, exist_ok=True)
+    src = out_so.with_suffix(".c")
+    src.write_text(
+        build_abi_probe_c_source(
+            "valid_v21_ctor_sentinel",
+            plugin_id=plugin_id,
+            plugin_name=plugin_name,
+            sentinel_path=sentinel_path.resolve(),
+        ),
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        [cc, "-std=c99", "-shared", "-fPIC", "-fvisibility=hidden", "-O0", "-g", str(src), "-o", str(out_so)],
+        capture_output=True,
+        text=True,
+        shell=False,
+        timeout=15,
+        check=False,
+    )
+    if proc.returncode != 0 or not out_so.is_file():
+        raise RuntimeError(f"Failed to compile {src.name}: {proc.stderr or proc.stdout}")
+    src.unlink(missing_ok=True)
+    out_so.chmod(0o755)
+    return out_so.resolve()
+
+
+def _read_package_manager_console_text(frame: Any) -> str:
+    """Collect text from HpcConsoleWidget's output QPlainTextEdit (including stacked Raw Log view)."""
+    chunks: list[str] = []
+    for node in find_all(frame, role="text", max_depth=16):
+        try:
+            qt = node.queryText()
+            txt = qt.getText(0, qt.characterCount)
+        except Exception:
+            continue
+        if txt and ("GL_SANDBOX_PROBE" in txt or "[PluginLog:" in txt or "[HPC]" in txt):
+            chunks.append(txt)
+    return "\n".join(chunks)
+
+
+def _has_any_package_manager_text(frame: Any) -> bool:
+    """Return True once HpcConsoleWidget's initial background package fetch has populated m_outputArea."""
+    for node in find_all(frame, role="text", max_depth=16):
+        try:
+            qt = node.queryText()
+            if qt.characterCount > 0:
+                txt = qt.getText(0, min(qt.characterCount, 256))
+                if "rpm" in txt or "spack" in txt.lower() or "installed" in txt.lower() or "[HPC]" in txt:
+                    return True
+        except Exception:
+            continue
+    return False
+
+
+def _init_disposable_git_repo(repo_dir: Path) -> None:
+    """Create a minimal 1-commit git repository strictly inside a temporary directory."""
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    (repo_dir / "README.txt").write_text("disposable e2e repo\n", encoding="utf-8")
+    env = dict(os.environ)
+    env["GIT_PAGER"] = "cat"
+    for cmd in (
+        ["git", "init", "-q"],
+        ["git", "config", "user.email", "e2e@example.invalid"],
+        ["git", "config", "user.name", "GridLock E2E"],
+        ["git", "add", "README.txt"],
+        ["git", "commit", "-q", "-m", "init"],
+    ):
+        proc = subprocess.run(cmd, cwd=str(repo_dir), env=env, capture_output=True, text=True, shell=False, timeout=15)
+        if proc.returncode != 0:
+            raise RuntimeError(f"git command failed ({cmd}): {proc.stderr or proc.stdout}")
 
 
 def _resolve_gridlock_root_from_bin(gridlock_bin: str) -> Path:
@@ -824,12 +1100,164 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
             print("\n" + format_plugin_abi_report(rows))
 
     def test_03_lua_infinite_loop_timeout_and_sandbox_escape(self) -> None:
-        """Verify infinite-loop Lua watchdog aborts without hanging and untrusted workspace sandbox blocks os.execute/io.popen."""
+        """Verify positive Lua canary, untrusted os/io + gl.* sandbox enforcement, and runaway-loop watchdog."""
         lua_so = self.discovered.get("libgridlock_lua.so")
+        rows: list[dict[str, Any]] = []
+
         with tempfile.TemporaryDirectory(prefix="gl_plug_lua_sec_") as td:
             root = Path(td)
-            cfg_dir = root / "cfg"
-            ws_dir = root / "ws"
+
+            # Phase A: Positive canary proving .gridlock/init.lua actually executes under libgridlock_lua.so
+            # when the workspace and script SHA-256 are explicitly trusted.
+            if lua_so is not None:
+                cfg_trusted = root / "cfg_trusted"
+                ws_trusted = root / "ws_trusted"
+                (cfg_trusted / "plugins").mkdir(parents=True, exist_ok=True)
+                (ws_trusted / ".gridlock").mkdir(parents=True, exist_ok=True)
+                (ws_trusted / "app.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+                shutil.copy2(lua_so, cfg_trusted / "plugins" / lua_so.name)
+
+                canary_file = root / "trusted_lua_canary.txt"
+                init_lua_path, init_lua_sha = write_trusted_lua_canary(
+                    ws_trusted / ".gridlock", canary_file, filename="init.lua"
+                )
+                ws_canon = str(ws_trusted.resolve()).replace("\\", "\\\\").replace('"', '\\"')
+                init_canon = str(init_lua_path.resolve()).replace("\\", "\\\\").replace('"', '\\"')
+                atomic_write_text(
+                    cfg_trusted / "config.toml",
+                    "schema_version = 1\n\n"
+                    "[plugins]\n"
+                    f'trusted_workspaces = ["{ws_canon}"]\n\n'
+                    "[plugins.trusted_workspace_binaries]\n"
+                    f'"{init_canon}" = "{init_lua_sha}"\n',
+                )
+                with GridLockSession(
+                    gridlock_bin=self.gridlock_bin,
+                    workspace=ws_trusted,
+                    extra_args=["--config-dir", str(cfg_trusted)],
+                    timeout=15.0,
+                ) as session:
+                    _assert_frame_responsive(session.frame)
+                    wait_for(
+                        lambda: canary_file.is_file(),
+                        timeout=6.0,
+                        interval=0.1,
+                        description="trusted .gridlock/init.lua positive canary written via libgridlock_lua.so",
+                    )
+                    canary_text = canary_file.read_text(encoding="utf-8").strip()
+                    self.assertIn("TRUSTED_LUA_CANARY_OK", canary_text)
+                    self.assertIn("trusted=true", canary_text)
+                    self.assertIn("gl_git=table", canary_text)
+                    self.assertIn("gl_send_mi_async=function", canary_text)
+                    self.assertIn("gl_register_tool=function", canary_text)
+                rows.append(
+                    {
+                        "check": "lua_trusted_positive_canary",
+                        "details": f"init.lua ran trusted (sha={init_lua_sha[:10]}..., gl.git/mi/mcp visible)",
+                        "status": "PASS",
+                    }
+                )
+
+                # Phase B: Untrusted workspace security regression probe for os/io + gl.git.* /
+                # gl.dbg.send_mi_async / gl.mcp.register_tool + read-only proxy hardening.
+                cfg_untrusted = root / "cfg_untrusted"
+                ws_untrusted = root / "ws_untrusted"
+                (cfg_untrusted / "plugins").mkdir(parents=True, exist_ok=True)
+                (ws_untrusted / ".gridlock").mkdir(parents=True, exist_ok=True)
+                (ws_untrusted / "app.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+                shutil.copy2(lua_so, cfg_untrusted / "plugins" / lua_so.name)
+                atomic_write_text(
+                    cfg_untrusted / "config.toml",
+                    "schema_version = 1\n\n[plugins]\ntrusted_workspaces = []\n",
+                )
+
+                git_repo = root / "probe_git_repo"
+                patch_out = root / "probe_patch_out"
+                patch_out.mkdir(parents=True, exist_ok=True)
+                _init_disposable_git_repo(git_repo)
+
+                escape_sentinel = root / "lua_gl_sandbox_escape.sentinel"
+                write_untrusted_gl_sandbox_probe_lua(
+                    ws_untrusted / ".gridlock",
+                    sentinel_path=escape_sentinel,
+                    git_repo_dir=git_repo,
+                    patch_out_dir=patch_out,
+                    filename="init.lua",
+                )
+
+                with GridLockSession(
+                    gridlock_bin=self.gridlock_bin,
+                    workspace=ws_untrusted,
+                    extra_args=["--config-dir", str(cfg_untrusted)],
+                    timeout=15.0,
+                ) as session:
+                    _assert_frame_responsive(session.frame)
+                    # Open Package Manager tab (HpcConsoleDock) so pluginLogReceived messages render to console,
+                    # and wait briefly for its initial background package scan to settle so setPlainText() does not
+                    # overwrite freshly appended [PluginLog:...] lines during reload.
+                    select_bottom_tab(session.frame, "Package Manager", timeout=6.0)
+                    deadline_init = time.monotonic() + 2.0
+                    while time.monotonic() < deadline_init and not _has_any_package_manager_text(session.frame):
+                        time.sleep(0.1)
+                    time.sleep(0.35)
+
+                    # Trigger Plugins -> Reload / Recompile so libgridlock_lua re-runs untrusted .gridlock/init.lua
+                    # after HpcConsoleDock is mounted and listening.
+                    dialog, helper = _select_preferences_plugins_page(session)
+                    try:
+                        reloaded = _click_dialog_button(dialog, r"Reload\s*/\s*Recompile")
+                        self.assertTrue(reloaded, "Expected enabled 'Reload / Recompile' button in Plugins page")
+                        time.sleep(0.6)
+                    finally:
+                        _dismiss_dialogs(session.app, session.frame)
+                        _finish_helper(helper)
+
+                    select_bottom_tab(session.frame, "Package Manager", timeout=6.0)
+                    wait_for(
+                        lambda: parse_lua_sandbox_probe_line(_read_package_manager_console_text(session.frame))
+                        is not None,
+                        timeout=6.0,
+                        interval=0.15,
+                        description="GL_SANDBOX_PROBE log line in Package Manager console",
+                    )
+                    console_text = _read_package_manager_console_text(session.frame)
+                    probe = parse_lua_sandbox_probe_line(console_text)
+                    self.assertIsNotNone(probe, f"Missing GL_SANDBOX_PROBE line in console: {console_text[:400]}")
+                    assert probe is not None
+                    violations = assert_lua_sandbox_probe_safe(probe)
+                    self.assertEqual(
+                        violations,
+                        [],
+                        f"SECURITY REGRESSION in untrusted Lua sandbox! Violations: {violations} | probe={probe}",
+                    )
+                    self.assertFalse(
+                        escape_sentinel.exists(),
+                        f"Untrusted Lua sandbox escape created sentinel file: {escape_sentinel}",
+                    )
+                    self.assertEqual(
+                        list(patch_out.glob("*.patch")),
+                        [],
+                        f"Untrusted gl.git.format_patch escaped sandbox and wrote patches in {patch_out}",
+                    )
+                rows.append(
+                    {
+                        "check": "lua_untrusted_gl_sandbox_probe",
+                        "details": "os/io/gl.git/send_mi_async/register_tool=nil; gl proxy read-only",
+                        "status": "PASS",
+                    }
+                )
+            else:
+                rows.append(
+                    {
+                        "check": "lua_trusted_positive_canary",
+                        "details": "SKIP (libgridlock_lua.so not built)",
+                        "status": "SKIP",
+                    }
+                )
+
+            # Phase C: Runaway infinite-loop watchdog check (workspace plugin + user init.lua).
+            cfg_dir = root / "cfg_loop"
+            ws_dir = root / "ws_loop"
             plugins_dir = cfg_dir / "plugins"
             plugins_dir.mkdir(parents=True, exist_ok=True)
             ws_gridlock_dir = ws_dir / ".gridlock"
@@ -839,14 +1267,12 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
             if lua_so is not None:
                 shutil.copy2(lua_so, plugins_dir / lua_so.name)
 
-            # Untrusted workspace (NOT in trusted_workspaces): libgridlock_lua runs .gridlock/init.lua sandboxed.
             atomic_write_text(cfg_dir / "config.toml", "schema_version = 1\n\n[plugins]\ntrusted_workspaces = []\n")
 
             sentinel = root / "lua_sandbox_escape_sentinel.txt"
             escape_script = write_sandbox_escape_lua(ws_gridlock_dir, sentinel_path=sentinel, filename="init.lua")
             loop_plugin_dir = ws_gridlock_dir / "plugins" / "runaway_loop_probe"
             loop_script = write_infinite_loop_lua(loop_plugin_dir, filename="init.lua")
-            # Also put an infinite loop in user init.lua to exercise core/Lua watchdog on reload.
             user_loop_script = write_infinite_loop_lua(cfg_dir, filename="init.lua")
 
             self.assertTrue(escape_script.is_file())
@@ -863,7 +1289,6 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
                 startup_s = time.monotonic() - t0
                 _assert_frame_responsive(session.frame)
 
-                # Trigger Tools -> Reload init.lua explicitly and confirm no hang/crash.
                 mb = find_first(session.frame, role="menu bar", max_depth=3)
                 tools_menu = find_first(mb, role="menu item", name="Tools", max_depth=2) if mb else None
                 reload_item = (
@@ -876,24 +1301,25 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
                     time.sleep(0.5)
                     _assert_frame_responsive(session.frame)
 
-                # Verify sandbox escape sentinel was NEVER created on disk.
                 self.assertFalse(
                     sentinel.exists(),
                     f"Lua sandbox escape succeeded! Sentinel unexpectedly created at {sentinel}",
                 )
 
-            rows = [
-                {
-                    "check": "lua_infinite_loop_watchdog",
-                    "details": f"responsive in {startup_s:.2f}s (lua_so={'yes' if lua_so else 'core-only'})",
-                    "status": "PASS",
-                },
-                {
-                    "check": "lua_sandbox_escape_blocked",
-                    "details": "os.execute/io.popen/io.open blocked (sentinel absent)",
-                    "status": "PASS",
-                },
-            ]
+            rows.extend(
+                [
+                    {
+                        "check": "lua_infinite_loop_watchdog",
+                        "details": f"responsive in {startup_s:.2f}s (lua_so={'yes' if lua_so else 'core-only'})",
+                        "status": "PASS",
+                    },
+                    {
+                        "check": "lua_sandbox_escape_blocked",
+                        "details": "os.execute/io.popen/io.open blocked (sentinel absent)",
+                        "status": "PASS",
+                    },
+                ]
+            )
             print("\n" + format_plugin_abi_report(rows))
 
     def test_04_manifest_lockfile_and_toggle_disable_unload(self) -> None:
@@ -1019,6 +1445,195 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
                     "status": "PASS",
                 },
             ]
+            print("\n" + format_plugin_abi_report(rows))
+
+    def test_05_world_writable_and_symlink_plugin_rejection(self) -> None:
+        """Verify chmod 0777 plugin files/dirs and escaping symlinks are rejected before dlopen, while clean 0755 loads."""
+        rows: list[dict[str, Any]] = []
+        with tempfile.TemporaryDirectory(prefix="gl_plug_fs_sec_") as td:
+            root = Path(td)
+            ws_dir = root / "ws"
+            ws_dir.mkdir(parents=True, exist_ok=True)
+            (ws_dir / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+
+            # Sub-case A: Positive control (0755 dir + 0755 valid ABI v2.1 probe MUST load and fire ctor).
+            cfg_ok = root / "cfg_ok"
+            plug_ok = cfg_ok / "plugins"
+            plug_ok.mkdir(parents=True, exist_ok=True)
+            plug_ok.chmod(0o755)
+            sent_ok = root / "ctor_ok.sentinel"
+            _compile_ctor_sentinel_probe(
+                plug_ok / "libclean_v21.so",
+                sent_ok,
+                "org.gridlock.e2e_clean_v21",
+                "E2E Clean Security Probe",
+            )
+            with GridLockSession(
+                gridlock_bin=self.gridlock_bin,
+                workspace=ws_dir,
+                extra_args=["--config-dir", str(cfg_ok)],
+                timeout=15.0,
+            ) as session:
+                wait_for(
+                    lambda: sent_ok.is_file(),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="clean 0755 ABI v2.1 plugin loaded and executed constructor",
+                )
+                _assert_frame_responsive(session.frame)
+            rows.append({"check": "clean_0755_control", "details": "0755 valid v2.1 loaded cleanly", "status": "PASS"})
+
+            # Sub-case B: World-writable plugin binary (chmod 0777 on .so inside 0755 plugin dir).
+            cfg_ww_file = root / "cfg_ww_file"
+            plug_ww_file = cfg_ww_file / "plugins"
+            plug_ww_file.mkdir(parents=True, exist_ok=True)
+            plug_ww_file.chmod(0o755)
+            sent_ww_file = root / "ctor_ww_file.sentinel"
+            ww_so = _compile_ctor_sentinel_probe(
+                plug_ww_file / "libww_file.so",
+                sent_ww_file,
+                "org.gridlock.e2e_ww_file",
+                "E2E World Writable File",
+            )
+            os.chmod(ww_so, 0o777)
+            try:
+                with GridLockSession(
+                    gridlock_bin=self.gridlock_bin,
+                    workspace=ws_dir,
+                    extra_args=["--config-dir", str(cfg_ww_file)],
+                    timeout=15.0,
+                ) as session:
+                    time.sleep(0.6)
+                    _assert_frame_responsive(session.frame)
+                    self.assertFalse(
+                        sent_ww_file.exists(),
+                        "SECURITY VIOLATION: world-writable (0777) plugin .so was dlopen'd!",
+                    )
+                    dialog, helper = _select_preferences_plugins_page(session)
+                    try:
+                        texts = _collect_plugins_table_texts(dialog)
+                        joined = " | ".join(texts)
+                        self.assertNotIn(
+                            "Loaded",
+                            [t.strip() for t in texts],
+                            f"World-writable plugin binary must not report 'Loaded': {texts[:30]}",
+                        )
+                        self.assertTrue(
+                            re.search(r"ABI\s+Rejected|Rejected", joined, re.IGNORECASE),
+                            f"Expected rejection status for world-writable binary, got: {texts[:30]}",
+                        )
+                    finally:
+                        _dismiss_dialogs(session.app, session.frame)
+                        _finish_helper(helper)
+            finally:
+                os.chmod(ww_so, 0o755)
+            rows.append(
+                {
+                    "check": "reject_chmod_0777_file",
+                    "details": "0777 .so rejected before dlopen; 0 sentinel",
+                    "status": "PASS",
+                }
+            )
+
+            # Sub-case C: World-writable plugin directory (chmod 0777 on plugins/ holding 0755 .so).
+            cfg_ww_dir = root / "cfg_ww_dir"
+            plug_ww_dir = cfg_ww_dir / "plugins"
+            plug_ww_dir.mkdir(parents=True, exist_ok=True)
+            sent_ww_dir = root / "ctor_ww_dir.sentinel"
+            _compile_ctor_sentinel_probe(
+                plug_ww_dir / "libww_dir.so",
+                sent_ww_dir,
+                "org.gridlock.e2e_ww_dir",
+                "E2E World Writable Dir",
+            )
+            os.chmod(plug_ww_dir, 0o777)
+            try:
+                with GridLockSession(
+                    gridlock_bin=self.gridlock_bin,
+                    workspace=ws_dir,
+                    extra_args=["--config-dir", str(cfg_ww_dir)],
+                    timeout=15.0,
+                ) as session:
+                    time.sleep(0.6)
+                    _assert_frame_responsive(session.frame)
+                    self.assertFalse(
+                        sent_ww_dir.exists(),
+                        "SECURITY VIOLATION: plugin inside world-writable (0777) directory was dlopen'd!",
+                    )
+                    dialog, helper = _select_preferences_plugins_page(session)
+                    try:
+                        texts = _collect_plugins_table_texts(dialog)
+                        self.assertNotIn(
+                            "Loaded",
+                            [t.strip() for t in texts],
+                            f"Plugin inside 0777 directory must not report 'Loaded': {texts[:30]}",
+                        )
+                    finally:
+                        _dismiss_dialogs(session.app, session.frame)
+                        _finish_helper(helper)
+            finally:
+                os.chmod(plug_ww_dir, 0o755)
+            rows.append(
+                {
+                    "check": "reject_chmod_0777_dir",
+                    "details": "0777 plugins/ skipped before dlopen; 0 sentinel",
+                    "status": "PASS",
+                }
+            )
+
+            # Sub-case D: Symlink escape outside plugin root (strictly inside TemporaryDirectory).
+            cfg_sym = root / "cfg_sym"
+            plug_sym = cfg_sym / "plugins"
+            plug_sym.mkdir(parents=True, exist_ok=True)
+            plug_sym.chmod(0o755)
+            outside_dir = root / "outside_plugin_root"
+            outside_dir.mkdir(parents=True, exist_ok=True)
+            outside_dir.chmod(0o755)
+            sent_sym = root / "ctor_sym.sentinel"
+            outside_so = _compile_ctor_sentinel_probe(
+                outside_dir / "liboutside_escape.so",
+                sent_sym,
+                "org.gridlock.e2e_sym_escape",
+                "E2E Symlink Escape",
+            )
+            escape_link = plug_sym / "libescape_link.so"
+            escape_link.symlink_to(outside_so)
+
+            with GridLockSession(
+                gridlock_bin=self.gridlock_bin,
+                workspace=ws_dir,
+                extra_args=["--config-dir", str(cfg_sym)],
+                timeout=15.0,
+            ) as session:
+                time.sleep(0.6)
+                _assert_frame_responsive(session.frame)
+                self.assertFalse(
+                    sent_sym.exists(),
+                    "SECURITY VIOLATION: symlink escaping plugin directory was dlopen'd!",
+                )
+                dialog, helper = _select_preferences_plugins_page(session)
+                try:
+                    texts = _collect_plugins_table_texts(dialog)
+                    joined = " | ".join(texts)
+                    self.assertNotIn(
+                        "Loaded",
+                        [t.strip() for t in texts],
+                        f"Escaping symlink plugin must not report 'Loaded': {texts[:30]}",
+                    )
+                    self.assertTrue(
+                        re.search(r"ABI\s+Rejected|Rejected", joined, re.IGNORECASE),
+                        f"Expected rejection status for escaping symlink, got: {texts[:30]}",
+                    )
+                finally:
+                    _dismiss_dialogs(session.app, session.frame)
+                    _finish_helper(helper)
+            rows.append(
+                {
+                    "check": "reject_symlink_escape",
+                    "details": "escaping symlink rejected before dlopen; 0 sentinel",
+                    "status": "PASS",
+                }
+            )
             print("\n" + format_plugin_abi_report(rows))
 
 

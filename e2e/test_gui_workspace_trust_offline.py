@@ -8,7 +8,10 @@ import unittest
 from pathlib import Path
 
 from e2e.test_gui_workspace_trust import (
+    audit_global_config_no_program_args,
+    build_oversized_toml_payload,
     build_precedence_env,
+    compute_file_sha256,
     format_trust_report,
     verify_untrusted_blocked,
     write_trust_config,
@@ -78,6 +81,54 @@ class TestGuiWorkspaceTrustOffline(unittest.TestCase):
         self.assertIn("Untrusted .so Blocked", table)
         self.assertIn("Precedence --config-dir > ENV", table)
         self.assertIn("PASS", table)
+
+    def test_compute_file_sha256_returns_lowercase_digest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "init.lua"
+            p.write_text("return true\n", encoding="utf-8")
+            digest = compute_file_sha256(p)
+            self.assertEqual(len(digest), 64)
+            self.assertEqual(digest, digest.lower())
+            self.assertEqual(digest, compute_file_sha256(p))
+
+    def test_build_oversized_toml_payload_exceeds_4mib_and_parses_valid_toml(self) -> None:
+        payload = build_oversized_toml_payload(sentinel_popup_size="xlarge")
+        raw_bytes = payload.encode("utf-8")
+        self.assertGreater(len(raw_bytes), 4 * 1024 * 1024)
+        parsed = tomllib.loads(payload)
+        self.assertEqual(parsed["schema_version"], 1)
+        self.assertEqual(parsed["ui"]["search_popup_size"], "xlarge")
+
+    def test_audit_global_config_no_program_args_detects_leaks_and_passes_clean(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "cfg"
+            cfg.mkdir(parents=True, exist_ok=True)
+            (cfg / "config.toml").write_text(
+                'schema_version = 1\n\n[ui]\nsearch_popup_size = "small"\n',
+                encoding="utf-8",
+            )
+            clean_res = audit_global_config_no_program_args(cfg, "NO_GLOBAL_LEAK_74")
+            self.assertTrue(clean_res["clean"], f"Expected clean global config: {clean_res}")
+            self.assertEqual(clean_res["violations"], [])
+
+            # Injecting a forbidden programArgs key or sentinel must fail the audit.
+            (cfg / "config.toml").write_text(
+                'schema_version = 1\n\n[project]\nprogramArgs = "--arg=NO_GLOBAL_LEAK_74"\n',
+                encoding="utf-8",
+            )
+            dirty_res = audit_global_config_no_program_args(cfg, "NO_GLOBAL_LEAK_74")
+            self.assertFalse(dirty_res["clean"])
+            self.assertGreaterEqual(len(dirty_res["violations"]), 1)
+
+            # Also catches sentinel leaking into debugger.conf.
+            (cfg / "config.toml").write_text("schema_version = 1\n", encoding="utf-8")
+            (cfg / "debugger.conf").write_text(
+                "[project]\ntargetArguments=--arg=NO_GLOBAL_LEAK_74\n",
+                encoding="utf-8",
+            )
+            ini_dirty = audit_global_config_no_program_args(cfg, "NO_GLOBAL_LEAK_74")
+            self.assertFalse(ini_dirty["clean"])
+            self.assertTrue(any("debugger.conf" in v for v in ini_dirty["violations"]))
 
 
 if __name__ == "__main__":
