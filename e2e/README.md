@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (27 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (28 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 27-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 28-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 27-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 28-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/27] Running ..."]
+    B --> C["Emit live progress: [i/28] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 27 Sequential GUI Test Suites"]
+    D --> E["Execute 28 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (27 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (28 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -605,6 +605,24 @@ flowchart TD
     TH --> M1["MPI (Odin, Zig, Rust): Launch without --ranks, set toolbar MPI Rank Count=2 via AT-SPI2"]
     M1 --> R1["Break at mpi_inspect_checkpoint -> verify Merged Call Stack ranks 0..1 & POLY_MPI size=2 sum=3"]
     R1 --> M2["Dynamically change toolbar np=2 -> 3 in same session -> re-run -> verify POLY_MPI size=3 sum=6 & 0 orphans"]
+```
+
+</details>
+
+<details>
+<summary><strong>28. <code>test_gui_plugin_abi_and_lockfile.py</code> - Native Plugin ABI v2.0, Lua Sandbox/Watchdog &amp; Lockfile Lifecycle</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_plugin_abi_and_lockfile_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_plugin_abi_and_lockfile.py
+```
+
+```mermaid
+flowchart TD
+    D["Auto-discover native .so plugins (libgridlock_lua.so, stl_inspector, tetris)"] --> L["Load built .so in isolated --config-dir/plugins -> verify 'Loaded' in Manage Plugins UI (SKIP unbuilt)"]
+    L --> ABI["Compile C99 ABI v1.0 descriptor mismatch + legacy symbol .so probes -> verify 'ABI Rejected' without crash"]
+    ABI --> LUA["Run untrusted .gridlock/init.lua sandbox escape (os.execute/io.popen) & infinite-loop watchdog -> assert responsive & 0 sentinel"]
+    LUA --> LF["Validate plugins.toml & plugins-lock.toml SHA-256 -> disable org.gridlock.lua -> verify disabled_ids persisted & clean unload"]
 ```
 
 </details>

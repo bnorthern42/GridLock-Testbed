@@ -63,6 +63,7 @@ EXHAUSTIVE_GUI_SUITES: tuple[tuple[str, str], ...] = (
     ("test_gui_lsp_full", "e2e/test_gui_lsp_full.py"),
     ("test_gui_workspace_trust", "e2e/test_gui_workspace_trust.py"),
     ("test_gui_polyglot_parallel", "e2e/test_gui_polyglot_parallel.py"),
+    ("test_gui_plugin_abi_and_lockfile", "e2e/test_gui_plugin_abi_and_lockfile.py"),
 )
 
 
@@ -137,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
         "--mode",
         default="full",
         choices=("full", "exhaustive"),
-        help="Suite tier: 'full' (4 core suites) or 'exhaustive' (all 27 suites)",
+        help="Suite tier: 'full' (4 core suites) or 'exhaustive' (all 28 suites)",
     )
     parser.add_argument("--timeout", type=int, default=180, help="Per-suite timeout in seconds")
     parser.add_argument("--summary-json", default=None, help="Optional JSON summary output path")
