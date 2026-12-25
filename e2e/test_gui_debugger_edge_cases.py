@@ -58,6 +58,28 @@ def generate_bulk_breakpoints_list(count: int = 250, *, prefix: str = "bp_sym_")
     return [f"{prefix}{i}" for i in range(1, n + 1)]
 
 
+REVERSE_UNSUPPORTED_ERROR_PHRASES: tuple[str, ...] = (
+    "process record does not support",
+    "target does not support this command",
+    "target does not support reverse",
+    "does not support reverse",
+    "doesn't support reverse",
+    "not supported on this architecture",
+    "not supported by this target",
+    "process record: failed to record execution log",
+    "target record-full is not supported",
+)
+
+
+def is_reverse_recording_unsupported_error(console_text: str) -> str | None:
+    """Return the matched unsupported-target phrase if GDB genuinely lacks reverse recording, else None."""
+    low = str(console_text or "").lower()
+    for phrase in REVERSE_UNSUPPORTED_ERROR_PHRASES:
+        if phrase in low:
+            return phrase
+    return None
+
+
 def verify_ip_changed(before_addr: str, after_addr: str) -> bool:
     """Validate both addresses are hex strings and assert the instruction pointer changed."""
     b_str = str(before_addr or "").strip()
@@ -510,7 +532,7 @@ class DebuggerEdgeCasesLiveTests(unittest.TestCase):
         print("\n" + format_debugger_edge_report(rows))
 
     def test_03_reverse_stepping_record_history(self) -> None:
-        """Enable Record Execution History, step forward, reverse-step back, and verify IP revert (or SKIP if unsupported)."""
+        """Enable Record Execution History, step forward, verify Back and Reverse Continue (Rev) IP revert."""
         with tempfile.TemporaryDirectory(prefix="gl_dbg_edge_03_") as td:
             ws = Path(td) / "ws"
             cfg = Path(td) / "cfg"
@@ -535,8 +557,10 @@ class DebuggerEdgeCasesLiveTests(unittest.TestCase):
                     step_over = find_first(tb, role="button", name="Step Over", max_depth=2)
                     rec_chk = find_first(tb, role="check box", name="Record Execution History", max_depth=2)
                     back_btn = find_first(tb, role="button", name="Back", max_depth=2)
+                    rev_btn = find_first(tb, role="button", name="Rev", max_depth=2)
                     self.assertIsNotNone(rec_chk, "Main Toolbar missing Record Execution History toggle")
                     self.assertIsNotNone(back_btn, "Main Toolbar missing Back (reverse step) button")
+                    self.assertIsNotNone(rev_btn, "Main Toolbar missing Rev (Reverse Continue) button")
 
                     invoke_action(run_btn, "Press")
                     _wait_for_stopped(session.frame, timeout=12.0)
@@ -544,32 +568,61 @@ class DebuggerEdgeCasesLiveTests(unittest.TestCase):
 
                     if not is_checked(rec_chk):
                         invoke_action(rec_chk, "Press")
-                    time.sleep(0.5)
+                    wait_for(
+                        lambda: is_enabled(back_btn) and is_enabled(rev_btn),
+                        timeout=5.0,
+                        interval=0.1,
+                        description="Back and Rev buttons enabled after Record Execution History",
+                    )
 
-                    # Step forward one line
+                    # Step forward two lines so Back reverts ip2 -> ip1 and Rev runs back to main (ip0)
                     invoke_action(step_over, "Press")
                     time.sleep(0.5)
                     _wait_for_stopped(session.frame, timeout=8.0)
                     ip1 = _read_live_pc_hex(session.frame)
                     verify_ip_changed(ip0, ip1)
 
-                    if not is_enabled(back_btn):
-                        self.skipTest("Backend did not enable Back (reverse-stepping) after Record Execution History")
+                    invoke_action(step_over, "Press")
+                    time.sleep(0.5)
+                    _wait_for_stopped(session.frame, timeout=8.0)
+                    ip2 = _read_live_pc_hex(session.frame)
+                    verify_ip_changed(ip1, ip2)
 
+                    # 1. Reverse Step Over (Back)
                     invoke_action(back_btn, "Press")
                     time.sleep(0.8)
                     _wait_for_stopped(session.frame, timeout=8.0)
                     ip_back = _read_live_pc_hex(session.frame)
-                    if ip_back == ip1:
+                    if ip_back == ip2:
                         _, _, out_view = _find_gdb_console_controls(session.frame)
                         log_txt = _read_text_tail(out_view, max_chars=8000)
-                        if "not support" in log_txt.lower() or "record" in log_txt.lower():
-                            self.skipTest(f"GDB reverse recording unsupported on host CPU/instruction ({ip1})")
-                    verify_ip_changed(ip1, ip_back)
+                        unsupported = is_reverse_recording_unsupported_error(log_txt)
+                        if unsupported is not None:
+                            self.skipTest(f"GDB reverse recording unsupported on host ({unsupported}; ip={ip2})")
+                    verify_ip_changed(ip2, ip_back)
+
+                    # 2. Reverse Continue (Rev) back to earlier main breakpoint (ip0)
+                    self.assertTrue(is_enabled(rev_btn), "Expected Rev (Reverse Continue) button enabled")
+                    invoke_action(rev_btn, "Press")
+                    time.sleep(0.8)
+                    _wait_for_stopped(session.frame, timeout=8.0)
+                    ip_rev = _read_live_pc_hex(session.frame)
+                    if ip_rev == ip_back:
+                        _, _, out_view = _find_gdb_console_controls(session.frame)
+                        log_txt = _read_text_tail(out_view, max_chars=8000)
+                        unsupported = is_reverse_recording_unsupported_error(log_txt)
+                        if unsupported is not None:
+                            self.skipTest(f"GDB reverse continue unsupported on host ({unsupported}; ip={ip_back})")
+                    verify_ip_changed(ip_back, ip_rev)
+                    self.assertEqual(
+                        int(ip_rev, 16),
+                        int(ip0, 16),
+                        f"Expected Reverse Continue (Rev) to stop at earlier main breakpoint {ip0}, got {ip_rev}",
+                    )
                     rows = [
                         {
-                            "check": "reverse_stepping_record_history",
-                            "details": f"{ip0} -> {ip1} -> Back {ip_back}",
+                            "check": "reverse_stepping_and_reverse_continue",
+                            "details": f"{ip0} -> {ip1} -> {ip2} -> Back {ip_back} -> Rev {ip_rev}",
                             "status": "PASS",
                         }
                     ]

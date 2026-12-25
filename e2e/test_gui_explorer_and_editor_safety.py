@@ -205,6 +205,99 @@ def _window_relative_coords(frame: Any, abs_x: int, abs_y: int) -> tuple[int, in
     return (max(1, int(abs_x) - int(fext.x)), max(1, int(abs_y) - int(fext.y)))
 
 
+def _read_clipboard_text() -> str | None:
+    """Read X11/Wayland clipboard contents without shell=True."""
+    for cmd in (
+        ("xsel", "-ob"),
+        ("xclip", "-o", "-selection", "clipboard"),
+        ("wl-paste", "--no-newline"),
+    ):
+        exe = shutil.which(cmd[0])
+        if not exe:
+            continue
+        proc = subprocess.run(
+            [exe, *cmd[1:]],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=3.0,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return proc.stdout
+    return None
+
+
+def _clear_clipboard_text() -> None:
+    """Clear clipboard before a copy probe so stale text can never produce a false positive."""
+    xsel = shutil.which("xsel")
+    if xsel:
+        subprocess.run([xsel, "-cb"], capture_output=True, text=True, shell=False, timeout=3.0, check=False)
+        return
+    xclip = shutil.which("xclip")
+    if xclip:
+        subprocess.run(
+            [xclip, "-i", "-selection", "clipboard"],
+            input="",
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=3.0,
+            check=False,
+        )
+
+
+def _read_active_editor_buffer(session: GridLockSession, wid: str, filename: str) -> str:
+    """Read the live open editor buffer via Select-All + Copy (never reading from disk)."""
+    tab = _find_editor_tab(session.frame, filename)
+    if tab is None:
+        raise AssertionError(f"Editor tab '{filename}' not found when reading buffer")
+    if "selected" not in get_state_names(tab):
+        invoke_action(tab, "Press")
+        time.sleep(0.15)
+
+    _clear_clipboard_text()
+    _focus_editor_for_tab(session, wid, filename)
+    _xdo("key", "ctrl+a")
+    time.sleep(0.08)
+    _xdo("key", "ctrl+c")
+    time.sleep(0.15)
+    copied = _read_clipboard_text()
+    if copied is not None:
+        return copied
+
+    # Fallback when no clipboard CLI is installed: paste into toolbar Go to Address input and read AT-SPI text.
+    addr_edit = find_first(session.frame, role="text", name="Go to Address or Symbol", max_depth=6)
+    if addr_edit is not None:
+        set_text(addr_edit, "")
+        try:
+            addr_edit.queryComponent().grabFocus()
+        except Exception:
+            pass
+        time.sleep(0.06)
+        _xdo("key", "ctrl+v")
+        time.sleep(0.12)
+        try:
+            ti = addr_edit.queryText()
+            txt = str(ti.getText(0, int(ti.characterCount)) or "")
+            set_text(addr_edit, "")
+            return txt
+        except Exception:
+            pass
+    raise AssertionError("Unable to read live editor buffer contents via clipboard or AT-SPI fallback")
+
+
+def _find_breadcrumb_button(frame: Any, label_substr: str) -> Any | None:
+    """Find a visible EditorBreadcrumbBar segment button containing label_substr."""
+    needle = label_substr.strip().lower()
+    for btn in find_all(frame, role="button", max_depth=12):
+        if "showing" not in get_state_names(btn):
+            continue
+        if needle in _safe_node_name(btn).strip().lower():
+            return btn
+    return None
+
+
 def _focus_editor_for_tab(session: GridLockSession, wid: str, filename: str) -> None:
     _xdo("windowactivate", wid)
     time.sleep(0.1)
@@ -690,26 +783,103 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                     }
                 )
 
-                # 4. External disk-change reload safety
+                # 4. External reload / syncFilesFromDisk buffer verification (no tautological disk-only check)
                 _open_file_in_editor(sess, ext_file)
                 time.sleep(0.2)
-                atomic_write_text(ext_file, "external_v2_atomic_update\n")
-                time.sleep(1.0)
-                # Accept any reload dialog if presented
-                for dlg in _find_visible_dialogs(sess.app, sess.frame):
-                    for btn_label in ("Reload", "Yes", "OK"):
-                        b = find_first(dlg, role="button", name=btn_label, max_depth=6)
-                        if b is not None and is_enabled(b):
-                            invoke_action(b, "Press")
-                            time.sleep(0.2)
-                            break
-                self.assertIsNotNone(_find_editor_tab(sess.frame, ext_file.name))
-                self.assertEqual(ext_file.read_text(encoding="utf-8"), "external_v2_atomic_update\n")
+                initial_buf = _read_active_editor_buffer(sess, wid, ext_file.name)
+                self.assertIn(
+                    "external_v1",
+                    initial_buf,
+                    f"Expected initial editor buffer to contain 'external_v1', got: {initial_buf!r}",
+                )
+
+                # Trigger GridLock's EditorTabManager::syncFilesFromDisk via Find in Files -> Replace All
+                # on the open file, then assert the LIVE EDITOR BUFFER (via Copy) updated cleanly.
+                from e2e.test_gui_search_and_palette import (
+                    _find_in_files_container,
+                    submit_find_in_files_query,
+                    verify_search_results,
+                )
+
+                fif = _find_in_files_container(sess.frame)
+                fif_root = fif["root"]
+                query_edit = fif["query_edit"]
+                find_btn = fif["find_btn"]
+                fif_tree = fif["tree"]
+                fif_edits = [
+                    e for e in find_all(fif_root, role="text", max_depth=5) if "editable" in get_state_names(e)
+                ]
+                self.assertGreaterEqual(len(fif_edits), 2, "Find in Files missing Replace input")
+                replace_edit = fif_edits[1]
+                replace_all_btn = find_first(fif_root, role="button", name="Replace All", max_depth=5)
+                self.assertIsNotNone(replace_all_btn, "Replace All button missing in Find in Files")
+
+                set_text(replace_edit, "external_v2_synced_ok")
+                submit_find_in_files_query(query_edit, find_btn, "external_v1")
+                wait_for(
+                    lambda: is_enabled(replace_all_btn)
+                    and any("external_v1" in h for h in verify_search_results(fif_tree, expect_matches=True)),
+                    timeout=8.0,
+                    interval=0.15,
+                    description="Find in Files matched external_v1 in open file",
+                )
+                rbb = replace_all_btn.queryComponent().getExtents(0)
+                rx, ry = _window_relative_coords(
+                    sess.frame,
+                    int(rbb.x) + int(rbb.width) // 2,
+                    int(rbb.y) + int(rbb.height) // 2,
+                )
+                _xdo("windowactivate", wid)
+                time.sleep(0.06)
+                _xdo("mousemove", "--window", wid, str(rx), str(ry), "click", "1")
+                confirm_dlg = wait_for(
+                    lambda: next(
+                        (
+                            d
+                            for d in _find_visible_dialogs(sess.app, sess.frame)
+                            if "replace" in _safe_node_name(d).lower()
+                        ),
+                        None,
+                    ),
+                    timeout=5.0,
+                    interval=0.08,
+                    description="Confirm Replace All dialog for syncFilesFromDisk",
+                )
+                yes_btn = find_first(confirm_dlg, role="button", name="Yes", max_depth=6)
+                self.assertIsNotNone(yes_btn, "Yes button missing in Confirm Replace All dialog")
+                invoke_action(yes_btn, "Press")
+                wait_for(
+                    lambda: len(_find_visible_dialogs(sess.app, sess.frame)) == 0,
+                    timeout=5.0,
+                    interval=0.08,
+                    description="Confirm Replace All dialog closed",
+                )
+
+                # Verify open editor buffer (not just disk) reloaded to external_v2_synced_ok with clean tab state
+                reloaded_buf = wait_for(
+                    lambda: (
+                        buf
+                        if "external_v2_synced_ok" in (buf := _read_active_editor_buffer(sess, wid, ext_file.name))
+                        and "external_v1" not in buf
+                        else None
+                    ),
+                    timeout=8.0,
+                    interval=0.25,
+                    description="open editor buffer refreshed via syncFilesFromDisk",
+                )
+                self.assertIn("external_v2_synced_ok", reloaded_buf)
+                self.assertNotIn("external_v1", reloaded_buf)
+                ext_tab = _find_editor_tab(sess.frame, ext_file.name)
+                self.assertIsNotNone(ext_tab)
+                self.assertFalse(
+                    is_dirty_tab_label(_safe_node_name(ext_tab)),
+                    f"Expected synced tab to be clean (not dirty), got label {_safe_node_name(ext_tab)!r}",
+                )
                 _assert_frame_responsive(sess.frame)
                 self._rows.append(
                     {
-                        "area": "External Disk Change",
-                        "details": "Atomic external overwrite handled without crash or focus loss",
+                        "area": "External Disk Reload",
+                        "details": "syncFilesFromDisk refreshed live editor buffer (verified via Copy) with clean tab",
                         "status": "PASS",
                     }
                 )
@@ -747,11 +917,23 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                 _resize_x11_window(wid, 1440, 900)
                 time.sleep(0.25)
 
-                # 1. Open two files & record cursor locations for jump history
+                # 1. Open two files, verify EditorBreadcrumbBar tracks active file, and record jump history
                 _open_file_in_editor(sess, file_a)
                 _go_to_line(sess, 2)
+                wait_for(
+                    lambda: _find_breadcrumb_button(sess.frame, file_a.name) is not None,
+                    timeout=4.0,
+                    interval=0.1,
+                    description=f"EditorBreadcrumbBar showing '{file_a.name}'",
+                )
                 _open_file_in_editor(sess, file_b)
                 _go_to_line(sess, 3)
+                wait_for(
+                    lambda: _find_breadcrumb_button(sess.frame, file_b.name) is not None,
+                    timeout=4.0,
+                    interval=0.1,
+                    description=f"EditorBreadcrumbBar updated to '{file_b.name}'",
+                )
 
                 # 2. Split Editor Right (horizontal) -> 2 visible editor tab bars
                 _invoke_menu(sess.frame, "View", "Split Editor Right")
@@ -781,13 +963,43 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                     }
                 )
 
-                # 3. Jump History Back (Ctrl+O) -> jump_alpha.c, Forward (Ctrl+I) -> jump_beta.c
-                # Also verify toolbar Navigate Back (<) and Navigate Forward (>) controls are present.
+                # 3. Verify View -> Navigate Back / Navigate Forward & EditorBreadcrumbBar sync
                 back_btn = find_first(sess.frame, role="button", name="Navigate Back", max_depth=6)
                 fwd_btn = find_first(sess.frame, role="button", name="Navigate Forward", max_depth=6)
                 self.assertIsNotNone(back_btn)
                 self.assertIsNotNone(fwd_btn)
 
+                _invoke_menu(sess.frame, "View", "Navigate Back")
+                wait_for(
+                    lambda: (
+                        (t := _find_editor_tab(sess.frame, file_a.name)) is not None
+                        and "selected" in get_state_names(t)
+                        and _find_breadcrumb_button(sess.frame, file_a.name) is not None
+                    ),
+                    timeout=4.0,
+                    interval=0.1,
+                    description="View -> Navigate Back returned to jump_alpha.c with breadcrumb update",
+                )
+                _invoke_menu(sess.frame, "View", "Navigate Forward")
+                wait_for(
+                    lambda: (
+                        (t := _find_editor_tab(sess.frame, file_b.name)) is not None
+                        and "selected" in get_state_names(t)
+                        and _find_breadcrumb_button(sess.frame, file_b.name) is not None
+                    ),
+                    timeout=4.0,
+                    interval=0.1,
+                    description="View -> Navigate Forward returned to jump_beta.c with breadcrumb update",
+                )
+                self._rows.append(
+                    {
+                        "area": "Breadcrumbs & View Nav",
+                        "details": "EditorBreadcrumbBar + View -> Navigate Back/Forward cross-file sync verified",
+                        "status": "PASS",
+                    }
+                )
+
+                # 4. Keep Ctrl+O / Ctrl+I jump-history regression tracking intact
                 _focus_editor_for_tab(sess, wid, file_b.name)
                 returned_alpha = False
                 for _ in range(5):
