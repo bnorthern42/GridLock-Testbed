@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (31 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (32 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 31-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 32-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 31-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 32-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/31] Running ..."]
+    B --> C["Emit live progress: [i/32] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 31 Sequential GUI Test Suites"]
+    D --> E["Execute 32 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (31 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (32 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -683,6 +683,24 @@ flowchart TD
     D --> R["Enable Record Execution History -> Step Over -> Back reverse-step (or explicit SKIP if CPU unsupported)"]
     R --> B["Source 250 bulk breakpoints -> verify UI responsive -> delete all cleanly"]
     B --> K["SIGKILL child gdb mid-session -> assert GridLock alive -> restart fresh gdb session at main"]
+```
+
+</details>
+
+<details>
+<summary><strong>32. <code>test_gui_docs_tutorial_and_theme_import.py</code> - Docs/Docsets, Interactive Tutorials, About Metadata &amp; Custom Theme Import</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_docs_tutorial_and_theme_import_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_docs_tutorial_and_theme_import.py
+```
+
+```mermaid
+flowchart TD
+    D["Toggle bottom Docs category -> select Reference Manual tab"] --> DS["Exercise docset search/filter + empty-docset resilience"]
+    DS --> T["Open Help -> Interactive Tutorials -> step catalog entries & verify preview -> Cancel"]
+    T --> A["Open Help -> About GridLock -> verify GridLock name, version & license metadata"]
+    A --> TH["Seed converted VS Code theme + malformed JSON/TOML in isolated themes/ -> verify E2E VSCode Midnight in Preferences & zero crash"]
 ```
 
 </details>
