@@ -1021,7 +1021,7 @@ class TestGuiGitVcsLive(unittest.TestCase):
             "Bisect": (("Git bisect log and output", 48),),
             "Branches": (("Git branches table", 48),),
             "Worktrees": (("Git worktrees table", 48),),
-            "Notes": (("Refresh Git notes", 14),),
+            "Notes": (("Git note message editor", 48),),
         }
 
         with tempfile.TemporaryDirectory(prefix="gridlock-git-layout-") as tmp:
