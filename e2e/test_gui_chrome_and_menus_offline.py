@@ -16,6 +16,8 @@ from e2e.test_gui_chrome_and_menus import (  # noqa: E402
     check_main_toolbar,
     check_menu_bar,
     check_window_chrome,
+    parse_pc_seek_address,
+    parse_section_label_address,
 )
 
 
@@ -213,6 +215,23 @@ class TestGuiChromeAndMenusOffline(unittest.TestCase):
         full_frame = _make_full_mock_frame()
         chrome = check_window_chrome(full_frame)
         self.assertEqual(set(chrome.keys()), {"Minimize", "Maximize", "Close"})
+
+    def test_address_parsers_extract_hex_addresses_cleanly(self) -> None:
+        self.assertEqual(
+            parse_pc_seek_address("ARCH: x86_64 | MPI RANK: 0 | PC/SEEK: 0x00401240 | STATUS: IDLE"),
+            0x401240,
+        )
+        self.assertEqual(
+            parse_pc_seek_address(
+                "ARCH: x86_64 | [STEPPING: RANK 0] | RANK 0 [COORDINATOR] | sym.main @ 0x00400360 | STATUS: PAUSED"
+            ),
+            0x400360,
+        )
+        self.assertIsNone(parse_pc_seek_address("ARCH: x86_64 | STATUS: IDLE"))
+        self.assertEqual(parse_section_label_address(".plt 0x400360"), 0x400360)
+        self.assertEqual(parse_section_label_address(".text 0x4003b0 (sym.main)"), 0x4003B0)
+        self.assertEqual(parse_section_label_address("stack 0x7fffffffe000"), 0x7FFFFFFFE000)
+        self.assertIsNone(parse_section_label_address("stack"))
 
 
 if __name__ == "__main__":

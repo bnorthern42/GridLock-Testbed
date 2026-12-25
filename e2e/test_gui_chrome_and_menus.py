@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import os
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -17,9 +22,11 @@ from e2e.pyatspi_harness import (  # noqa: E402
     GridLockSession,
     find_all,
     find_first,
+    get_state_names,
     invoke_action,
     is_checked,
     is_enabled,
+    set_spin_value,
     set_text,
     wait_for,
 )
@@ -232,6 +239,53 @@ def check_menu_bar(frame: Any) -> dict[str, Any]:
     return found
 
 
+PC_SEEK_RE = re.compile(r"(?:PC/SEEK:|@)\s*(0x[0-9a-fA-F]+)")
+SECTION_ADDR_RE = re.compile(r"\b(0x[0-9a-fA-F]+)\b")
+
+
+def parse_pc_seek_address(telemetry_text: str) -> int | None:
+    """Extract the integer PC/SEEK address from the status bar telemetry label."""
+    m = PC_SEEK_RE.search(telemetry_text or "")
+    return int(m.group(1), 16) if m else None
+
+
+def parse_section_label_address(label_text: str) -> int | None:
+    """Extract the integer hex base address from an Address Space Navigation label."""
+    m = SECTION_ADDR_RE.search(label_text or "")
+    return int(m.group(1), 16) if m else None
+
+
+def _read_pc_seek(frame: Any) -> int | None:
+    sb = find_first(frame, role="status bar", max_depth=3)
+    if sb is None:
+        return None
+    for lbl in find_all(sb, role="label", max_depth=3):
+        addr = parse_pc_seek_address(_safe_node_name(lbl))
+        if addr is not None:
+            return addr
+    return None
+
+
+def _read_frame_size(frame: Any) -> tuple[int, int]:
+    import pyatspi  # type: ignore[import-not-found]
+
+    bb = frame.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+    return int(bb.width), int(bb.height)
+
+
+def _find_x11_window_id(pid: int) -> str | None:
+    if not shutil.which("xdotool"):
+        return None
+    proc = subprocess.run(
+        ["xdotool", "search", "--pid", str(pid)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+    return lines[-1] if lines else None
+
+
 def _live_prereqs() -> tuple[bool, str]:
     try:
         import pyatspi  # type: ignore[import-not-found]  # noqa: F401
@@ -354,6 +408,196 @@ class TestGuiChromeAndMenusLive(unittest.TestCase):
     def test_05_menu_bar_and_key_submenus(self) -> None:
         menus = check_menu_bar(self.session.frame)
         self.assertEqual(len(menus), 9)
+
+    def test_06_address_space_nav_clicks_jump_disasm_ranges(self) -> None:
+        """Click .plt, .text, .rodata, .data, and live stack pills and assert DISASM/PC/SEEK jumps cleanly."""
+        if not shutil.which("xdotool"):
+            self.skipTest("xdotool is required to click Address Space Navigation canvas pills")
+        c17_src = (REPO_ROOT / "build" / "bin" / "c17_demo").resolve()
+        if not c17_src.is_file():
+            self.skipTest("build/bin/c17_demo not built")
+
+        import pyatspi  # type: ignore[import-not-found]
+        from e2e.test_gui_debugger_edge_cases import _wait_for_stopped
+        from e2e.test_gui_hpc_execution import _add_function_breakpoint, _stop_session_if_active
+
+        saved_qpa = os.environ.get("QT_QPA_PLATFORM")
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+        try:
+            with tempfile.TemporaryDirectory(prefix="gl_chrome_nav_") as td:
+                root = Path(td).resolve()
+                ws = root / "ws"
+                cfg = root / "cfg"
+                ws.mkdir()
+                cfg.mkdir()
+                target_bin = ws / "c17_demo"
+                shutil.copy2(c17_src, target_bin)
+
+                with GridLockSession(
+                    gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
+                    workspace=ws,
+                    target=target_bin,
+                    extra_args=["--config-dir", str(cfg)],
+                    timeout=15.0,
+                    artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                ) as s:
+                    tb = find_first(s.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                    self.assertIsNotNone(tb, "Main Toolbar missing")
+                    bin_chk = find_first(tb, role="check box", name="BINARY", max_depth=2)
+                    self.assertIsNotNone(bin_chk, "BINARY toggle missing")
+                    invoke_action(bin_chk, "Press")
+                    wait_for(lambda: is_checked(bin_chk), timeout=3.0, interval=0.05, description="BINARY active")
+
+                    # Start a debug session paused at main so live 'stack 0x...' pill is also active
+                    try:
+                        spin = find_first(tb, role="spin button", name="MPI Rank Count", max_depth=2)
+                        if spin is not None:
+                            set_spin_value(spin, 1)
+                        _add_function_breakpoint(s.frame, "main")
+                        run_btn = find_first(tb, role="button", name="Run", max_depth=2)
+                        self.assertIsNotNone(run_btn, "Run button missing")
+                        invoke_action(run_btn, "Press")
+                        _wait_for_stopped(s.frame, timeout=12.0)
+
+                        # Ensure BINARY perspective is active so Address Space Navigation is showing
+                        if not is_checked(bin_chk):
+                            invoke_action(bin_chk, "Press")
+                            wait_for(
+                                lambda: is_checked(bin_chk),
+                                timeout=3.0,
+                                interval=0.05,
+                                description="BINARY active while paused",
+                            )
+
+                        nav = find_first(s.frame, role="tool bar", name="Address Space Navigation", max_depth=3)
+                        self.assertIsNotNone(nav, "Address Space Navigation toolbar missing")
+
+                        wid = _find_x11_window_id(s.pid or 0)
+                        if wid:
+                            subprocess.run(["xdotool", "windowactivate", "--sync", wid], check=False)
+                            time.sleep(0.15)
+
+                        jumped: dict[str, int] = {}
+                        for prefix in EXPECTED_ADDRESS_SECTION_PREFIXES:
+                            pat = rf"^{re.escape(prefix)}\b"
+                            lbl = wait_for(
+                                lambda p=pat: find_first(nav, role="label", name_regex=p, max_depth=5),
+                                timeout=3.0,
+                                interval=0.05,
+                                description=f"nav section '{prefix}'",
+                            )
+                            lbl_text = _safe_node_name(lbl)
+                            expected_addr = parse_section_label_address(lbl_text)
+                            self.assertIsNotNone(
+                                expected_addr,
+                                f"Expected hex address on visible section pill '{lbl_text}'",
+                            )
+                            bb = lbl.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                            self.assertGreater(bb.width, 0, f"Section pill '{lbl_text}' has zero width")
+                            self.assertGreater(bb.height, 0, f"Section pill '{lbl_text}' has zero height")
+                            cx = int(bb.x + bb.width // 2)
+                            cy = int(bb.y + bb.height // 2)
+                            subprocess.run(
+                                ["xdotool", "mousemove", str(cx), str(cy), "click", "1"],
+                                check=False,
+                            )
+                            wait_for(
+                                lambda want=expected_addr: _read_pc_seek(s.frame) == want,
+                                timeout=4.0,
+                                interval=0.05,
+                                description=f"PC/SEEK jump to {prefix} ({hex(expected_addr)})",
+                            )
+                            jumped[prefix] = expected_addr
+
+                        self.assertEqual(
+                            len(set(jumped.values())),
+                            len(EXPECTED_ADDRESS_SECTION_PREFIXES),
+                            f"Expected 5 distinct section addresses, got: {jumped}",
+                        )
+                    finally:
+                        _stop_session_if_active(s.frame)
+        finally:
+            if saved_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = saved_qpa
+
+    def test_07_window_chrome_maximize_minimize_and_restore(self) -> None:
+        """Exercise Maximize/Restore and Minimize/Restore window chrome without leaving orphaned windows."""
+        if not shutil.which("xdotool"):
+            self.skipTest("xdotool is required to verify X11 minimize/restore chrome cleanly")
+
+        saved_qpa = os.environ.get("QT_QPA_PLATFORM")
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+        try:
+            with tempfile.TemporaryDirectory(prefix="gl_chrome_win_") as td:
+                cfg = Path(td).resolve() / "cfg"
+                cfg.mkdir()
+                with GridLockSession(
+                    gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
+                    workspace=REPO_ROOT,
+                    extra_args=["--config-dir", str(cfg)],
+                    timeout=15.0,
+                    artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                ) as s:
+                    chrome = check_window_chrome(s.frame)
+                    max_btn = chrome["Maximize"]
+                    min_btn = chrome["Minimize"]
+
+                    w0, h0 = _read_frame_size(s.frame)
+                    self.assertGreater(w0, 200)
+                    self.assertGreater(h0, 200)
+
+                    # Maximize and verify frame grows
+                    invoke_action(max_btn, "Press")
+                    wait_for(
+                        lambda: (_read_frame_size(s.frame)[0] > w0) or (_read_frame_size(s.frame)[1] > h0),
+                        timeout=4.0,
+                        interval=0.05,
+                        description="window maximized",
+                    )
+
+                    # Toggle Maximize again to restore normal geometry
+                    invoke_action(max_btn, "Press")
+                    wait_for(
+                        lambda: abs(_read_frame_size(s.frame)[0] - w0) <= 16
+                        and abs(_read_frame_size(s.frame)[1] - h0) <= 16,
+                        timeout=4.0,
+                        interval=0.05,
+                        description="window restored from maximize",
+                    )
+
+                    # Minimize and restore via X11 windowmap/windowactivate
+                    wid = _find_x11_window_id(s.pid or 0)
+                    self.assertIsNotNone(wid, "Could not resolve X11 window ID for GridLock")
+                    invoke_action(min_btn, "Press")
+                    wait_for(
+                        lambda: "active" not in get_state_names(s.frame),
+                        timeout=3.0,
+                        interval=0.05,
+                        description="window minimized (inactive)",
+                    )
+                    subprocess.run(["xdotool", "windowmap", str(wid)], check=False)
+                    subprocess.run(["xdotool", "windowactivate", "--sync", str(wid)], check=False)
+                    wait_for(
+                        lambda: "active" in get_state_names(s.frame) and "showing" in get_state_names(s.frame),
+                        timeout=4.0,
+                        interval=0.05,
+                        description="window restored from minimize",
+                    )
+
+                    # Assert no orphan windows exist under the application
+                    top_windows = [c for c in s.app]
+                    self.assertEqual(
+                        len(top_windows),
+                        1,
+                        f"Expected exactly 1 top-level window after chrome checks, found {len(top_windows)}",
+                    )
+        finally:
+            if saved_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = saved_qpa
 
 
 if __name__ == "__main__":

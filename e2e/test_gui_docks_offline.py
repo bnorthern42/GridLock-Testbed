@@ -15,9 +15,11 @@ from e2e.test_gui_docks import (  # noqa: E402
     check_breakpoints_dock,
     check_call_stack_dock,
     check_dock_headers,
+    check_floating_dock_window,
     check_project_files_dock,
     check_variables_dock,
     check_watch_dock,
+    extract_table_rows,
 )
 
 
@@ -272,6 +274,40 @@ class TestGuiDocksOffline(unittest.TestCase):
         with self.assertRaises(AssertionError) as ctx:
             check_dock_headers(frame)
         self.assertIn("Pop Out Server Rack", str(ctx.exception))
+
+    def test_extract_table_rows_and_floating_dock_detection(self) -> None:
+        tbl = _MockNode(
+            "Binary symbols",
+            "table",
+            [
+                _MockNode("SYMBOL", "table column header"),
+                _MockNode("ADDRESS", "table column header"),
+                _MockNode("SIZE", "table column header"),
+                _MockNode("1", "table row header"),
+                _MockNode("main", "table cell"),
+                _MockNode("0x00400503", "table cell"),
+                _MockNode("64", "table cell"),
+                _MockNode("2", "table row header"),
+                _MockNode("helper_fn", "table cell"),
+                _MockNode("0x00400580", "table cell"),
+                _MockNode("32", "table cell"),
+            ],
+        )
+        rows = extract_table_rows(tbl, columns=3)
+        self.assertEqual(
+            rows,
+            [
+                ("main", "0x00400503", "64"),
+                ("helper_fn", "0x00400580", "32"),
+            ],
+        )
+
+        main_frame = _MockNode("GridLock - gridlock-testbed", "frame", [])
+        floating_watch = _MockNode("Watch", "frame", [])
+        app = _MockNode("gridlock", "application", [main_frame, floating_watch])
+        found_float = check_floating_dock_window(app, main_frame, "Watch")
+        self.assertIs(found_float, floating_watch)
+        self.assertIsNone(check_floating_dock_window(app, main_frame, "Registers"))
 
 
 if __name__ == "__main__":

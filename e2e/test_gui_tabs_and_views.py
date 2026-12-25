@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -72,6 +74,34 @@ EXPECTED_DISASM_CONTROLS: list[tuple[str, str, bool]] = [
 TELEMETRY_RE = re.compile(r"ARCH:.*MPI RANK:")
 DIAGNOSTICS_RE = re.compile(r"\d+\s+Errors\s+\d+\s+Warnings")
 GIT_STATUS_RE = re.compile(r"^GIT:")
+CFG_STATS_RE = re.compile(r"BB:\s*(\d+)\s+E:\s*(\d+)")
+
+
+def parse_cfg_stats_label(label_text: str) -> tuple[int, int] | None:
+    """Parse CFG node/edge counts from a DISASM/CFG stats label like 'BB:18 E:24'."""
+    m = CFG_STATS_RE.search(label_text or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def find_decompiler_text(frame: Any) -> str:
+    """Locate the showing read-only decompiler text widget and return its pseudo-C content."""
+    split_root = find_first(frame, role="split pane", max_depth=3) or frame
+    best = ""
+    for node in find_all(split_root, role="text", max_depth=9):
+        states = get_state_names(node)
+        if "showing" not in states:
+            continue
+        try:
+            qt = node.queryText()
+            txt = qt.getText(0, qt.characterCount)
+        except Exception:
+            continue
+        if not txt:
+            continue
+        if "DECOMPILED" in txt or ("{" in txt and ("int " in txt or "void " in txt or "return" in txt)):
+            if len(txt) > len(best):
+                best = txt
+    return best
 
 
 def _norm_ws(text: str) -> str:
@@ -331,8 +361,24 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
         tabs = info["tabs"]
         initial_name = _norm_ws(_safe_node_name(tab_list))
 
-        for target in ("Build", "GDB Console", "Memory View", "Terminal", "Git"):
-            select_bottom_tab(self.session.frame, target, timeout=4.0, interval=0.05, press_interval=0.25)
+        # Visit ALL 15 bottom tabs and verify every single one becomes selected
+        visited: list[str] = []
+        for target in EXPECTED_BOTTOM_TABS:
+            select_bottom_tab(self.session.frame, target, timeout=5.0, interval=0.05, press_interval=0.25)
+            visited.append(target)
+        self.assertEqual(len(visited), 15)
+
+        # Also exercise the Docs category toggle and confirm Reference Manual activates cleanly
+        toggles = check_bottom_category_toggles(self.session.frame)
+        docs_btn = toggles["Docs"]
+        invoke_action(docs_btn, "Press")
+        wait_for(
+            lambda: is_checked(docs_btn),
+            timeout=3.0,
+            interval=0.05,
+            description="Docs bottom category active",
+        )
+        select_bottom_tab(self.session.frame, "Reference Manual", timeout=4.0, interval=0.05, press_interval=0.25)
 
         if initial_name in tabs:
             select_bottom_tab(self.session.frame, initial_name, timeout=4.0, interval=0.05, press_interval=0.25)
@@ -362,6 +408,107 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
         self.assertRegex(_safe_node_name(sb["telemetry"]), TELEMETRY_RE)
         self.assertRegex(_safe_node_name(sb["diagnostics"]), DIAGNOSTICS_RE)
         self.assertRegex(_safe_node_name(sb["git"]), GIT_STATUS_RE)
+
+    def test_05_cfg_minimap_nodes_and_decompiler_rendering(self) -> None:
+        """Verify live CFG basic-block nodes, Minimap toggle, CFG/Decompile controls, and non-empty decompiler text."""
+        c17_src = (REPO_ROOT / "build" / "bin" / "c17_demo").resolve()
+        if not c17_src.is_file():
+            self.skipTest("build/bin/c17_demo not built")
+
+        with tempfile.TemporaryDirectory(prefix="gl_views_cfg_") as td:
+            root = Path(td).resolve()
+            ws = root / "ws"
+            cfg = root / "cfg"
+            ws.mkdir()
+            cfg.mkdir()
+            target_bin = ws / "c17_demo"
+            shutil.copy2(c17_src, target_bin)
+
+            with GridLockSession(
+                gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
+                workspace=ws,
+                target=target_bin,
+                extra_args=["--config-dir", str(cfg)],
+                timeout=15.0,
+                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+            ) as s:
+                tb = find_first(s.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                self.assertIsNotNone(tb, "Main Toolbar missing")
+                bin_chk = find_first(tb, role="check box", name="BINARY", max_depth=2)
+                self.assertIsNotNone(bin_chk, "BINARY toggle missing")
+                invoke_action(bin_chk, "Press")
+                wait_for(lambda: is_checked(bin_chk), timeout=3.0, interval=0.05, description="BINARY perspective")
+
+                # 1. Verify CFG basic block stats label (BB:<n> E:<m> with n > 0)
+                def _find_cfg_stats() -> tuple[int, int] | None:
+                    for lbl in find_all(s.frame, role="label", max_depth=9):
+                        parsed = parse_cfg_stats_label(_safe_node_name(lbl))
+                        if parsed is not None and parsed[0] > 0:
+                            return parsed
+                    return None
+
+                bb_count, _edge_count = wait_for(
+                    _find_cfg_stats,
+                    timeout=5.0,
+                    interval=0.1,
+                    description="CFG basic block count label (BB:>0)",
+                )
+                self.assertGreater(bb_count, 0, "Expected non-zero CFG basic blocks in BINARY mode")
+
+                # 2. Verify Minimap overlay toggle is visible/enabled and toggles state cleanly
+                minimap_chk = wait_for(
+                    lambda: find_first(s.frame, role="check box", name="Minimap", max_depth=10),
+                    timeout=4.0,
+                    interval=0.05,
+                    description="CFG Minimap toggle",
+                )
+                self.assertTrue(is_enabled(minimap_chk), "CFG Minimap toggle must be enabled")
+                mm_before = is_checked(minimap_chk)
+                invoke_action(minimap_chk, "Press")
+                wait_for(
+                    lambda: is_checked(minimap_chk) != mm_before,
+                    timeout=3.0,
+                    interval=0.05,
+                    description="CFG Minimap toggled",
+                )
+                invoke_action(minimap_chk, "Press")
+                wait_for(
+                    lambda: is_checked(minimap_chk) == mm_before,
+                    timeout=3.0,
+                    interval=0.05,
+                    description="CFG Minimap restored",
+                )
+
+                # Exercise any optional CFG zoom buttons if exposed in this build
+                for zoom_name in ("Zoom In", "Zoom Out", "Reset Zoom"):
+                    zbtn = find_first(s.frame, role="button", name=zoom_name, max_depth=10)
+                    if zbtn is not None and is_enabled(zbtn):
+                        invoke_action(zbtn, "Press")
+
+                # 3. Verify Decompiler renders non-empty pseudo-C text and Refresh works
+                decomp_txt = wait_for(
+                    lambda: (t if len(t := find_decompiler_text(s.frame)) >= 40 else None),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="non-empty decompiler text rendering",
+                )
+                self.assertGreaterEqual(len(decomp_txt), 40)
+                self.assertTrue(
+                    ("DECOMPILED" in decomp_txt) or ("sym.main" in decomp_txt) or ("int " in decomp_txt),
+                    f"Unexpected decompiler text: {decomp_txt[:160]!r}",
+                )
+
+                # Toggle Decompile off/on (or Refresh) and verify text stays populated
+                refresh_btn = find_first(s.frame, role="button", name="Refresh", max_depth=10)
+                if refresh_btn is not None and is_enabled(refresh_btn):
+                    invoke_action(refresh_btn, "Press")
+                    refreshed = wait_for(
+                        lambda: (t if len(t := find_decompiler_text(s.frame)) >= 40 else None),
+                        timeout=4.0,
+                        interval=0.1,
+                        description="decompiler text still populated after Refresh",
+                    )
+                    self.assertGreaterEqual(len(refreshed), 40)
 
 
 if __name__ == "__main__":

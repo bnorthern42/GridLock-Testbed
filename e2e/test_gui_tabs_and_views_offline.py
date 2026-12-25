@@ -16,6 +16,8 @@ from e2e.test_gui_tabs_and_views import (  # noqa: E402
     check_bottom_tabs,
     check_disasm_controls,
     check_status_bar,
+    find_decompiler_text,
+    parse_cfg_stats_label,
     select_bottom_tab,
 )
 
@@ -305,6 +307,26 @@ class TestGuiTabsAndViewsOffline(unittest.TestCase):
         with self.assertRaises(TimeoutError) as ctx:
             select_bottom_tab(frame, "GDB Console", timeout=0.08, interval=0.01, press_interval=0.02)
         self.assertIn("GDB Console", str(ctx.exception))
+
+    def test_cfg_stats_parser_and_decompiler_text_finder(self) -> None:
+        self.assertEqual(parse_cfg_stats_label("BB:18 E:24"), (18, 24))
+        self.assertEqual(parse_cfg_stats_label("BB: 4  E: 0"), (4, 0))
+        self.assertIsNone(parse_cfg_stats_label("DISASM"))
+
+        decomp_node = _MockNode("", "text", states=["enabled", "read-only", "multi-line", "showing", "visible"])
+
+        class _MockText:
+            def __init__(self, txt: str) -> None:
+                self._txt = txt
+                self.characterCount = len(txt)
+
+            def getText(self, start: int, end: int) -> str:
+                return self._txt[start:end]
+
+        sample_c = "/* DECOMPILED APPROX C & XREFS | sym.main */\nint sym.main(int argc, char **argv) {\n  return 0;\n}\n"
+        decomp_node.queryText = lambda: _MockText(sample_c)  # type: ignore[attr-defined]
+        frame = _MockNode("GridLock", "frame", [_MockNode("", "split pane", [decomp_node])])
+        self.assertIn("DECOMPILED", find_decompiler_text(frame))
 
 
 if __name__ == "__main__":
