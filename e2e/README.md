@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (22 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (23 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 22-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 23-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 22-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 23-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/22] Running ..."]
+    B --> C["Emit live progress: [i/23] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 22 Sequential GUI Test Suites"]
+    D --> E["Execute 23 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (22 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (23 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -511,6 +511,25 @@ flowchart TD
     AST --> FD["Run Editor: Fold All and Editor: Unfold All; assert responsive UI"]
     FD --> TG["Atomic TOML writes: disable [treesitter.languages.c], toggle on_missing_grammar plain/fallback"]
     TG --> SZ["Set max_file_size_kb=16, open synthetic 36 KB C file & assert zero hang"]
+```
+
+</details>
+
+<details>
+<summary><strong>23. <code>test_gui_explorer_and_editor_safety.py</code> - Explorer CRUD, Dirty-Tab Safety, Splits &amp; PieceTable 100k-Line File</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_explorer_and_editor_safety_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_explorer_and_editor_safety.py
+```
+
+```mermaid
+flowchart TD
+    C["Phase 1: Explorer CRUD (context menu create/rename/delete file & folder)"] --> D["Verify exact disk state & tree refresh"]
+    D --> DT["Phase 2: Dirty-Tab Safety (edit -> dirty badge -> Close -> Cancel / Discard / Save)"]
+    DT --> EX["External atomic disk overwrite -> verify clean reload & zero crash"]
+    EX --> SP["Phase 3: Split Editor Right/Down/Close + Navigate Back (<) & Forward (>)"]
+    SP --> LG["Open 5.6 MB / 100k-line file -> Go to Line 99995 -> edit & save -> verify sentinels"]
 ```
 
 </details>
