@@ -1,4 +1,4 @@
-"""Live pyatspi GUI tests for GridLock native plugin ABI v2.0, Lua sandbox/watchdog, and lockfile lifecycle."""
+"""Live pyatspi GUI tests for GridLock native plugin ABI v2.1, Lua sandbox/watchdog, and lockfile lifecycle."""
 
 from __future__ import annotations
 
@@ -43,15 +43,11 @@ from e2e.test_gui_sessions_and_resilience import (  # noqa: E402
     _open_menu_dialog,
 )
 
+PLUGIN_ABI_V21_VERSION: int = 0x00020001
+
 NATIVE_PLUGIN_PATTERNS: dict[str, tuple[str, ...]] = {
     "libgridlock_lua.so": ("libgridlock_lua.so",),
-    "libgridlock_stl_inspector.so": ("libgridlock_stl_inspector.so",),
-    "gridlock-tetris": (
-        "libgridlock_tetris.so",
-        "libgridlock-tetris.so",
-        "gridlock_tetris.so",
-        "gridlock-tetris.so",
-    ),
+    "libsparse_matrix_viz.so": ("libsparse_matrix_viz.so",),
 }
 
 
@@ -210,67 +206,178 @@ def format_plugin_abi_report(rows: Sequence[Mapping[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def _compile_abi_mismatch_plugins(plugins_dir: Path) -> tuple[Path, Path]:
-    """Compile two tiny C99 dummy .so files testing GridLock ABI v2.0 rejection paths."""
+_DESCRIPTOR_C_STRUCT = (
+    "#include <stdint.h>\n"
+    "#include <stddef.h>\n"
+    "struct gridlock_plugin_descriptor_s {\n"
+    "    uint32_t api_version;\n"
+    "    uint32_t struct_size;\n"
+    "    uint32_t reserved_flags;\n"
+    "    uint32_t _pad0;\n"
+    "    const char *plugin_id_utf8;\n"
+    "    const char *plugin_name_utf8;\n"
+    "    const char *plugin_version_utf8;\n"
+    "    const char *description_utf8;\n"
+    "    void *plugin_ctx;\n"
+    "    void *callbacks[5];\n"
+    "    void *_reserved[12];\n"
+    "};\n"
+)
+
+
+def build_abi_probe_c_source(
+    kind: str,
+    *,
+    plugin_id: str | None = None,
+    plugin_name: str | None = None,
+) -> str:
+    """Generate pure-C99 source for GridLock ABI v2.1 (0x00020001u) probe shared libraries."""
+    if kind == "valid_v21":
+        pid = (plugin_id or "org.gridlock.e2e_valid_v21").replace('"', '\\"')
+        pname = (plugin_name or "E2E Valid v2.1 Probe").replace('"', '\\"')
+        return (
+            _DESCRIPTOR_C_STRUCT
+            + '__attribute__((visibility("default")))\n'
+            + "int32_t gridlock_plugin_init(const void *host, struct gridlock_plugin_descriptor_s *out_desc) {\n"
+            + "    (void)host;\n"
+            + "    if (!out_desc) return -1;\n"
+            + "    out_desc->api_version = 0x00020001u;\n"
+            + "    out_desc->struct_size = (uint32_t)sizeof(*out_desc);\n"
+            + "    out_desc->reserved_flags = 0u;\n"
+            + "    out_desc->_pad0 = 0u;\n"
+            + f'    out_desc->plugin_id_utf8 = "{pid}";\n'
+            + f'    out_desc->plugin_name_utf8 = "{pname}";\n'
+            + '    out_desc->plugin_version_utf8 = "1.0.0";\n'
+            + '    out_desc->description_utf8 = "Valid ABI v2.1 C99 verification probe";\n'
+            + "    return 0;\n"
+            + "}\n"
+        )
+    if kind == "bad_abi_v1_desc":
+        pid = (plugin_id or "org.gridlock.bad_abi_v1_desc").replace('"', '\\"')
+        pname = (plugin_name or "Bad ABI v1 Descriptor").replace('"', '\\"')
+        return (
+            _DESCRIPTOR_C_STRUCT
+            + '__attribute__((visibility("default")))\n'
+            + "int32_t gridlock_plugin_init(const void *host, struct gridlock_plugin_descriptor_s *out_desc) {\n"
+            + "    (void)host;\n"
+            + "    if (!out_desc) return -1;\n"
+            + "    out_desc->api_version = (1u << 16) | 0u;\n"
+            + "    out_desc->struct_size = (uint32_t)sizeof(*out_desc);\n"
+            + "    out_desc->reserved_flags = 0u;\n"
+            + "    out_desc->_pad0 = 0u;\n"
+            + f'    out_desc->plugin_id_utf8 = "{pid}";\n'
+            + f'    out_desc->plugin_name_utf8 = "{pname}";\n'
+            + '    out_desc->plugin_version_utf8 = "0.1.0";\n'
+            + '    out_desc->description_utf8 = "Intentional ABI v1.0 descriptor mismatch probe";\n'
+            + "    return 0;\n"
+            + "}\n"
+        )
+    if kind == "bad_abi_v1_sym":
+        return (
+            "#include <stdint.h>\n"
+            '__attribute__((visibility("default")))\n'
+            "int32_t gridlock_plugin_init_v1(const void *host, void *out_desc) {\n"
+            "    (void)host;\n"
+            "    (void)out_desc;\n"
+            "    return 0;\n"
+            "}\n"
+        )
+    if kind == "bad_reserved_flags":
+        pid = (plugin_id or "org.gridlock.bad_reserved_flags").replace('"', '\\"')
+        pname = (plugin_name or "Bad Reserved Flags Probe").replace('"', '\\"')
+        return (
+            _DESCRIPTOR_C_STRUCT
+            + '__attribute__((visibility("default")))\n'
+            + "int32_t gridlock_plugin_init(const void *host, struct gridlock_plugin_descriptor_s *out_desc) {\n"
+            + "    (void)host;\n"
+            + "    if (!out_desc) return -1;\n"
+            + "    out_desc->api_version = 0x00020001u;\n"
+            + "    out_desc->struct_size = (uint32_t)sizeof(*out_desc);\n"
+            + "    out_desc->reserved_flags = 0x1u;\n"
+            + "    out_desc->_pad0 = 0u;\n"
+            + f'    out_desc->plugin_id_utf8 = "{pid}";\n'
+            + f'    out_desc->plugin_name_utf8 = "{pname}";\n'
+            + '    out_desc->plugin_version_utf8 = "1.0.0";\n'
+            + '    out_desc->description_utf8 = "Intentional non-zero reserved_flags ABI v2.1 probe";\n'
+            + "    return 0;\n"
+            + "}\n"
+        )
+    raise ValueError(f"Unsupported ABI probe kind: {kind!r}")
+
+
+def parse_verify_plugin_result(returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
+    """Parse gridlock --verify-plugin CLI exit code and summary output."""
+    combined = "\n".join(part for part in ((stdout or "").strip(), (stderr or "").strip()) if part)
+    id_match = re.search(r"\bid=([^\s]+)", combined)
+    abi_match = re.search(r"\babi=(\d+\.\d+)", combined)
+    errors = [m.group(1).strip() for m in re.finditer(r"^\s*error:\s*(.+)$", combined, re.MULTILINE)]
+    passed = (returncode == 0) and ("[PASS]" in combined) and not errors
+    return {
+        "passed": passed,
+        "returncode": int(returncode),
+        "plugin_id": id_match.group(1) if id_match else None,
+        "abi": abi_match.group(1) if abi_match else None,
+        "errors": errors,
+        "output": combined,
+    }
+
+
+def run_verify_plugin_cli(
+    gridlock_bin: str | Path,
+    so_path: str | Path,
+    *,
+    config_dir: str | Path | None = None,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    """Invoke gridlock --verify-plugin <so_path> headlessly and parse its structured report."""
+    cmd = [str(gridlock_bin)]
+    if config_dir is not None:
+        cmd.extend(["--config-dir", str(config_dir)])
+    cmd.extend(["--verify-plugin", str(so_path)])
+    env = dict(os.environ)
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        env=env,
+        shell=False,
+        timeout=timeout,
+        check=False,
+    )
+    return parse_verify_plugin_result(proc.returncode, proc.stdout or "", proc.stderr or "")
+
+
+def _compile_abi_probe_plugins(out_dir: Path) -> dict[str, Path]:
+    """Compile C99 ABI v2.1 valid, mismatch, reserved_flags, and duplicate-ID probe .so libraries."""
     cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
     if not cc:
-        raise unittest.SkipTest("No C compiler (cc/gcc/clang) found to compile ABI mismatch dummy .so")
+        raise unittest.SkipTest("No C compiler (cc/gcc/clang) found to compile ABI probe .so libraries")
 
-    plugins_dir.mkdir(parents=True, exist_ok=True)
-    src_dir = plugins_dir.parent / "abi_probe_src"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    src_dir = out_dir.parent / "abi_probe_src"
     src_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Descriptor major version mismatch (v1.0 = 0x00010000u vs required v2.0)
-    v1_desc_src = src_dir / "bad_abi_v1_desc.c"
-    v1_desc_so = plugins_dir / "libbad_abi_v1_desc.so"
-    v1_desc_src.write_text(
-        "#include <stdint.h>\n"
-        "#include <stddef.h>\n"
-        "struct gridlock_plugin_descriptor_s {\n"
-        "    uint32_t api_version;\n"
-        "    uint32_t struct_size;\n"
-        "    uint32_t reserved_flags;\n"
-        "    uint32_t _pad0;\n"
-        "    const char *plugin_id_utf8;\n"
-        "    const char *plugin_name_utf8;\n"
-        "    const char *plugin_version_utf8;\n"
-        "    const char *description_utf8;\n"
-        "    void *plugin_ctx;\n"
-        "    void *callbacks[5];\n"
-        "    void *_reserved[12];\n"
-        "};\n"
-        "int32_t gridlock_plugin_init(const void *host, struct gridlock_plugin_descriptor_s *out_desc) {\n"
-        "    (void)host;\n"
-        "    if (!out_desc) return -1;\n"
-        "    out_desc->api_version = (1u << 16) | 0u;\n"
-        "    out_desc->struct_size = (uint32_t)sizeof(*out_desc);\n"
-        "    out_desc->reserved_flags = 0u;\n"
-        "    out_desc->_pad0 = 0u;\n"
-        '    out_desc->plugin_id_utf8 = "org.gridlock.bad_abi_v1_desc";\n'
-        '    out_desc->plugin_name_utf8 = "Bad ABI v1 Descriptor";\n'
-        '    out_desc->plugin_version_utf8 = "0.1.0";\n'
-        '    out_desc->description_utf8 = "Intentional ABI v1.0 descriptor mismatch probe";\n'
-        "    return 0;\n"
-        "}\n",
-        encoding="utf-8",
-    )
-
-    # 2. Legacy ABI v1.0 entrypoint symbol (gridlock_plugin_init_v1)
-    v1_sym_src = src_dir / "bad_abi_v1_sym.c"
-    v1_sym_so = plugins_dir / "libbad_abi_v1_sym.so"
-    v1_sym_src.write_text(
-        "#include <stdint.h>\n"
-        "int32_t gridlock_plugin_init_v1(const void *host, void *out_desc) {\n"
-        "    (void)host;\n"
-        "    (void)out_desc;\n"
-        "    return 0;\n"
-        "}\n",
-        encoding="utf-8",
-    )
-
-    for src, so in ((v1_desc_src, v1_desc_so), (v1_sym_src, v1_sym_so)):
+    specs: list[tuple[str, str, str, str | None, str | None]] = [
+        ("valid_v21", "valid_v21", "libvalid_v21.so", "org.gridlock.e2e_valid_v21", "E2E Valid v2.1 Probe"),
+        (
+            "valid_v21_dup",
+            "valid_v21",
+            "libvalid_v21_dup.so",
+            "org.gridlock.e2e_valid_v21",
+            "E2E Duplicate ID Probe",
+        ),
+        ("bad_abi_v1_desc", "bad_abi_v1_desc", "libbad_abi_v1_desc.so", None, None),
+        ("bad_abi_v1_sym", "bad_abi_v1_sym", "libbad_abi_v1_sym.so", None, None),
+        ("bad_reserved_flags", "bad_reserved_flags", "libbad_reserved_flags.so", None, None),
+    ]
+    built: dict[str, Path] = {}
+    for key, kind, so_name, pid, pname in specs:
+        src = src_dir / f"{key}.c"
+        so = out_dir / so_name
+        src.write_text(build_abi_probe_c_source(kind, plugin_id=pid, plugin_name=pname), encoding="utf-8")
         proc = subprocess.run(
-            [cc, "-std=c99", "-shared", "-fPIC", "-O0", "-g", str(src), "-o", str(so)],
+            [cc, "-std=c99", "-shared", "-fPIC", "-fvisibility=hidden", "-O0", "-g", str(src), "-o", str(so)],
             capture_output=True,
             text=True,
             shell=False,
@@ -279,8 +386,9 @@ def _compile_abi_mismatch_plugins(plugins_dir: Path) -> tuple[Path, Path]:
         )
         if proc.returncode != 0 or not so.is_file():
             raise RuntimeError(f"Failed to compile {src.name}: {proc.stderr or proc.stdout}")
-
-    return v1_desc_so.resolve(), v1_sym_so.resolve()
+        so.chmod(0o755)
+        built[key] = so.resolve()
+    return built
 
 
 def _select_preferences_plugins_page(session: GridLockSession) -> tuple[Any, subprocess.Popen[str]]:
@@ -328,7 +436,7 @@ def _find_plugin_checkboxes(dialog: Any) -> list[Any]:
     return boxes
 
 
-def _toggle_plugin_global_checkbox_via_ui(dialog: Any) -> bool:
+def _toggle_plugin_global_checkbox_via_ui(dialog: Any, *, pid: int | None = None) -> bool:
     """Toggle the Global checkbox on the first Loaded plugin row via AT-SPI2 or cell-center click."""
     # First try direct AT-SPI2 check box inside the Plugins table (if exposed by Qt style/version).
     for cb in _find_plugin_checkboxes(dialog):
@@ -342,13 +450,16 @@ def _toggle_plugin_global_checkbox_via_ui(dialog: Any) -> bool:
     if not xdotool:
         return False
 
-    global_hdr = find_first(dialog, role="column header", name="Global", max_depth=14)
-    loaded_cell = find_first(dialog, role="table cell", name="Loaded", max_depth=14)
+    global_hdr = find_first(dialog, role="table column header", name="Global", max_depth=16) or find_first(
+        dialog, role="column header", name="Global", max_depth=16
+    )
+    loaded_cell = find_first(dialog, role="table cell", name="Loaded", max_depth=16)
     if global_hdr is None or loaded_cell is None:
         return False
     try:
         hdr_ext = global_hdr.queryComponent().getExtents(0)
         row_ext = loaded_cell.queryComponent().getExtents(0)
+        dlg_ext = dialog.queryComponent().getExtents(0)
     except Exception:
         return False
     if hdr_ext.width <= 0 or row_ext.height <= 0:
@@ -356,7 +467,52 @@ def _toggle_plugin_global_checkbox_via_ui(dialog: Any) -> bool:
 
     cx = int(hdr_ext.x + hdr_ext.width // 2)
     cy = int(row_ext.y + row_ext.height // 2)
-    subprocess.run([xdotool, "mousemove", str(cx), str(cy), "click", "1"], check=False, timeout=5)
+
+    pref_wid: str | None = None
+    if pid:
+        wproc = subprocess.run(
+            [xdotool, "search", "--onlyvisible", "--pid", str(pid)],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=4.0,
+            check=False,
+        )
+        wids = [w.strip() for w in (wproc.stdout or "").splitlines() if w.strip().isdigit()]
+        for wid in wids:
+            wn = subprocess.run(
+                [xdotool, "getwindowname", wid],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=3.0,
+                check=False,
+            )
+            if "preferences" in (wn.stdout or "").lower():
+                pref_wid = wid
+                break
+        if pref_wid is None and wids:
+            pref_wid = wids[-1]
+
+    if pref_wid and dlg_ext.width > 0 and dlg_ext.height > 0:
+        rx = max(4, cx - int(dlg_ext.x))
+        ry = max(4, cy - int(dlg_ext.y))
+        subprocess.run(
+            [xdotool, "windowactivate", "--sync", pref_wid],
+            capture_output=True,
+            shell=False,
+            timeout=4.0,
+            check=False,
+        )
+        subprocess.run(
+            [xdotool, "mousemove", "--window", pref_wid, str(rx), str(ry), "click", "1"],
+            capture_output=True,
+            shell=False,
+            timeout=5.0,
+            check=False,
+        )
+    else:
+        subprocess.run([xdotool, "mousemove", str(cx), str(cy), "click", "1"], shell=False, check=False, timeout=5)
     return True
 
 
@@ -382,6 +538,7 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
     gridlock_bin: str = ""
     gridlock_root: Path = REPO_ROOT.parent / "Gridlock"
     discovered: dict[str, Path | None] = {}
+    _prev_qpa: str | None = None
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -397,6 +554,16 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
         cls.gridlock_bin = str(resolved)
         cls.gridlock_root = _resolve_gridlock_root_from_bin(cls.gridlock_bin)
         cls.discovered = discover_native_plugins(cls.gridlock_root)
+        cls._prev_qpa = os.environ.get("QT_QPA_PLATFORM")
+        if os.environ.get("DISPLAY"):
+            os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._prev_qpa is None:
+            os.environ.pop("QT_QPA_PLATFORM", None)
+        else:
+            os.environ["QT_QPA_PLATFORM"] = cls._prev_qpa
 
     def test_01_native_plugins_load_and_register(self) -> None:
         """Discover built native .so plugins, load them in isolated config-dir, and verify Plugins UI registration."""
@@ -433,10 +600,11 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
                 try:
                     texts = _collect_plugins_table_texts(dialog)
                     joined = " | ".join(texts)
-                    self.assertIn(
-                        "Loaded",
-                        joined,
-                        f"Expected loaded native plugin status in Plugins table, got: {texts[:30]}",
+                    loaded_count = sum(1 for t in texts if t.strip() == "Loaded")
+                    self.assertGreaterEqual(
+                        loaded_count,
+                        len(built),
+                        f"Expected at least {len(built)} 'Loaded' native plugin row(s), got {loaded_count}: {texts[:40]}",
                     )
                     if "libgridlock_lua.so" in built:
                         self.assertTrue(
@@ -450,8 +618,20 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
                                 "status": "PASS",
                             }
                         )
+                    if "libsparse_matrix_viz.so" in built:
+                        self.assertTrue(
+                            re.search(r"sparse\s+matrix|sparse_matrix_viz", joined, re.IGNORECASE),
+                            f"Expected Sparse Matrix Visualizer plugin entry in Plugins table, got: {texts[:30]}",
+                        )
+                        rows.append(
+                            {
+                                "check": "native:libsparse_matrix_viz.so",
+                                "details": f"loaded ({built['libsparse_matrix_viz.so'].name})",
+                                "status": "PASS",
+                            }
+                        )
                     for key in built:
-                        if key != "libgridlock_lua.so":
+                        if key not in ("libgridlock_lua.so", "libsparse_matrix_viz.so"):
                             rows.append(
                                 {
                                     "check": f"native:{key}",
@@ -466,24 +646,101 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
 
         print("\n" + format_plugin_abi_report(rows))
 
-    def test_02_abi_mismatched_dummy_so_rejected_cleanly(self) -> None:
-        """Compile ABI v1.0 mismatch .so probes and verify GridLock rejects them cleanly without crashing."""
+    def test_02_abi_v21_cli_verify_and_rejection_paths(self) -> None:
+        """Verify headless --verify-plugin CLI and GUI rejection for ABI v2.1, v1.0, reserved_flags, and duplicate IDs."""
+        rows: list[dict[str, Any]] = []
         with tempfile.TemporaryDirectory(prefix="gl_plug_abi_") as td:
             root = Path(td)
-            cfg_dir = root / "cfg"
+            probe_dir = root / "probes"
             ws_dir = root / "ws"
-            plugins_dir = cfg_dir / "plugins"
             ws_dir.mkdir(parents=True, exist_ok=True)
             (ws_dir / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
 
-            v1_desc_so, v1_sym_so = _compile_abi_mismatch_plugins(plugins_dir)
-            self.assertTrue(v1_desc_so.is_file())
-            self.assertTrue(v1_sym_so.is_file())
+            probes = _compile_abi_probe_plugins(probe_dir)
+            for name, so in probes.items():
+                self.assertTrue(so.is_file(), f"Missing compiled probe {name}: {so}")
+
+            # 1. Headless CLI checks: gridlock --verify-plugin <so>
+            cli_cfg = root / "cfg_cli"
+            cli_cfg.mkdir(parents=True, exist_ok=True)
+
+            valid_cli = run_verify_plugin_cli(self.gridlock_bin, probes["valid_v21"], config_dir=cli_cfg)
+            self.assertEqual(
+                valid_cli["returncode"],
+                0,
+                f"Expected rc=0 for --verify-plugin valid ABI v2.1 probe, got: {valid_cli}",
+            )
+            self.assertTrue(valid_cli["passed"], f"Expected [PASS] for valid v2.1 probe: {valid_cli}")
+            self.assertEqual(valid_cli["abi"], "2.1", f"Expected ABI 2.1 in CLI report: {valid_cli}")
+            self.assertEqual(valid_cli["plugin_id"], "org.gridlock.e2e_valid_v21")
+            rows.append(
+                {
+                    "check": "cli_verify_valid_v21",
+                    "details": f"rc=0 id={valid_cli['plugin_id']} abi={valid_cli['abi']}",
+                    "status": "PASS",
+                }
+            )
+
+            bad_desc_cli = run_verify_plugin_cli(self.gridlock_bin, probes["bad_abi_v1_desc"], config_dir=cli_cfg)
+            self.assertNotEqual(
+                bad_desc_cli["returncode"],
+                0,
+                f"Expected rc != 0 for --verify-plugin bad ABI v1.0 probe, got: {bad_desc_cli}",
+            )
+            self.assertFalse(bad_desc_cli["passed"])
+            self.assertTrue(
+                any("ABI major mismatch" in err for err in bad_desc_cli["errors"]),
+                f"Expected ABI major mismatch diagnostic, got: {bad_desc_cli}",
+            )
+            rows.append(
+                {
+                    "check": "cli_verify_bad_abi_v1",
+                    "details": f"rc={bad_desc_cli['returncode']} ABI major mismatch rejected",
+                    "status": "PASS",
+                }
+            )
+
+            bad_sym_cli = run_verify_plugin_cli(self.gridlock_bin, probes["bad_abi_v1_sym"], config_dir=cli_cfg)
+            self.assertNotEqual(bad_sym_cli["returncode"], 0)
+            self.assertFalse(bad_sym_cli["passed"])
+            rows.append(
+                {
+                    "check": "cli_verify_legacy_v1_sym",
+                    "details": f"rc={bad_sym_cli['returncode']} missing gridlock_plugin_init rejected",
+                    "status": "PASS",
+                }
+            )
+
+            bad_flags_cli = run_verify_plugin_cli(self.gridlock_bin, probes["bad_reserved_flags"], config_dir=cli_cfg)
+            self.assertNotEqual(
+                bad_flags_cli["returncode"],
+                0,
+                f"Expected rc != 0 for --verify-plugin reserved_flags != 0 probe, got: {bad_flags_cli}",
+            )
+            self.assertFalse(bad_flags_cli["passed"])
+            self.assertTrue(
+                any("reserved_flags" in err for err in bad_flags_cli["errors"]),
+                f"Expected reserved_flags diagnostic, got: {bad_flags_cli}",
+            )
+            rows.append(
+                {
+                    "check": "cli_verify_reserved_flags",
+                    "details": f"rc={bad_flags_cli['returncode']} reserved_flags=0x1 rejected",
+                    "status": "PASS",
+                }
+            )
+
+            # 2. Live GUI Phase A: reject bad_abi_v1_desc, bad_abi_v1_sym, and bad_reserved_flags
+            cfg_bad = root / "cfg_bad"
+            plugins_bad = cfg_bad / "plugins"
+            plugins_bad.mkdir(parents=True, exist_ok=True)
+            for key in ("bad_abi_v1_desc", "bad_abi_v1_sym", "bad_reserved_flags"):
+                shutil.copy2(probes[key], plugins_bad / probes[key].name)
 
             with GridLockSession(
                 gridlock_bin=self.gridlock_bin,
                 workspace=ws_dir,
-                extra_args=["--config-dir", str(cfg_dir)],
+                extra_args=["--config-dir", str(cfg_bad)],
                 timeout=15.0,
             ) as session:
                 _assert_frame_responsive(session.frame)
@@ -499,28 +756,71 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
                         re.search(r"ABI\s+Rejected:\s*invalid", joined, re.IGNORECASE),
                         f"Expected 'ABI Rejected: invalid' for legacy v1 symbol probe, got: {texts[:40]}",
                     )
+                    self.assertTrue(
+                        re.search(r"ABI\s+Rejected:\s*v2\.1", joined, re.IGNORECASE),
+                        f"Expected 'ABI Rejected: v2.1' for reserved_flags != 0 probe, got: {texts[:40]}",
+                    )
                     self.assertNotIn(
                         "Loaded",
                         [t.strip() for t in texts],
-                        f"ABI-mismatched probe must NOT report status 'Loaded', got: {texts[:40]}",
+                        f"Rejected ABI/reserved_flags probes must NOT report status 'Loaded', got: {texts[:40]}",
                     )
                 finally:
                     _dismiss_dialogs(session.app, session.frame)
                     _finish_helper(helper)
                 _assert_frame_responsive(session.frame)
 
-            rows = [
+            rows.append(
                 {
-                    "check": "abi_v1_descriptor_mismatch",
-                    "details": f"{v1_desc_so.name} -> ABI Rejected cleanly",
+                    "check": "gui_abi_and_reserved_flags_reject",
+                    "details": "v1.0 desc, v1 sym, and v2.1 reserved_flags=0x1 all rejected cleanly",
                     "status": "PASS",
-                },
+                }
+            )
+
+            # 3. Live GUI Phase B: duplicate plugin ID rejection (first loads, second with same ID rejected)
+            cfg_dup = root / "cfg_dup"
+            plugins_dup = cfg_dup / "plugins"
+            plugins_dup.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(probes["valid_v21"], plugins_dup / probes["valid_v21"].name)
+            shutil.copy2(probes["valid_v21_dup"], plugins_dup / probes["valid_v21_dup"].name)
+
+            with GridLockSession(
+                gridlock_bin=self.gridlock_bin,
+                workspace=ws_dir,
+                extra_args=["--config-dir", str(cfg_dup)],
+                timeout=15.0,
+            ) as session:
+                _assert_frame_responsive(session.frame)
+                dialog, helper = _select_preferences_plugins_page(session)
+                try:
+                    texts = _collect_plugins_table_texts(dialog)
+                    loaded_count = sum(1 for t in texts if t.strip() == "Loaded")
+                    rejected_v21_count = sum(
+                        1 for t in texts if re.fullmatch(r"ABI\s+Rejected:\s*v2\.1", t.strip(), re.IGNORECASE)
+                    )
+                    self.assertEqual(
+                        loaded_count,
+                        1,
+                        f"Expected exactly 1 'Loaded' instance when two .so share duplicate ID, got {loaded_count}: {texts[:40]}",
+                    )
+                    self.assertGreaterEqual(
+                        rejected_v21_count,
+                        1,
+                        f"Expected duplicate plugin ID to report 'ABI Rejected: v2.1', got: {texts[:40]}",
+                    )
+                finally:
+                    _dismiss_dialogs(session.app, session.frame)
+                    _finish_helper(helper)
+                _assert_frame_responsive(session.frame)
+
+            rows.append(
                 {
-                    "check": "abi_v1_legacy_symbol",
-                    "details": f"{v1_sym_so.name} -> ABI Rejected cleanly",
+                    "check": "gui_duplicate_plugin_id_reject",
+                    "details": "1 Loaded + duplicate org.gridlock.e2e_valid_v21 rejected cleanly",
                     "status": "PASS",
-                },
-            ]
+                }
+            )
             print("\n" + format_plugin_abi_report(rows))
 
     def test_03_lua_infinite_loop_timeout_and_sandbox_escape(self) -> None:
@@ -640,7 +940,6 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
             self.assertTrue(verify_lockfile_entry(lockfile_path, lua_so.name, True))
 
             cfg_toml = cfg_dir / "config.toml"
-            toggled_via_ui = False
 
             # Phase A: Launch with plugin enabled, toggle Global enable OFF via Preferences -> Plugins -> Apply.
             with GridLockSession(
@@ -655,38 +954,34 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
                     texts = _collect_plugins_table_texts(dialog)
                     self.assertIn("Loaded", " | ".join(texts), f"Expected Loaded before toggle, got: {texts[:30]}")
 
-                    if _toggle_plugin_global_checkbox_via_ui(dialog):
-                        wait_for(
-                            lambda: "Staged: Disabled Globally" in " | ".join(_collect_plugins_table_texts(dialog)),
-                            timeout=3.0,
-                            description="Plugins table row staged as Disabled Globally",
-                        )
-                        applied = _click_dialog_button(dialog, r"^Apply$") or _click_dialog_button(dialog, r"^OK$")
-                        self.assertTrue(applied, "Expected enabled Apply or OK button in Preferences dialog")
-                        wait_for(
-                            lambda: verify_lockfile_entry(cfg_toml, "org.gridlock.lua", False),
-                            timeout=5.0,
-                            description="config.toml [plugins] disabled_ids containing org.gridlock.lua",
-                        )
-                        toggled_via_ui = True
-                        # Trigger Hot-Reload Now if visible to test live unload without restart.
-                        if _click_dialog_button(dialog, r"Hot-Reload\s+Now"):
-                            time.sleep(0.6)
+                    toggled = _toggle_plugin_global_checkbox_via_ui(dialog, pid=session.pid)
+                    self.assertTrue(
+                        toggled,
+                        "Failed to toggle Global plugin enable checkbox via Preferences -> Plugins UI",
+                    )
+                    wait_for(
+                        lambda: "Staged: Disabled Globally" in " | ".join(_collect_plugins_table_texts(dialog)),
+                        timeout=4.0,
+                        description="Plugins table row staged as Disabled Globally",
+                    )
+                    applied = _click_dialog_button(dialog, r"^Apply$") or _click_dialog_button(dialog, r"^OK$")
+                    self.assertTrue(applied, "Expected enabled Apply or OK button in Preferences dialog")
+                    wait_for(
+                        lambda: verify_lockfile_entry(cfg_toml, "org.gridlock.lua", False),
+                        timeout=5.0,
+                        description="config.toml [plugins] disabled_ids containing org.gridlock.lua",
+                    )
+                    # Trigger Hot-Reload Now if visible to test live unload without restart.
+                    if _click_dialog_button(dialog, r"Hot-Reload\s+Now"):
+                        time.sleep(0.6)
                 finally:
                     _dismiss_dialogs(session.app, session.frame)
                     _finish_helper(helper)
                 _assert_frame_responsive(session.frame)
 
-            if not toggled_via_ui:
-                # Fallback if Qt QTableWidget cellWidget checkboxes are hidden from AT-SPI2 viewport:
-                # persist disabled_ids directly and verify GridLock enforces clean unload on launch.
-                atomic_write_text(
-                    cfg_toml,
-                    'schema_version = 1\n\n[plugins]\ndisabled_ids = ["org.gridlock.lua"]\n',
-                )
             self.assertTrue(
                 verify_lockfile_entry(cfg_toml, "org.gridlock.lua", False),
-                f"Expected org.gridlock.lua disabled in {cfg_toml}",
+                f"Expected org.gridlock.lua disabled in {cfg_toml} via Preferences UI",
             )
 
             # Phase B: Relaunch with disabled_ids persisted -> confirm clean unloaded/Disabled state.
@@ -720,7 +1015,7 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
                 {"check": "plugins-lock.toml_sha256", "details": f"{lua_so.name} pinned", "status": "PASS"},
                 {
                     "check": "plugin_disable_and_unload",
-                    "details": f"disabled_ids persisted (via={'UI' if toggled_via_ui else 'config.toml'}) -> Disabled",
+                    "details": "disabled_ids persisted via Preferences UI -> Disabled",
                     "status": "PASS",
                 },
             ]
