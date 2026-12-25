@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (19 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (20 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 19-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 20-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 19-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 20-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/19] Running ..."]
+    B --> C["Emit live progress: [i/20] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 19 Sequential GUI Test Suites"]
+    D --> E["Execute 20 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (19 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (20 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -452,6 +452,26 @@ flowchart TD
     CM --> CV["Switch to Compare mode; assert delta percentages (+120.7%, +14.6%, +34.5%) + OCR"]
     CV --> DL["Switch to Flamegraph + Color by Delta + Icicle + Fit; verify red delta bars + OCR"]
     DL --> MF["Load malformed_sample.cali; assert zero crash, zero modal hang and responsive UI"]
+```
+
+</details>
+
+<details>
+<summary><strong>20. <code>test_gui_config_autoreload.py</code> - Global/Workspace Config Launch, Seeding &amp; TOML Autoreload</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_config_autoreload_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_config_autoreload.py
+```
+
+```mermaid
+flowchart TD
+    S["Start GridLockSession with empty isolated --config-dir and temp workspace"] --> E1["Verify File menu, Command Palette and Preferences config open actions"]
+    E1 --> SD["Trigger Open Global Config and Open Workspace Config; assert template seeding and editor tabs"]
+    SD --> R1["Atomic save valid TOML edit to config.toml; wait for 'Reloaded config.toml' status notice"]
+    R1 --> B1["Atomic save malformed TOML ([broken = {{{); assert non-blocking error notice, no crash and file preserved"]
+    B1 --> RC["Atomic restore valid TOML; wait for 'Reloaded config.toml' recovery"]
+    RC --> P1["Save via Edit -> Preferences... OK; assert zero reload error loop and responsive UI"]
 ```
 
 </details>
