@@ -25,7 +25,7 @@ resolve_fixture_path = _SELECTORS_MOD.resolve_fixture_path
 
 
 class TestHarnessContract(unittest.TestCase):
-    """Validates selector invariants and safe fixture path resolution."""
+    """Validates selector invariants, upstream GridLock objectName alignment, and fixture paths."""
 
     def test_all_selectors_are_valid_object_names(self) -> None:
         ident_re = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -47,6 +47,68 @@ class TestHarnessContract(unittest.TestCase):
                     f"Duplicate objectName '{object_name}' shared by {qualified} and {seen_ids.get(object_name)}",
                 )
                 seen_ids[object_name] = qualified
+
+    def test_all_selectors_exist_in_sibling_gridlock_ui_source(self) -> None:
+        """Cross-check every registered objectName against sibling ../Gridlock/src/ui/ to prevent selector drift."""
+        sibling_ui: Path | None = None
+        for sibling_name in ("Gridlock", "GridLock"):
+            cand = (REPO_ROOT.parent / sibling_name / "src" / "ui").resolve()
+            if cand.is_dir():
+                sibling_ui = cand
+                break
+        if sibling_ui is None:
+            self.skipTest("Sibling GridLock source tree not present; skipping upstream objectName cross-check")
+
+        obj_name_re = re.compile(
+            r'(?:setObjectName\s*\(\s*(?:QStringLiteral\s*\(\s*)?|'
+            r'addLazyBottomTab\s*\(\s*QStringLiteral\s*\(\s*|'
+            r'wrapIconToolBtn\s*\([^,]+,\s*QStringLiteral\s*\(\s*)'
+            r'"([A-Za-z_][A-Za-z0-9_]*)"'
+        )
+        known_object_names: set[str] = set()
+        for src_file in sibling_ui.rglob("*"):
+            if src_file.suffix not in (".cpp", ".hpp", ".h"):
+                continue
+            try:
+                text = src_file.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            known_object_names.update(obj_name_re.findall(text))
+
+        self.assertGreater(
+            len(known_object_names),
+            50,
+            f"Expected >50 discovered Qt objectNames in {sibling_ui}, found {len(known_object_names)}",
+        )
+        stale: list[str] = []
+        for group_name, group in ALL_SELECTORS.items():
+            for key, object_name in group.items():
+                if object_name not in known_object_names:
+                    stale.append(f"{group_name}.{key}='{object_name}'")
+        self.assertEqual(
+            stale,
+            [],
+            f"Stale selenium_atspi selectors not found in {sibling_ui}: {stale}",
+        )
+
+    def test_smoke_gui_selector_lookups_match_registry_keys(self) -> None:
+        """Ensure every GROUP['key'] reference in test_smoke_gui.py resolves in selectors.py."""
+        smoke_src = (HARNESS_DIR / "test_smoke_gui.py").read_text(encoding="utf-8")
+        group_map = {
+            "MAIN_WINDOW": _SELECTORS_MOD.MAIN_WINDOW,
+            "RUN_DEBUG_CONTROLS": _SELECTORS_MOD.RUN_DEBUG_CONTROLS,
+            "SERVER_RACK": _SELECTORS_MOD.SERVER_RACK,
+            "INSPECTOR_DOCKS": _SELECTORS_MOD.INSPECTOR_DOCKS,
+            "GIT_DOCK": _SELECTORS_MOD.GIT_DOCK,
+            "COMMAND_PALETTE": _SELECTORS_MOD.COMMAND_PALETTE,
+        }
+        lookup_re = re.compile(
+            r'\b(MAIN_WINDOW|RUN_DEBUG_CONTROLS|SERVER_RACK|INSPECTOR_DOCKS|GIT_DOCK|COMMAND_PALETTE)\["([^"]+)"\]'
+        )
+        matches = lookup_re.findall(smoke_src)
+        self.assertGreater(len(matches), 0, "Expected selector lookups in test_smoke_gui.py")
+        missing = [f"{grp}[{key!r}]" for grp, key in matches if key not in group_map[grp]]
+        self.assertEqual(missing, [], f"Broken selector lookups in test_smoke_gui.py: {missing}")
 
     def test_resolve_fixture_path_accepts_real_testbed_fixtures(self) -> None:
         expected_fixtures = [

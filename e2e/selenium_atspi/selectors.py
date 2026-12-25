@@ -6,48 +6,54 @@ from pathlib import Path
 from typing import Dict
 
 MAIN_WINDOW: Dict[str, str] = {
-    "window": "gridlockMainWindow",
-    "menu_bar": "gridlockMenuBar",
-    "status_bar": "gridlockStatusBar",
-    "central_editor": "gridlockEditorTabs",
+    "main_toolbar": "MainToolbar",
+    "file_menu": "menuFile",
+    "status_bar": "cutterStatusBar",
+    "central_editor": "EditorTabManager",
+    "bottom_tabs": "BottomConsoleTabs",
+    "project_explorer": "ProjectExplorerDock",
 }
 
 RUN_DEBUG_CONTROLS: Dict[str, str] = {
-    "run_button": "actionRunTarget",
-    "stop_button": "actionStopTarget",
-    "pause_all_button": "actionPauseAll",
-    "step_over_button": "actionStepOver",
-    "step_into_button": "actionStepInto",
-    "build_button": "actionBuildProject",
+    "run_button": "toolbarRunTargetBtn",
+    "stop_button": "toolbarStopBtn",
+    "pause_all_button": "toolbarPauseAllRanksBtn",
+    "step_over_button": "toolbarStepOverBtn",
+    "step_into_button": "toolbarStepIntoBtn",
+    "build_button": "toolbarBuildSplitBtn",
 }
 
 SERVER_RACK: Dict[str, str] = {
-    "dock": "serverRackDock",
-    "rank_list": "serverRackRankList",
-    "scope_toggle": "executionScopeToggle",
-    "focused_rank_label": "focusedRankLabel",
+    "dock": "ServerRackDock",
+    "rank_list": "ServerRackViewWidget",
+    "scope_combo": "toolbarExecutionScopeCombo",
+    "rank_spin": "toolbarRankSpin",
+    "comm_filter": "serverRackCommFilterCombo",
 }
 
 INSPECTOR_DOCKS: Dict[str, str] = {
-    "variables_dock": "variablesDock",
-    "watches_dock": "watchesDock",
-    "registers_dock": "registersDock",
-    "memory_dock": "memoryDock",
-    "mpi_queue_dock": "mpiMessageQueueDock",
-    "openmp_dock": "openmpInspectorDock",
+    "variables_dock": "VariablesDock",
+    "watches_dock": "WatchExpressionsDock",
+    "registers_dock": "RegisterViewDock",
+    "call_stack_dock": "CallStackDock",
+    "memory_dock": "MemViewDock",
+    "mpi_diagnostics_dock": "MpiDiagnosticsWidget",
+    "openmp_dock": "OpenMpInspectorWidget",
 }
 
 GIT_DOCK: Dict[str, str] = {
-    "dock": "gitWorkbenchDock",
-    "status_tree": "gitStatusTree",
-    "diff_viewer": "gitDiffViewer",
-    "branch_label": "gitBranchLabel",
+    "dock": "GitDockWidget",
+    "tabs": "gitDockTabs",
+    "changes_table": "gitStagingFilesTable",
+    "diff_viewer": "gitHunkPreviewEdit",
+    "branch_label": "cutterStatusGitBranch",
 }
 
 COMMAND_PALETTE: Dict[str, str] = {
-    "dialog": "commandPaletteDialog",
-    "input": "commandPaletteInput",
-    "results_list": "commandPaletteResults",
+    "dialog": "CommandPaletteDialog",
+    "input": "CommandPaletteInput",
+    "results_list": "CommandPaletteResults",
+    "trigger_button": "toolbarSearchEverywhereBtn",
 }
 
 ALL_SELECTORS: Dict[str, Dict[str, str]] = {
