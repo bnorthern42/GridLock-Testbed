@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (23 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (24 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 23-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 24-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 23-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 24-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/23] Running ..."]
+    B --> C["Emit live progress: [i/24] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 23 Sequential GUI Test Suites"]
+    D --> E["Execute 24 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (23 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (24 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -530,6 +530,25 @@ flowchart TD
     DT --> EX["External atomic disk overwrite -> verify clean reload & zero crash"]
     EX --> SP["Phase 3: Split Editor Right/Down/Close + Navigate Back (<) & Forward (>)"]
     SP --> LG["Open 5.6 MB / 100k-line file -> Go to Line 99995 -> edit & save -> verify sentinels"]
+```
+
+</details>
+
+<details>
+<summary><strong>24. <code>test_gui_search_everywhere.py</code> - Toolbar Search Everywhere (Files, Symbols, Actions &amp; Size Presets)</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_search_everywhere_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_search_everywhere.py
+```
+
+```mermaid
+flowchart TD
+    T["Click Main Toolbar 'Search Everywhere' button"] --> F["Query 'se_probe_alpha.c' -> press Return -> assert editor tab opens"]
+    F --> S["Reopen popup -> query '@unique_gridlock_se_fn' -> jump cleanly"]
+    S --> A["Reopen popup -> query '>Breakpoints' -> verify action hit"]
+    A --> NM["Test empty & no-match queries -> dismiss via Escape"]
+    NM --> SZ["Compare [ui] search_popup_size 'small' vs 'xlarge' bounds -> assert scaling & in-frame containment"]
 ```
 
 </details>
