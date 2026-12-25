@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (28 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (29 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 28-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 29-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 28-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 29-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/28] Running ..."]
+    B --> C["Emit live progress: [i/29] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 28 Sequential GUI Test Suites"]
+    D --> E["Execute 29 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (28 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (29 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -623,6 +623,27 @@ flowchart TD
     L --> ABI["Compile C99 ABI v1.0 descriptor mismatch + legacy symbol .so probes -> verify 'ABI Rejected' without crash"]
     ABI --> LUA["Run untrusted .gridlock/init.lua sandbox escape (os.execute/io.popen) & infinite-loop watchdog -> assert responsive & 0 sentinel"]
     LUA --> LF["Validate plugins.toml & plugins-lock.toml SHA-256 -> disable org.gridlock.lua -> verify disabled_ids persisted & clean unload"]
+```
+
+</details>
+
+<details>
+<summary><strong>29. <code>test_gui_git_workflows.py</code> - Mutating Git/VCS Workflows on Disposable Temp Repos</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_git_workflows_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_git_workflows.py
+```
+
+```mermaid
+flowchart TD
+    S["Disposable git init repo -> modify app.c"] --> H["Stage/Unstage Hunk & File -> verify git diff --cached + Diff hunk preview"]
+    H --> D["Discard via Plumbing Inspector (restore app.c) -> verify clean git status --porcelain"]
+    D --> C["Commit & Amend -> verify git log -1 & new HEAD SHA + toggle Show/Hide Git Blame"]
+    C --> B["Branches tab: create feat/e2e-tmp -> switch main -> delete feat/e2e-tmp"]
+    B --> W["Stash Push/Pop & Worktree Add/Remove -> verify git stash list & git worktree list"]
+    W --> M["Seed 2-branch merge conflict -> Resolve Conflict UI (Accept All Ours + Mark Resolved & Stage)"]
+    M --> R["Non-git dir & corrupt .git/HEAD -> open Git Dock -> assert responsive & 0 crashes"]
 ```
 
 </details>
