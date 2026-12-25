@@ -783,6 +783,24 @@ flowchart TD
 
 </details>
 
+<details>
+<summary><strong>37. <code>test_gui_lua_gl_api.py</code> - Lua <code>gl.*</code> 14-Namespace API, Discovery, <code>require()</code> &amp; Reload Cleanup</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_lua_gl_api_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_lua_gl_api.py
+```
+
+```mermaid
+flowchart TD
+    L["Copy libgridlock_lua.so + mpi_workflow_lua/init.lua into isolated --config-dir/plugins"] --> P["Run self-verifying Lua probe across all 14 gl.* namespaces (103 APIs) + aliases (core, mpi, ui.panes)"]
+    P --> UI["Assert deferred timer, LUA-GL-14 status segment, MPI Overview tab & zero missing APIs"]
+    UI --> D["Verify all 4 init discovery paths (cfg/init.lua, cfg/plugins/*/init.lua, ws/.gridlock/init.lua, ws/.gridlock/plugins/*/init.lua) + offline require()"]
+    D --> R["Invoke lua.reload_init ('Reload Lua Configuration') twice -> assert exact 1x menu item, 1x command, 1x status segment (zero duplicates)"]
+```
+
+</details>
+
 ## 4. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
 
 Full WebDriver/Appium headless Wayland E2E scaffold for `selenium-webdriver-at-spi` and `kwin_wayland`. See [selenium_atspi/README.md](selenium_atspi/README.md).
