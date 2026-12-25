@@ -7,6 +7,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
+import e2e.test_gui_lsp_full as lsp_mod
 from e2e.test_gui_lsp_full import (
     LSP_SERVER_BINARIES,
     detect_lsp_servers,
@@ -56,19 +57,22 @@ class TestGuiLspFullOffline(unittest.TestCase):
         self.assertEqual(bad_res["old_remaining"], 1)
         self.assertEqual(bad_res["new_count"], 1)
 
-    def test_write_lsp_config_emits_valid_toml_with_overrides(self) -> None:
+    def test_write_lsp_config_emits_canonical_editor_completion_toml(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = write_lsp_config(
                 Path(tmp) / "config.toml",
                 completion_preview_mode="always",
-                min_chars=2,
+                min_chars=5,
                 format_on_save=True,
                 lsp_bin_override="/nonexistent/clangd-missing",
             )
             parsed = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
-            self.assertEqual(parsed["editor"]["completion_preview_mode"], "always")
-            self.assertEqual(parsed["editor"]["lsp_completion_min_chars"], 2)
+            self.assertEqual(parsed["schema_version"], 1)
             self.assertEqual(parsed["editor"]["format_on_save"], True)
+            self.assertEqual(parsed["editor"]["completion"]["preview_mode"], "always")
+            self.assertEqual(parsed["editor"]["completion"]["min_chars"], 5)
+            self.assertNotIn("completion_preview_mode", parsed["editor"])
+            self.assertNotIn("lsp_completion_min_chars", parsed["editor"])
             self.assertEqual(parsed["lsp"]["clangd_path"], "/nonexistent/clangd-missing")
 
             cfg_default = write_lsp_config(
@@ -79,10 +83,18 @@ class TestGuiLspFullOffline(unittest.TestCase):
                 lsp_bin_override=None,
             )
             parsed_def = tomllib.loads(cfg_default.read_text(encoding="utf-8"))
-            self.assertEqual(parsed_def["editor"]["completion_preview_mode"], "hover_only")
-            self.assertEqual(parsed_def["editor"]["lsp_completion_min_chars"], 3)
+            self.assertEqual(parsed_def["editor"]["completion"]["preview_mode"], "hover_only")
+            self.assertEqual(parsed_def["editor"]["completion"]["min_chars"], 3)
             self.assertEqual(parsed_def["editor"]["format_on_save"], False)
+            self.assertNotIn("completion_preview_mode", parsed_def["editor"])
+            self.assertNotIn("lsp_completion_min_chars", parsed_def["editor"])
             self.assertEqual(parsed_def["lsp"]["clangd_path"], "clangd")
+
+    def test_dead_go_to_line_helper_removed(self) -> None:
+        self.assertFalse(
+            hasattr(lsp_mod, "_go_to_line"),
+            "Dead _go_to_line helper should be removed from e2e/test_gui_lsp_full.py",
+        )
 
     def test_format_lsp_report_renders_table(self) -> None:
         table = format_lsp_report(

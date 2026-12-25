@@ -99,9 +99,10 @@ def write_lsp_config(
     toml_text = (
         "schema_version = 1\n\n"
         "[editor]\n"
-        f'completion_preview_mode = "{mode}"\n'
-        f"lsp_completion_min_chars = {clamped_min}\n"
         f"format_on_save = {fmt_flag}\n\n"
+        "[editor.completion]\n"
+        f'preview_mode = "{mode}"\n'
+        f"min_chars = {clamped_min}\n\n"
         "[lsp]\n"
         f'clangd_path = "{escaped_bin}"\n'
     )
@@ -216,18 +217,46 @@ def _open_file_in_editor(session: GridLockSession, file_path: Path, *, timeout: 
         retries=2,
     )
     try:
-        edits = find_all(dlg, role="text", max_depth=8)
-        if not edits:
-            raise AssertionError("Open Source File dialog missing text input")
-        fedit = next((e for e in edits if "focused" in get_state_names(e)), edits[0])
+        def _pick_active_open_dialog() -> tuple[Any, Any] | None:
+            dialogs = [
+                d
+                for d in _find_visible_dialogs(session.app, session.frame)
+                if "open" in _safe_node_name(d).lower()
+            ]
+            if not dialogs:
+                dialogs = [dlg]
+            # Prefer the real native file dialog (exposes combo box 'Name:' -> text) over the Qt wrapper dialog.
+            for d in dialogs:
+                name_combo = find_first(d, role="combo box", name_regex=r"(?i)^(?:file\s*)?name:?$", max_depth=8)
+                if name_combo is not None:
+                    inner = find_first(name_combo, role="text", max_depth=4)
+                    if inner is not None:
+                        return d, inner
+            if len(dialogs) == 1:
+                d = dialogs[0]
+                named = find_first(d, role="text", name_regex=r"(?i)(?:file\s*)?name", max_depth=8)
+                if named is not None:
+                    return d, named
+                edits = find_all(d, role="text", max_depth=8)
+                if edits:
+                    return d, next((e for e in edits if "focused" in get_state_names(e)), edits[0])
+            return None
+
+        active_dlg, fedit = wait_for(
+            _pick_active_open_dialog,
+            timeout=4.0,
+            interval=0.05,
+            description="Open Source File dialog filename input",
+        )
         set_text(fedit, str(file_path))
         open_btn = wait_for(
             lambda: (
                 b
-                if (b := find_first(dlg, role="button", name="Open", max_depth=8)) is not None and is_enabled(b)
+                if (b := find_first(active_dlg, role="button", name="Open", max_depth=8)) is not None
+                and is_enabled(b)
                 else None
             ),
-            timeout=3.0,
+            timeout=4.0,
             interval=0.05,
             description="Open button enabled",
         )
@@ -265,39 +294,6 @@ def _focus_editor_for_tab(session: GridLockSession, wid: str, filename: str) -> 
             pass
     _xdo("mousemove", "--window", wid, "640", "260", "click", "1")
     time.sleep(0.2)
-
-
-def _go_to_line(session: GridLockSession, line_num: int) -> None:
-    dlg, helper = _open_menu_dialog(
-        session.app,
-        session.frame,
-        session.pid,
-        "Edit",
-        "Go to Line...",
-        title_contains="Go to Line",
-        timeout=5.0,
-        retries=2,
-    )
-    try:
-        edit = find_first(dlg, role="spin button", max_depth=6) or find_first(dlg, role="text", max_depth=6)
-        if edit is None:
-            raise AssertionError("Go to Line dialog missing input")
-        try:
-            edit.queryValue().currentValue = float(line_num)
-        except Exception:
-            set_text(edit, str(line_num))
-        ok_btn = find_first(dlg, role="button", name="OK", max_depth=6)
-        if ok_btn is None:
-            raise AssertionError("Go to Line dialog missing OK")
-        invoke_action(ok_btn, "Press")
-        wait_for(
-            lambda: len(_find_visible_dialogs(session.app, session.frame)) == 0,
-            timeout=4.0,
-            interval=0.08,
-            description="Go to Line dialog closed",
-        )
-    finally:
-        _finish_helper(helper)
 
 
 def _open_command_palette(session: GridLockSession) -> tuple[Any, Any, Any, Any]:
@@ -357,6 +353,47 @@ def _visible_app_popups(app: Any, main_frame: Any) -> list[Any]:
     return out
 
 
+def _find_completion_popup(app: Any, main_frame: Any) -> Any | None:
+    """Locate the visible LspCompletionPopup top-level widget via its AT-SPI2 structure."""
+    for w in _visible_app_popups(app, main_frame):
+        if find_first(w, role="button", name="Toggle Completion Preview Drawer", max_depth=8) is not None:
+            return w
+    for w in _visible_app_popups(app, main_frame):
+        if _safe_node_role(w).lower() in ("tree", "tree table", "table"):
+            return w
+        if find_first(w, role="tree", max_depth=4) is not None and _safe_node_name(w) != "Search Everywhere":
+            return w
+    return None
+
+
+def _read_completion_popup_items(popup: Any) -> list[str]:
+    """Read visible item label strings from LspCompletionPopup."""
+    items: list[str] = []
+    for node in find_all(popup, max_depth=8):
+        role = _safe_node_role(node).lower()
+        if role in ("table cell", "tree item", "list item"):
+            nm = _safe_node_name(node).strip()
+            if nm:
+                items.append(nm)
+    return items
+
+
+def _find_preview_drawer(app: Any, main_frame: Any, completion_popup: Any | None) -> Any | None:
+    """Locate the visible LspCompletionPreviewDrawer sidecar popup distinct from LspCompletionPopup."""
+    for w in _visible_app_popups(app, main_frame):
+        if completion_popup is not None and w == completion_popup:
+            continue
+        if _safe_node_name(w) == "Search Everywhere":
+            continue
+        if find_first(w, role="button", name="Toggle Completion Preview Drawer", max_depth=6) is not None:
+            continue
+        has_body = find_first(w, role="text", max_depth=6) is not None
+        has_label = find_first(w, role="label", max_depth=6) is not None
+        if has_body or has_label:
+            return w
+    return None
+
+
 def _live_prereqs() -> tuple[bool, str]:
     try:
         import pyatspi  # type: ignore[import-not-found]  # noqa: F401
@@ -410,7 +447,7 @@ class TestGuiLspFullLive(unittest.TestCase):
             cfg_dir = tmp_path / "cfg"
             ws_dir = tmp_path / "ws"
             ws_dir.mkdir(parents=True, exist_ok=True)
-            write_lsp_config(cfg_dir, completion_preview_mode="always", min_chars=2, format_on_save=False)
+            write_lsp_config(cfg_dir, completion_preview_mode="always", min_chars=5, format_on_save=False)
 
             src = ws_dir / "lsp_probe.c"
             src.write_text(
@@ -418,6 +455,7 @@ class TestGuiLspFullLive(unittest.TestCase):
                 "int compute_lsp_sum(int lhs, int rhs) {\n"
                 "    return (lhs + rhs) * 2;\n"
                 "}\n\n"
+                "/** Unique helper scaling and incrementing input v. */\n"
                 "int helper_lsp_unique_token(int v) {\n"
                 "    return compute_lsp_sum(v, 1);\n"
                 "}\n\n"
@@ -496,43 +534,67 @@ class TestGuiLspFullLive(unittest.TestCase):
                     }
                 )
 
-                # 3. Autocomplete (Ctrl+Space on partial identifier) & accept cleanly
+                # 3. Autocomplete: verify min_chars=5 gating, preview_mode="always" drawer, and strict acceptance
                 _focus_editor_for_tab(sess, wid, src.name)
+                _xdo("mousemove", "--window", wid, "12", "12")
                 _xdo("key", "ctrl+End")
                 _xdo("key", "Up")
                 _xdo("key", "Home")
                 _xdo("key", "Return")
                 _xdo("key", "Up")
-                _xdo("type", "--delay", "20", "    int y = helper_lsp_")
-                time.sleep(0.3)
-                base_popups = len(_visible_app_popups(sess.app, sess.frame))
-                _xdo("key", "ctrl+space")
-                popup_opened = False
-                try:
-                    wait_for(
-                        lambda: len(_visible_app_popups(sess.app, sess.frame)) > base_popups,
-                        timeout=4.0,
-                        interval=0.1,
-                        description="LSP completion popup visible",
-                    )
-                    popup_opened = True
-                except TimeoutError:
-                    popup_opened = False
-                if popup_opened:
-                    _xdo("key", "Return")
-                    time.sleep(0.2)
+                # 3a. Below min_chars=5 ('hel' = 3 chars): popup must NOT auto-open
+                _xdo("type", "--delay", "20", "    int y = hel")
+                time.sleep(0.6)
+                early_popup = _find_completion_popup(sess.app, sess.frame)
+                self.assertIsNone(
+                    early_popup,
+                    "LSP completion popup auto-opened after 3 chars ('hel') despite [editor.completion] min_chars=5",
+                )
+                # 3b. Cross min_chars=5 ('helper_' = 7 chars): popup MUST auto-open with helper_lsp_unique_token
+                _xdo("type", "--delay", "20", "per_")
+                comp_popup = wait_for(
+                    lambda: (
+                        p
+                        if (p := _find_completion_popup(sess.app, sess.frame)) is not None
+                        and any("helper_lsp_unique_token" in item for item in _read_completion_popup_items(p))
+                        else None
+                    ),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="LSP completion popup containing 'helper_lsp_unique_token' (min_chars=5)",
+                )
+                comp_items = _read_completion_popup_items(comp_popup)
+                self.assertTrue(
+                    any("helper_lsp_unique_token" in item for item in comp_items),
+                    f"Completion popup missing 'helper_lsp_unique_token': {comp_items}",
+                )
+                # 3c. preview_mode="always" MUST show LspCompletionPreviewDrawer without hovering
+                drawer_always = wait_for(
+                    lambda: _find_preview_drawer(sess.app, sess.frame, comp_popup),
+                    timeout=3.0,
+                    interval=0.1,
+                    description="LspCompletionPreviewDrawer visible under preview_mode='always'",
+                )
+                self.assertIsNotNone(drawer_always)
+
+                _xdo("key", "Return")
+                time.sleep(0.2)
                 _xdo("type", "--delay", "15", "(1);")
                 time.sleep(0.15)
                 _invoke_menu(sess.frame, "File", "Save Source File")
-                time.sleep(0.25)
+                wait_for(
+                    lambda: "helper_lsp_unique_token" in src.read_text(encoding="utf-8"),
+                    timeout=4.0,
+                    interval=0.1,
+                    description="accepted completion 'helper_lsp_unique_token' saved to disk",
+                )
                 saved_comp = src.read_text(encoding="utf-8")
-                if popup_opened:
-                    self.assertIn("helper_lsp_unique_token", saved_comp)
+                self.assertIn("helper_lsp_unique_token", saved_comp)
                 self._rows.append(
                     {
                         "feature": "Autocomplete",
                         "server": "clangd",
-                        "details": "popup rendered & accepted" if popup_opened else "triggered safely (no crash)",
+                        "details": "min_chars=5 gated, preview_mode=always drawer shown, token accepted on disk",
                         "status": "PASS",
                     }
                 )
@@ -577,6 +639,7 @@ class TestGuiLspFullLive(unittest.TestCase):
             write_lsp_config(cfg_dir, completion_preview_mode="hover_only", min_chars=2, format_on_save=True)
 
             before_src = (
+                "/** Sample target function for LSP rename and hover_only preview verification. */\n"
                 "int old_target_fn(int x) {\n"
                 "    return x + 1;\n"
                 "}\n\n"
@@ -614,9 +677,10 @@ class TestGuiLspFullLive(unittest.TestCase):
                 )
                 time.sleep(1.0)
 
-                # Position cursor on 'old_target_fn' (line 1, col 6)
+                # Position cursor on 'old_target_fn' (line 2, col 6)
                 _focus_editor_for_tab(sess, wid, rename_file.name)
                 _xdo("key", "ctrl+Home")
+                _xdo("key", "Down")
                 for _ in range(6):
                     _xdo("key", "Right")
                 time.sleep(0.15)
@@ -691,33 +755,74 @@ class TestGuiLspFullLive(unittest.TestCase):
                     }
                 )
 
-                # 2. format_on_save check on messy_format.c
+                # 2. Verify min_chars=2 auto-triggers at 3 chars AND preview_mode="hover_only" keeps drawer hidden
+                _focus_editor_for_tab(sess, wid, rename_file.name)
+                _xdo("mousemove", "--window", wid, "12", "12")
+                _xdo("key", "ctrl+End")
+                _xdo("key", "Up")
+                _xdo("key", "Home")
+                _xdo("key", "Return")
+                _xdo("key", "Up")
+                _xdo("type", "--delay", "20", "    int k = ren")
+                hover_popup = wait_for(
+                    lambda: (
+                        p
+                        if (p := _find_completion_popup(sess.app, sess.frame)) is not None
+                        and any("renamed_target_fn" in item for item in _read_completion_popup_items(p))
+                        else None
+                    ),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="LSP completion popup auto-triggered at 3 chars under min_chars=2",
+                )
+                time.sleep(0.5)
+                drawer_hover_only = _find_preview_drawer(sess.app, sess.frame, hover_popup)
+                self.assertIsNone(
+                    drawer_hover_only,
+                    "LspCompletionPreviewDrawer unexpectedly visible without hover under [editor.completion] preview_mode='hover_only'",
+                )
+                _xdo("key", "Escape")
+                wait_for(
+                    lambda: _find_completion_popup(sess.app, sess.frame) is None,
+                    timeout=3.0,
+                    interval=0.08,
+                    description="hover_only completion popup dismissed",
+                )
+                time.sleep(0.15)
+                self._rows.append(
+                    {
+                        "feature": "Completion Config Modes",
+                        "server": "clangd",
+                        "details": "min_chars=2 triggered at 3 chars; preview_mode=hover_only suppressed drawer",
+                        "status": "PASS",
+                    }
+                )
+
+                # 3. format_on_save=true strictly on Ctrl+S alone (no Edit -> Format Document fallback)
                 _open_file_in_editor(sess, fmt_file)
                 time.sleep(0.4)
                 _focus_editor_for_tab(sess, wid, fmt_file.name)
                 _xdo("key", "ctrl+End")
                 _xdo("key", "Return")
                 time.sleep(0.15)
-                _invoke_menu(sess.frame, "File", "Save Source File")
-                time.sleep(0.6)
+                _xdo("key", "ctrl+s")
+                wait_for(
+                    lambda: "int   messy_sum( int   a,int   b )" not in fmt_file.read_text(encoding="utf-8"),
+                    timeout=5.0,
+                    interval=0.15,
+                    description="format_on_save normalizing messy_format.c on Ctrl+S",
+                )
                 after_fmt = fmt_file.read_text(encoding="utf-8")
-                if "int   messy_sum(" in after_fmt:
-                    # Also verify Edit -> Format Document if clangd format_on_save was debounced
-                    _invoke_menu(sess.frame, "Edit", "Format Document")
-                    time.sleep(0.5)
-                    _invoke_menu(sess.frame, "File", "Save Source File")
-                    time.sleep(0.4)
-                    after_fmt = fmt_file.read_text(encoding="utf-8")
                 self.assertNotIn(
                     "int   messy_sum( int   a,int   b )",
                     after_fmt,
-                    f"Expected format_on_save / clang-format to normalize spacing, got {after_fmt!r}",
+                    f"Expected format_on_save on Ctrl+S alone to normalize spacing, got {after_fmt!r}",
                 )
                 self._rows.append(
                     {
                         "feature": "format_on_save",
-                        "server": "clangd/clang-format",
-                        "details": "unformatted C normalized on disk after save",
+                        "server": "clang-format",
+                        "details": "unformatted C normalized on disk via Ctrl+S alone",
                         "status": "PASS",
                     }
                 )
