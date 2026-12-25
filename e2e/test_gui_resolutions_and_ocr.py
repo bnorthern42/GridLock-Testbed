@@ -395,8 +395,8 @@ def format_tab_ocr_report(rows: Sequence[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def _list_child_shell_commands(pid: int | None) -> list[str]:
-    """Return command lines of child shell processes spawned under pid."""
+def _list_child_shell_pids(pid: int | None) -> list[tuple[int, str]]:
+    """Return list of (child_pid, args) for live shell processes spawned directly under pid."""
     if not pid or pid <= 0:
         return []
     ps_bin = shutil.which("ps")
@@ -404,7 +404,7 @@ def _list_child_shell_commands(pid: int | None) -> list[str]:
         return []
     try:
         proc = subprocess.run(
-            [ps_bin, "-o", "args=", "--ppid", str(pid)],
+            [ps_bin, "-o", "pid=,args=", "--ppid", str(pid)],
             capture_output=True,
             text=True,
             shell=False,
@@ -415,21 +415,119 @@ def _list_child_shell_commands(pid: int | None) -> list[str]:
         return []
     if proc.returncode != 0:
         return []
-    shells: list[str] = []
+    shells: list[tuple[int, str]] = []
     for raw_line in (proc.stdout or "").splitlines():
         line = raw_line.strip()
         if not line:
             continue
-        first = line.split()[0].lstrip("-")
+        parts = line.split(None, 1)
+        if len(parts) < 2 or not parts[0].isdigit():
+            continue
+        child_pid = int(parts[0])
+        args = parts[1].strip()
+        first = args.split()[0].lstrip("-")
         if Path(first).name.lower() in SHELL_BASENAMES:
-            shells.append(line)
+            shells.append((child_pid, args))
     return shells
 
 
-def _probe_terminal_state(frame: Any) -> dict[str, Any]:
-    """Inspect the active Terminal dock widget via AT-SPI2 for visibility and rendered text."""
+def _list_child_shell_commands(pid: int | None) -> list[str]:
+    """Return command lines of child shell processes spawned under pid."""
+    return [args for _, args in _list_child_shell_pids(pid)]
+
+
+def detect_terminal_backend(
+    gridlock_bin: str | Path,
+    *,
+    ldd_output: str | None = None,
+) -> str:
+    """Detect whether gridlock_bin links QTermWidget6 ('qtermwidget6') or uses fallback ('fallback')."""
+    if ldd_output is None:
+        ldd_bin = shutil.which("ldd")
+        if not ldd_bin:
+            return "fallback"
+        try:
+            proc = subprocess.run(
+                [ldd_bin, str(gridlock_bin)],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=8,
+                check=False,
+            )
+            ldd_output = proc.stdout or ""
+        except (OSError, subprocess.TimeoutExpired):
+            return "fallback"
+    return "qtermwidget6" if "qtermwidget" in str(ldd_output).lower() else "fallback"
+
+
+def parse_stty_size(text: str) -> tuple[int, int] | None:
+    """Parse '<rows> <cols>' output from `stty size`, returning None on non-PTY or invalid text."""
+    for raw_line in str(text or "").splitlines():
+        m = re.fullmatch(r"\s*(\d+)\s+(\d+)\s*", raw_line)
+        if m:
+            rows, cols = int(m.group(1)), int(m.group(2))
+            if rows > 0 and cols > 0:
+                return rows, cols
+    return None
+
+
+def verify_terminal_resize_reflow(
+    *,
+    backend: str,
+    size_before: tuple[int, int] | None,
+    size_after: tuple[int, int] | None,
+    extents_before: tuple[int, int],
+    extents_after: tuple[int, int],
+) -> tuple[bool, str]:
+    """Verify terminal viewport resized and (for QTermWidget6 PTY) SIGWINCH updated rows/cols."""
+    bw, bh = int(extents_before[0]), int(extents_before[1])
+    aw, ah = int(extents_after[0]), int(extents_after[1])
+    if bw <= 0 or bh <= 0 or aw <= 0 or ah <= 0:
+        return False, f"Terminal viewport has non-positive extents: before={(bw, bh)} after={(aw, ah)}"
+    if (bw, bh) == (aw, ah):
+        return False, f"Terminal viewport extents did not reflow on window resize: remained {(bw, bh)}"
+    if str(backend).lower() == "qtermwidget6":
+        if size_before is None or size_after is None:
+            return (
+                False,
+                f"QTermWidget6 PTY did not report valid stty size for SIGWINCH check: "
+                f"before={size_before!r} after={size_after!r}",
+            )
+        if size_before == size_after:
+            return (
+                False,
+                f"QTermWidget6 SIGWINCH did not update PTY dimensions on resize: remained {size_before}",
+            )
+    return True, ""
+
+
+def verify_shell_exit_and_respawn(
+    pids_before: Sequence[int],
+    pids_after_exit: Sequence[int],
+    pids_after_respawn: Sequence[int],
+) -> tuple[bool, str]:
+    """Verify original shell PID exited cleanly and a distinct new shell PID respawned."""
+    before_set = {int(p) for p in pids_before if int(p) > 0}
+    exit_set = {int(p) for p in pids_after_exit if int(p) > 0}
+    respawn_set = {int(p) for p in pids_after_respawn if int(p) > 0}
+    if not before_set:
+        return False, "No initial child shell PID was recorded before exit"
+    still_alive = sorted(before_set & exit_set)
+    if still_alive:
+        return False, f"Original shell PID(s) did not exit cleanly: {still_alive}"
+    if not respawn_set:
+        return False, "No child shell respawned after exiting original shell"
+    fresh = sorted(respawn_set - before_set)
+    if not fresh:
+        return False, f"Respawned shell did not produce a new PID (before={sorted(before_set)}, after={sorted(respawn_set)})"
+    return True, ""
+
+
+def _find_terminal_container_and_surface(frame: Any, *, backend: str = "fallback") -> tuple[Any | None, Any | None]:
+    """Locate (terminal_container, interactive_surface_node) inside the active Terminal tab."""
     if frame is None:
-        return {"widget_ready": False, "text": ""}
+        return None, None
 
     container: Any | None = None
     new_tab_btn = find_first(frame, role="button", name="New Terminal Tab", max_depth=12)
@@ -446,14 +544,44 @@ def _probe_terminal_state(frame: Any) -> dict[str, Any]:
             except Exception:
                 container = None
     if container is None:
-        return {"widget_ready": False, "text": ""}
+        return None, None
 
-    term_node: Any | None = None
+    if str(backend).lower() == "qtermwidget6":
+        # QTermWidget6 exposes its hidden search bar as role='text' while TerminalDisplay is a large
+        # showing filler/layered pane (or terminal role if accessibility plugin provides it).
+        best_node: Any | None = None
+        best_area = -1
+        for cand in find_all(container, max_depth=8):
+            role = _safe_role_name(cand)
+            if role not in ("terminal", "filler", "layered pane", "panel"):
+                continue
+            states = get_state_names(cand)
+            if "showing" not in states:
+                continue
+            try:
+                ext = cand.queryComponent().getExtents(0)
+                w, h = int(ext.width), int(ext.height)
+            except Exception:
+                continue
+            if w > 120 and h > 40 and (w * h) > best_area:
+                best_area = w * h
+                best_node = cand
+        if best_node is not None:
+            return container, best_node
+
     for role_cand in ("terminal", "text", "document text"):
+        for cand in find_all(container, role=role_cand, max_depth=8):
+            if "showing" in get_state_names(cand):
+                return container, cand
         found = find_first(container, role=role_cand, max_depth=8)
         if found is not None:
-            term_node = found
-            break
+            return container, found
+    return container, None
+
+
+def _probe_terminal_state(frame: Any, *, backend: str = "fallback") -> dict[str, Any]:
+    """Inspect the active Terminal dock widget via AT-SPI2 for visibility and rendered text."""
+    _, term_node = _find_terminal_container_and_surface(frame, backend=backend)
     if term_node is None:
         return {"widget_ready": False, "text": ""}
 
@@ -485,6 +613,7 @@ def wait_for_terminal_loaded(
     pid: int | None = None,
     timeout: float = DEFAULT_TERMINAL_LOAD_TIMEOUT,
     interval: float = 0.2,
+    backend: str = "fallback",
     probe_fn: Callable[[], dict[str, Any]] | None = None,
     shell_children_fn: Callable[[], list[str]] | None = None,
 ) -> dict[str, Any]:
@@ -492,8 +621,9 @@ def wait_for_terminal_loaded(
     deadline = time.monotonic() + max(0.0, float(timeout))
     start = time.monotonic()
     poll_interval = max(0.01, float(interval))
-    probe = probe_fn or (lambda: _probe_terminal_state(frame))
+    probe = probe_fn or (lambda: _probe_terminal_state(frame, backend=backend))
     shells_probe = shell_children_fn or (lambda: _list_child_shell_commands(pid))
+    is_qterm = str(backend).lower() == "qtermwidget6"
 
     last_widget_ready = False
     last_text = ""
@@ -515,6 +645,20 @@ def wait_for_terminal_loaded(
                 "shell_children": shells_probe(),
                 "reason": "ok",
             }
+        if is_qterm and last_widget_ready:
+            shells_now = shells_probe()
+            if shells_now:
+                elapsed = round(time.monotonic() - start, 3)
+                return {
+                    "loaded": True,
+                    "timed_out": False,
+                    "widget_ready": True,
+                    "char_count": len(stripped),
+                    "text_preview": stripped[:160] or "(QTermWidget6 QPainter PTY)",
+                    "elapsed_s": elapsed,
+                    "shell_children": shells_now,
+                    "reason": "ok (qtermwidget6 PTY active)",
+                }
         if time.monotonic() >= deadline:
             break
         time.sleep(poll_interval)
@@ -1260,14 +1404,16 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                             if tab_name == "Terminal":
                                 raw_to = os.environ.get("GRIDLOCK_TERMINAL_LOAD_TIMEOUT", "").strip()
                                 term_timeout = float(raw_to) if raw_to else DEFAULT_TERMINAL_LOAD_TIMEOUT
+                                term_backend = detect_terminal_backend(gridlock_bin)
                                 term_load = wait_for_terminal_loaded(
                                     session.frame,
                                     pid=session.pid,
                                     timeout=term_timeout,
                                     interval=0.2,
+                                    backend=term_backend,
                                 )
                                 print(
-                                    f"[tab_ocr] Terminal load wait: loaded={term_load['loaded']} "
+                                    f"[tab_ocr] Terminal load wait (backend={term_backend}): loaded={term_load['loaded']} "
                                     f"elapsed={term_load['elapsed_s']:.2f}s chars={term_load['char_count']} "
                                     f"shells={term_load['shell_children']} reason={term_load['reason']}",
                                     flush=True,
@@ -1334,6 +1480,286 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                 str(r["status"]).startswith("PASS"),
                 f"Multi-tab OCR sweep failed: {r}",
             )
+
+    def test_terminal_interactive_io_sigwinch_and_respawn(self) -> None:
+        """Verify live Terminal echo I/O, Ctrl+C interrupt, resize/SIGWINCH reflow, and shell exit/respawn."""
+        if not shutil.which("xdotool"):
+            self.skipTest("xdotool not installed; required for interactive Terminal keyboard input")
+
+        import pyatspi  # type: ignore[import-not-found]
+
+        gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
+        assert gridlock_bin is not None
+        backend = detect_terminal_backend(gridlock_bin)
+        tools = detect_capture_and_ocr_tools()
+
+        prev_qpa = os.environ.get("QT_QPA_PLATFORM")
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+        try:
+            with tempfile.TemporaryDirectory(prefix="gridlock-term-io-") as tmp:
+                cfg_dir = Path(tmp) / "cfg"
+                ws_dir = Path(tmp) / "ws"
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+                ws_dir.mkdir(parents=True, exist_ok=True)
+
+                with GridLockSession(
+                    gridlock_bin=gridlock_bin,
+                    workspace=ws_dir,
+                    extra_args=["--config-dir", str(cfg_dir)],
+                    timeout=15.0,
+                    artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                ) as session:
+                    assert session.pid is not None
+                    wid = wait_for(
+                        lambda: _find_x11_window_id(session.pid),
+                        timeout=6.0,
+                        interval=0.1,
+                        description="X11 window ID for Terminal interactive test",
+                    )
+                    _resize_x11_window(wid, 1280, 720)
+                    time.sleep(0.25)
+
+                    _select_bottom_tab_with_category(session.frame, "Terminal", "Terminal")
+                    term_load = wait_for_terminal_loaded(
+                        session.frame,
+                        pid=session.pid,
+                        timeout=DEFAULT_TERMINAL_LOAD_TIMEOUT,
+                        interval=0.2,
+                        backend=backend,
+                    )
+                    self.assertTrue(
+                        term_load["loaded"],
+                        f"Terminal failed to load (backend={backend}): {term_load['reason']}",
+                    )
+
+                    def _focus_terminal_surface() -> Any:
+                        _, surf = _find_terminal_container_and_surface(session.frame, backend=backend)
+                        self.assertIsNotNone(surf, f"Terminal surface node missing (backend={backend})")
+                        fext = session.frame.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                        sext = surf.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                        rx = int((sext.x - fext.x) + max(16, sext.width // 2))
+                        ry = int((sext.y - fext.y) + max(16, sext.height // 2))
+                        subprocess.run(
+                            ["xdotool", "windowactivate", "--sync", wid],
+                            capture_output=True,
+                            timeout=4.0,
+                            shell=False,
+                            check=False,
+                        )
+                        time.sleep(0.08)
+                        subprocess.run(
+                            ["xdotool", "mousemove", "--window", wid, str(max(8, rx)), str(max(8, ry))],
+                            capture_output=True,
+                            timeout=4.0,
+                            shell=False,
+                            check=False,
+                        )
+                        time.sleep(0.05)
+                        subprocess.run(
+                            ["xdotool", "click", "1"],
+                            capture_output=True,
+                            timeout=4.0,
+                            shell=False,
+                            check=False,
+                        )
+                        if backend == "fallback":
+                            subprocess.run(
+                                ["xdotool", "key", "ctrl+End"],
+                                capture_output=True,
+                                timeout=4.0,
+                                shell=False,
+                                check=False,
+                            )
+                        time.sleep(0.12)
+                        return surf
+
+                    def _send_line(cmd_text: str) -> None:
+                        subprocess.run(
+                            ["xdotool", "type", "--clearmodifiers", "--delay", "10", cmd_text],
+                            capture_output=True,
+                            timeout=8.0,
+                            shell=False,
+                            check=False,
+                        )
+                        subprocess.run(
+                            ["xdotool", "key", "Return"],
+                            capture_output=True,
+                            timeout=4.0,
+                            shell=False,
+                            check=False,
+                        )
+
+                    surf = _focus_terminal_surface()
+
+                    # 1. Echo command I/O verification
+                    echo_file = ws_dir / "echo_ok.txt"
+                    _send_line(f"echo GRIDLOCK_TERM_OK | tee {echo_file}")
+                    wait_for(
+                        lambda: echo_file.is_file() and "GRIDLOCK_TERM_OK" in echo_file.read_text(encoding="utf-8"),
+                        timeout=6.0,
+                        interval=0.1,
+                        description="GRIDLOCK_TERM_OK echoed by embedded Terminal",
+                    )
+                    if backend == "fallback":
+                        wait_for(
+                            lambda: "GRIDLOCK_TERM_OK" in _probe_terminal_state(session.frame, backend=backend)["text"],
+                            timeout=4.0,
+                            interval=0.1,
+                            description="GRIDLOCK_TERM_OK visible in fallback Terminal view",
+                        )
+                    elif tools.get("ocr_bin"):
+                        term_png = REPO_ROOT / "qa_results" / "artifacts" / "resolutions" / "terminal_echo_qterm.png"
+                        cap_ok, _ = _capture_window_screenshot(term_png, wid=wid, tools=tools)
+                        if cap_ok:
+                            t_ok, ocr_out = _run_tesseract_ocr(term_png, str(tools["ocr_bin"]))
+                            if t_ok:
+                                self.assertIn(
+                                    "gridlock",
+                                    ocr_out.lower(),
+                                    f"Expected GRIDLOCK_TERM_OK rendered in QTermWidget6 OCR: {ocr_out[:300]!r}",
+                                )
+
+                    # 2. Ctrl+C signal handling verification
+                    after_int_file = ws_dir / "after_ctrlc.txt"
+                    if backend == "qtermwidget6":
+                        _send_line("sleep 30")
+                        time.sleep(0.3)
+                        subprocess.run(
+                            ["xdotool", "key", "ctrl+c"],
+                            capture_output=True,
+                            timeout=4.0,
+                            shell=False,
+                            check=False,
+                        )
+                        time.sleep(0.35)
+                        _send_line(f"echo AFTER_CTRLC_OK > {after_int_file}")
+                        wait_for(
+                            lambda: after_int_file.is_file()
+                            and "AFTER_CTRLC_OK" in after_int_file.read_text(encoding="utf-8"),
+                            timeout=6.0,
+                            interval=0.1,
+                            description="QTermWidget6 shell responsive after Ctrl+C interrupted sleep 30",
+                        )
+                    else:
+                        sigint_file = ws_dir / "sigint_hit.txt"
+                        _send_line(f"trap 'echo SIGINT_HIT > {sigint_file}' INT")
+                        time.sleep(0.25)
+                        subprocess.run(
+                            ["xdotool", "key", "ctrl+c"],
+                            capture_output=True,
+                            timeout=4.0,
+                            shell=False,
+                            check=False,
+                        )
+                        time.sleep(0.35)
+                        _send_line(f"echo AFTER_CTRLC_OK > {after_int_file}")
+                        wait_for(
+                            lambda: sigint_file.is_file()
+                            and "SIGINT_HIT" in sigint_file.read_text(encoding="utf-8")
+                            and after_int_file.is_file()
+                            and "AFTER_CTRLC_OK" in after_int_file.read_text(encoding="utf-8"),
+                            timeout=6.0,
+                            interval=0.1,
+                            description="fallback Terminal SIGINT trap delivery and post-Ctrl+C command",
+                        )
+
+                    # 3. Window resize & SIGWINCH reflow verification
+                    stty_before_file = ws_dir / "stty_before.txt"
+                    stty_after_file = ws_dir / "stty_after.txt"
+                    ext_before_raw = surf.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                    extents_before = (int(ext_before_raw.width), int(ext_before_raw.height))
+                    _send_line(f"stty size > {stty_before_file} 2>&1 || true")
+                    wait_for(
+                        lambda: stty_before_file.is_file() and stty_before_file.stat().st_size > 0,
+                        timeout=5.0,
+                        interval=0.1,
+                        description="stty size recorded before resize",
+                    )
+
+                    _resize_x11_window(wid, 1800, 960)
+                    time.sleep(0.4)
+                    ext_after_raw = surf.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                    extents_after = (int(ext_after_raw.width), int(ext_after_raw.height))
+                    _send_line(f"stty size > {stty_after_file} 2>&1 || true")
+                    wait_for(
+                        lambda: stty_after_file.is_file() and stty_after_file.stat().st_size > 0,
+                        timeout=5.0,
+                        interval=0.1,
+                        description="stty size recorded after resize",
+                    )
+                    size_before = parse_stty_size(stty_before_file.read_text(encoding="utf-8"))
+                    size_after = parse_stty_size(stty_after_file.read_text(encoding="utf-8"))
+                    reflow_ok, reflow_msg = verify_terminal_resize_reflow(
+                        backend=backend,
+                        size_before=size_before,
+                        size_after=size_after,
+                        extents_before=extents_before,
+                        extents_after=extents_after,
+                    )
+                    self.assertTrue(reflow_ok, reflow_msg)
+
+                    # 4. Shell exit and respawn verification
+                    pids_before = [p for p, _ in _list_child_shell_pids(session.pid)]
+                    self.assertTrue(pids_before, f"Expected active child shell under PID {session.pid}")
+                    _send_line("exit")
+                    wait_for(
+                        lambda: not (set(pids_before) & {p for p, _ in _list_child_shell_pids(session.pid)}),
+                        timeout=6.0,
+                        interval=0.1,
+                        description="original Terminal child shell exited",
+                    )
+                    pids_after_exit = [p for p, _ in _list_child_shell_pids(session.pid)]
+
+                    # Trigger respawn: Enter respawns fallback shell; QTermWidget6 spawns fresh shell on '+' tab
+                    subprocess.run(
+                        ["xdotool", "key", "Return"],
+                        capture_output=True,
+                        timeout=4.0,
+                        shell=False,
+                        check=False,
+                    )
+                    time.sleep(0.6)
+                    pids_after_respawn = [p for p, _ in _list_child_shell_pids(session.pid)]
+                    if not (set(pids_after_respawn) - set(pids_before)):
+                        new_tab_btn = find_first(session.frame, role="button", name="New Terminal Tab", max_depth=12)
+                        if new_tab_btn is not None:
+                            invoke_action(new_tab_btn, "Press")
+                            wait_for(
+                                lambda: bool({p for p, _ in _list_child_shell_pids(session.pid)} - set(pids_before)),
+                                timeout=6.0,
+                                interval=0.1,
+                                description="new Terminal shell spawned via New Terminal Tab",
+                            )
+                            pids_after_respawn = [p for p, _ in _list_child_shell_pids(session.pid)]
+
+                    respawn_ok, respawn_msg = verify_shell_exit_and_respawn(
+                        pids_before, pids_after_exit, pids_after_respawn
+                    )
+                    self.assertTrue(respawn_ok, respawn_msg)
+
+                    # Confirm the respawned shell accepts live commands cleanly
+                    _focus_terminal_surface()
+                    respawn_file = ws_dir / "respawn_ok.txt"
+                    _send_line(f"echo GRIDLOCK_RESPAWN_OK > {respawn_file}")
+                    wait_for(
+                        lambda: respawn_file.is_file()
+                        and "GRIDLOCK_RESPAWN_OK" in respawn_file.read_text(encoding="utf-8"),
+                        timeout=6.0,
+                        interval=0.1,
+                        description="respawned Terminal shell executed echo command",
+                    )
+
+                    print(
+                        f"\n[term_io] backend={backend} echo=OK ctrl_c=OK "
+                        f"resize={extents_before}->{extents_after} stty={size_before}->{size_after} "
+                        f"shell_pids={pids_before}->exit->{pids_after_respawn}\n",
+                        flush=True,
+                    )
+        finally:
+            if prev_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = prev_qpa
 
 
 if __name__ == "__main__":

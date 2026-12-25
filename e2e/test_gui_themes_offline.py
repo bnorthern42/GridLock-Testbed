@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,11 +14,18 @@ if str(REPO_ROOT) not in sys.path:
 
 from e2e.test_gui_themes import (  # noqa: E402
     THEME_OCR_ANCHORS,
+    audit_qss_widget_wcag,
     check_contrast_stats,
+    compute_pixel_crop_wcag,
     evaluate_theme_ocr,
+    find_compiled_qss_path,
     format_theme_report,
+    hex_to_rgb,
+    relative_luminance,
     resolve_theme_id,
     slugify_theme_name,
+    wcag_contrast_ratio,
+    write_appearance_config_toml,
 )
 
 
@@ -114,6 +122,80 @@ class TestGuiThemesOffline(unittest.TestCase):
         self.assertIn("theme_daylight_paper_light.png", table)
         self.assertIn("FAIL (OCR)", table)
         self.assertEqual(len(table.splitlines()), 5)
+
+    def test_wcag_luminance_and_contrast_ratio_math(self) -> None:
+        self.assertEqual(hex_to_rgb("#ffffff"), (255, 255, 255))
+        self.assertEqual(hex_to_rgb("#000"), (0, 0, 0))
+        self.assertAlmostEqual(relative_luminance((0, 0, 0)), 0.0, places=5)
+        self.assertAlmostEqual(relative_luminance((255, 255, 255)), 1.0, places=5)
+        self.assertAlmostEqual(wcag_contrast_ratio("#000000", "#ffffff"), 21.0, places=2)
+        self.assertAlmostEqual(wcag_contrast_ratio("#777777", "#777777"), 1.0, places=2)
+        # Solarized light text on cream canvas exceeds WCAG AA (4.5:1)
+        self.assertGreater(wcag_contrast_ratio("#3f5359", "#fdf6e3"), 7.0)
+        # Unreadable light-on-light (solarized regression class) fails WCAG AA
+        self.assertLess(wcag_contrast_ratio("#eee8d5", "#fdf6e3"), 1.5)
+
+    def test_audit_qss_widget_wcag_catches_low_contrast_selected_row_and_inputs(self) -> None:
+        good_qss = """
+        QLineEdit { background-color: #fdf6e3; color: #3f5359; }
+        QTableView, QTreeView { background: #fdf6e3; color: #3f5359; selection-background-color: #2aa198; selection-color: #16181d; }
+        QTreeView::item:selected { background-color: #dfead9; color: #3f5359; }
+        QHeaderView::section { background-color: #eee8d5; color: #3f5359; }
+        """
+        res_ok = audit_qss_widget_wcag(good_qss, min_ratio=4.5)
+        self.assertTrue(res_ok["ok"], res_ok)
+        self.assertGreaterEqual(res_ok["min_ratio"], 4.5)
+
+        bad_qss = """
+        QLineEdit { background-color: #fdf6e3; color: #eee8d5; }
+        QTableView, QTreeView { background: #fdf6e3; color: #3f5359; selection-background-color: #e6dfc8; selection-color: #fdf6e3; }
+        QTreeView::item:selected { background-color: #fdf6e3; color: #eee8d5; }
+        QHeaderView::section { background-color: #eee8d5; color: #3f5359; }
+        """
+        res_bad = audit_qss_widget_wcag(bad_qss, min_ratio=4.5)
+        self.assertFalse(res_bad["ok"])
+        failed_keys = {f["widget"] for f in res_bad["failures"]}
+        self.assertIn("input", failed_keys)
+        self.assertIn("selected_row", failed_keys)
+
+    def test_compute_pixel_crop_wcag_distinguishes_legible_from_washed_out_crops(self) -> None:
+        # 90% solarized cream background + 10% dark slate text pixels
+        legible_pixels = [(253, 246, 227)] * 90 + [(63, 83, 89)] * 10
+        legible = compute_pixel_crop_wcag(legible_pixels)
+        self.assertGreater(legible["contrast_ratio"], 7.0)
+
+        # 90% cream background + 10% near-white text (invisible light-on-light bug)
+        washed_pixels = [(253, 246, 227)] * 90 + [(238, 232, 213)] * 10
+        washed = compute_pixel_crop_wcag(washed_pixels)
+        self.assertLess(washed["contrast_ratio"], 1.5)
+
+    def test_write_appearance_config_toml_and_find_compiled_qss_path(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-theme-cfg-") as tmp:
+            cfg = Path(tmp) / "cfg"
+            toml_path = write_appearance_config_toml(
+                cfg,
+                theme_id="gridlock_slate",
+                color_scheme_mode="dark",
+                palette_overrides={
+                    "canvas": "#101820",
+                    "header": "#1b2836",
+                    "border": "#3a4f63",
+                    "accent": "#ffaa00",
+                    "text": "#f5f7fa",
+                },
+            )
+            txt = toml_path.read_text(encoding="utf-8")
+            self.assertIn('theme = "gridlock_slate"', txt)
+            self.assertIn('color_scheme_mode = "dark"', txt)
+            self.assertIn("[appearance.palette_overrides.gridlock_slate]", txt)
+            self.assertIn('accent = "#ffaa00"', txt)
+
+            # Supports both XDG-separated cfg/cache/acss and legacy cfg/acss
+            qss_file = cfg / "cache" / "acss" / "gridlock_slate-0.18.1.qss"
+            qss_file.parent.mkdir(parents=True, exist_ok=True)
+            qss_file.write_text("QLineEdit { color: #f5f7fa; background: #101820; }\n", encoding="utf-8")
+            found = find_compiled_qss_path(cfg, "gridlock_slate")
+            self.assertEqual(found, qss_file)
 
 
 if __name__ == "__main__":

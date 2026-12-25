@@ -18,11 +18,15 @@ from e2e.test_gui_resolutions_and_ocr import (  # noqa: E402
     check_ocr_anchors,
     classify_dock_geometry,
     detect_capture_and_ocr_tools,
+    detect_terminal_backend,
     format_dock_matrix,
     format_resolution_report,
     format_tab_ocr_report,
     normalize_ocr_text,
     parse_resolutions,
+    parse_stty_size,
+    verify_shell_exit_and_respawn,
+    verify_terminal_resize_reflow,
     wait_for_terminal_loaded,
 )
 
@@ -316,6 +320,83 @@ class TestGuiResolutionsAndOcrOffline(unittest.TestCase):
         self.assertTrue(result["timed_out"])
         self.assertFalse(result["widget_ready"])
         self.assertIn("widget", result["reason"].lower())
+
+    def test_detect_terminal_backend_identifies_qtermwidget6_vs_fallback(self) -> None:
+        self.assertEqual(
+            detect_terminal_backend(
+                "/tmp/gridlock",
+                ldd_output="\tlibqtermwidget6.so.2 => /lib64/libqtermwidget6.so.2 (0x0)\n",
+            ),
+            "qtermwidget6",
+        )
+        self.assertEqual(
+            detect_terminal_backend(
+                "/tmp/gridlock",
+                ldd_output="\tlibQt6Widgets.so.6 => /lib64/libQt6Widgets.so.6 (0x0)\n",
+            ),
+            "fallback",
+        )
+
+    def test_parse_stty_size_and_verify_terminal_resize_reflow(self) -> None:
+        self.assertEqual(parse_stty_size("24 80\n"), (24, 80))
+        self.assertEqual(parse_stty_size("  10 189  "), (10, 189))
+        self.assertIsNone(parse_stty_size("stty: 'standard input': Inappropriate ioctl for device"))
+        self.assertIsNone(parse_stty_size("0 80"))
+        self.assertIsNone(parse_stty_size(""))
+
+        ok_qt, msg_qt = verify_terminal_resize_reflow(
+            backend="qtermwidget6",
+            size_before=(6, 124),
+            size_after=(10, 189),
+            extents_before=(1000, 120),
+            extents_after=(1500, 200),
+        )
+        self.assertTrue(ok_qt, msg_qt)
+
+        bad_qt, msg_bad_qt = verify_terminal_resize_reflow(
+            backend="qtermwidget6",
+            size_before=(6, 124),
+            size_after=(6, 124),
+            extents_before=(1000, 120),
+            extents_after=(1500, 200),
+        )
+        self.assertFalse(bad_qt)
+        self.assertIn("sigwinch", msg_bad_qt.lower())
+
+        ok_fb, msg_fb = verify_terminal_resize_reflow(
+            backend="fallback",
+            size_before=None,
+            size_after=None,
+            extents_before=(1000, 120),
+            extents_after=(1320, 180),
+        )
+        self.assertTrue(ok_fb, msg_fb)
+
+        bad_fb, msg_bad_fb = verify_terminal_resize_reflow(
+            backend="fallback",
+            size_before=None,
+            size_after=None,
+            extents_before=(1000, 120),
+            extents_after=(1000, 120),
+        )
+        self.assertFalse(bad_fb)
+        self.assertIn("viewport", msg_bad_fb.lower())
+
+    def test_verify_shell_exit_and_respawn_requires_exit_and_fresh_pid(self) -> None:
+        ok, msg = verify_shell_exit_and_respawn([1001], [], [2002])
+        self.assertTrue(ok, msg)
+
+        still_alive, msg_alive = verify_shell_exit_and_respawn([1001], [1001], [2002])
+        self.assertFalse(still_alive)
+        self.assertIn("exit", msg_alive.lower())
+
+        no_respawn, msg_no_respawn = verify_shell_exit_and_respawn([1001], [], [])
+        self.assertFalse(no_respawn)
+        self.assertIn("respawn", msg_no_respawn.lower())
+
+        same_pid, msg_same = verify_shell_exit_and_respawn([1001], [], [1001])
+        self.assertFalse(same_pid)
+        self.assertIn("new", msg_same.lower())
 
 
 if __name__ == "__main__":
