@@ -121,20 +121,20 @@ SUITE_COVERAGE_DESCRIPTIONS: dict[str, dict[str, Any]] = {
     },
     "test_gui_plugins_and_snippets": {
         "category": "Plugins & Config",
-        "summary": "Verifies isolated Lua init.lua hot-reload, malformed Lua resilience, Plugins dock, and Preferences Snippets UI.",
+        "summary": "Verifies isolated Lua init.lua hot-reload, malformed Lua resilience, Plugins menu, and live Preferences Snippets expansion.",
         "assertions": [
-            "Valid temp init.lua reloads cleanly via Tools -> Reload init.lua and Plugins UI stays accessible",
+            "Valid temp init.lua reloads cleanly via Tools -> Reload init.lua and Tools -> Plugins stays accessible",
             "Malformed Lua syntax logs cleanly without crashing or freezing and recovers when restored",
-            "Preferences Snippets panel opens, exposes controls, and dismisses cleanly",
+            "Creates, saves, triggers/expands, and deletes a live snippet in Preferences -> Snippets on a temp file",
         ],
     },
     "test_gui_git_vcs": {
         "category": "Git & VCS",
-        "summary": "Exercises the Git dock sub-views and safe read-only VCS dialogs against a disposable temp Git repository.",
+        "summary": "Exercises all split Git dock tabs, docked overlap/clipping geometry, Changes diff refresh, and read-only VCS dialogs.",
         "assertions": [
-            "Status Bar reports active branch and Git dock cycles Staging, Branches, History, Notes, and Worktrees",
-            "Config & Aliases, Clean Preview, GC/Fsck, and Add Note dialogs open and dismiss safely",
-            "Zero mutations leak into the tracked gridlock-testbed repository",
+            "Status Bar reports active branch and Git dock cycles Changes, Stashes, Graph, Reflog, Bisect, Branches, Worktrees, Notes, and Maintenance",
+            "Docked overlap/clipping checks pass at 1920x1080 and 1280x720 with Changes selection preserved across status refresh",
+            "Config & Aliases, Clean Preview, GC/Fsck, and Add Note dialogs open and dismiss safely on a disposable temp repo",
         ],
     },
     "test_gui_all_dialogs": {
@@ -157,47 +157,47 @@ SUITE_COVERAGE_DESCRIPTIONS: dict[str, dict[str, Any]] = {
     },
     "test_gui_backend_and_matrix": {
         "category": "Matrix & Backends",
-        "summary": "Tests built build/matrix/ OpenMP/MPI runtime binaries and GDB/MI vs. LLDB-DAP debugger backend parity.",
+        "summary": "Tests built build/matrix/ OpenMP/MPI runtime binaries and strict GDB/MI vs. LLDB-DAP debugger backend parity.",
         "assertions": [
-            "Discovers and debugs available build/matrix/* OpenMP and Open MPI (UCX/OFI/PMIx) binaries",
-            "Verifies zero leaked mpirun/orted/prted/gdb processes after Stop Session",
-            "Compares GDB/MI vs. LLDB-DAP parity on c17_demo (explicitly skipping LLDB-DAP if absent)",
+            "Discovers and debugs available build/matrix/* OpenMP and Open MPI (UCX/OFI/PMIx) binaries with zero orphan PIDs",
+            "Verifies spawned lldb-dap/lldb-vscode child PID via /proc to prevent silent GDB fallback",
+            "Compares GDB/MI vs. LLDB-DAP parity across c17_demo, cpp23_demo (STL vars), and hpc_c_omp_parallel (threads + $pc step)",
         ],
     },
     "test_gui_hpc_tools_and_patching": {
         "category": "HPC & MPI",
-        "summary": "Validates Memory View, Evaluator, MPI/OpenMP/Threads tabs, Compare Ranks, patch safety, and MI trace export.",
+        "summary": "Validates Memory View, mutating Evaluator, Compare Ranks divergence, live ELF instruction patch/revert, and redacted MI trace export.",
         "assertions": [
-            "Paused 2-rank MPI session exercises Memory View, Evaluator, MPI Diagnostics, OpenMP, and OS Threads tabs",
-            "Tools -> Compare Ranks in Memory opens/dismisses cleanly and Revert All Patches stays disabled unpatched",
-            "Exported GDB/MI trace file is non-empty and sanitized of user home paths",
+            "Paused 2-rank MPI session exercises Memory View, mutating Evaluator, MPI Diagnostics, OpenMP, and OS Threads tabs",
+            "Applies a real instruction byte patch on a temp ELF copy, verifies bytes changed, then reverts and restores original bytes",
+            "Verifies divergent rank memory in Compare Ranks and confirms exported GDB/MI trace redacts secrets and home paths",
         ],
     },
     "test_gui_sessions_and_resilience": {
         "category": "Resilience",
-        "summary": "Tests session snapshot save/reload, layout recovery actions, and negative missing-target/corrupt-TOML paths.",
+        "summary": "Tests session snapshot save/reload with restored breakpoint & watch state, layout recovery, and corrupt TOML/missing-target resilience.",
         "assertions": [
-            "Saves session + named snapshot in isolated temp workspace and reloads via --session without modal hangs",
+            "Saves session + named snapshot in isolated temp workspace, reloads via --session, and verifies restored main breakpoint & argc watch",
             "ZEN Editing Mode, Redock All Floating Panels, and Reset Default Window Layout recover cleanly",
-            "Missing target exits non-zero cleanly; corrupt settings.toml and empty workspace launch without crashing",
+            "Missing target exits non-zero cleanly; corrupt config.toml, state.toml, and .gridlock/settings.toml launch without crashing",
         ],
     },
     "test_gui_resolutions_and_ocr": {
         "category": "Visual & OCR",
-        "summary": "Audits widget clipping across 4 resolutions, per-dock squooshing, and multi-tab bottom-dock OCR + Terminal load.",
+        "summary": "Audits widget clipping across 4 resolutions, per-dock squooshing, multi-tab bottom-dock OCR, and interactive Terminal checks.",
         "assertions": [
             "Checks zero-size/clipped interactive widgets and Tesseract OCR at 1280x720, 1440x900, 1920x1080, 2560x1440",
-            "Measures all 9 docks + Central Editor/DISASM geometry in DEBUG perspective (dock_layout_matrix.json)",
-            "Sweeps GDB Console, Memory View, Find in Files, and Terminal (with 6.0s prompt-load timeout check)",
+            "Measures all 8 active docks + Central Editor/DISASM geometry in DEBUG perspective (dock_layout_matrix.json)",
+            "Sweeps GDB Console, Memory View, Find in Files, and interactive Terminal (echo, Ctrl+C, SIGWINCH reflow, exit/respawn)",
         ],
     },
     "test_gui_themes": {
         "category": "Visual & OCR",
-        "summary": "Dynamically enumerates all 21 GridLock themes, verifies QSS application, contrast stddev, and OCR legibility.",
+        "summary": "Sweeps all 21 catalog themes, 7 hidden built-in themes, and 4 legacy aliases for QSS WCAG AA contrast, color_scheme_mode, and OCR legibility.",
         "assertions": [
-            "Enumerates every theme from Edit -> Preferences... and applies each in an isolated temp --config-dir",
-            "Verifies compiled acss/<theme_id>-*.qss loaded and core AT-SPI chrome remains visible",
-            "Checks grayscale luminance contrast (no blank/flat screens) and 5/5 Tesseract OCR UI anchors",
+            "Enumerates every catalog theme plus all 7 hidden built-ins and 4 legacy aliases using canonical schema v1 config.toml",
+            "Verifies compiled QSS WCAG AA >= 4.5:1 across inputs, selected rows, tables, badges, palette_overrides, and mismatched color_scheme_mode",
+            "Asserts zero workstation.conf or legacy <cfg>/acss/ leaks and verifies grayscale contrast plus Tesseract OCR UI anchors",
         ],
     },
     "test_gui_execution_center": {
@@ -229,11 +229,137 @@ SUITE_COVERAGE_DESCRIPTIONS: dict[str, dict[str, Any]] = {
     },
     "test_gui_config_autoreload": {
         "category": "Plugins & Config",
-        "summary": "Tests config editor entry points, missing-file TOML seeding, atomic debounced autoreload, and invalid TOML resilience.",
+        "summary": "Tests config editor entry points, missing-file TOML seeding, atomic debounced autoreload, and live UI reflection of reloaded keys.",
         "assertions": [
             "Verifies File menu, Command Palette, and Preferences config open actions and editor tab creation",
-            "Atomic valid TOML save triggers 'Reloaded config.toml' status confirmation",
+            "Atomic valid TOML save triggers 'Reloaded config.toml' and updates gutter, edge_column, toolbar, reduced_motion, theme, and treesitter",
             "Malformed TOML preserves user file without crash/modal hang, recovers cleanly, and Preferences OK avoids loops",
+        ],
+    },
+    "test_gui_modal_and_multicursor": {
+        "category": "Editor & Search",
+        "summary": "Tests Vim modal motions/edits, Emacs chords, leader/which-key popup dismissal, and multi-cursor batch edits with atomic undo/redo.",
+        "assertions": [
+            "Canonical keymap_profile='vim' exercises Normal/Insert, j/w/x/dd edits, and undo/redo on a temp file",
+            "Canonical keymap_profile='emacs' verifies Ctrl+A, Ctrl+E, Ctrl+K, and Ctrl+Y chords",
+            "Leader Space triggers which-key popup + Escape dismissal; multi-cursor batch edit updates all lines and reverts in one Undo",
+        ],
+    },
+    "test_gui_treesitter_polyglot": {
+        "category": "Editor & Search",
+        "summary": "Opens C, C++, Fortran, ASM, Odin, Zig, Rust, and TOML/JSON files to verify Tree-sitter highlighting, AST Outline, folding, and config toggles.",
+        "assertions": [
+            "Verifies syntax highlighting color variance, AST Outline population, and code folding toggle across 7 languages + data docs",
+            "Tests live [treesitter] and [treesitter.languages.<id>] atomic TOML toggles and on_missing_grammar fallback vs. plain",
+            "Confirms max_file_size_kb threshold keeps the editor responsive on oversized synthetic source files",
+        ],
+    },
+    "test_gui_explorer_and_editor_safety": {
+        "category": "Editor & Search",
+        "summary": "Verifies Explorer file/folder CRUD, dirty-tab Cancel/Discard/Save prompts, external disk reload, split panes, jump history, and 100k-line PieceTable.",
+        "assertions": [
+            "Explorer creates, renames, and deletes files and folders with real filesystem side effects and tree refresh",
+            "Dirty-tab close prompts enforce Cancel (keep dirty), Discard (leave disk unchanged), and Save (persist content); external reload updates buffer",
+            "Split panes, jump history navigation, and 100k-line multi-MB PieceTable scrolling/editing remain responsive",
+        ],
+    },
+    "test_gui_search_everywhere": {
+        "category": "Editor & Search",
+        "summary": "Exercises toolbar Search Everywhere across files, symbols, and actions, strict Escape dismissal, and search_popup_size geometry variants.",
+        "assertions": [
+            "Searches workspace files, C symbols, and GridLock actions and verifies Enter opens/jumps cleanly",
+            "Handles empty/no-match queries without hang and dismisses strictly via Escape key",
+            "Verifies compact vs. large search_popup_size config variants scale cleanly within each session frame",
+        ],
+    },
+    "test_gui_lsp_full": {
+        "category": "Editor & Search",
+        "summary": "Validates full clangd LSP autocomplete (min_chars & preview_mode), rename, format_on_save on Ctrl+S, optional LSPs, and SIGKILL restart.",
+        "assertions": [
+            "Canonical [editor.completion] min_chars and preview_mode ('always' vs 'hover_only') gate popup and preview drawer before accepting token on disk",
+            "LSP Rename updates all references cleanly and format_on_save normalizes unformatted C via Ctrl+S alone",
+            "Verifies optional rust-analyzer/zls/ols attachment, clangd SIGKILL auto-restart, and nonexistent clangd_path resilience",
+        ],
+    },
+    "test_gui_workspace_trust": {
+        "category": "Plugins & Config",
+        "summary": "Verifies untrusted workspace plugin execution blocking, trusted_workspaces approval, and exact config-dir override precedence.",
+        "assertions": [
+            "Untrusted temp workspace blocks workspace plugin execution so sentinel file is never created",
+            "Adding workspace/binary to trusted_workspaces permits loading without blocking",
+            "Verifies exact precedence: --config-dir > GRIDLOCK_CONFIG_DIR > GRIDLOCK_TEST_CONFIG_DIR across all pairs/triples",
+        ],
+    },
+    "test_gui_polyglot_parallel": {
+        "category": "HPC & MPI",
+        "summary": "Tests Odin, Zig, and Rust multi-threaded debugging and MPI FFI execution driven by the Main Toolbar np rank spinbox.",
+        "assertions": [
+            "Verifies worker threads appear in debugger views with stepping and zero orphan processes for Odin, Zig, and Rust",
+            "Links Main Toolbar MPI Rank Count (np=2) directly to launched MPI rank count without CLI --ranks bypass",
+            "Confirms clean Stop Session teardown across all compiled parallel polyglot binaries",
+        ],
+    },
+    "test_gui_plugin_abi_and_lockfile": {
+        "category": "Plugins & Config",
+        "summary": "Tests real in-tree native plugins, C ABI v2.1 --verify-plugin CLI & GUI rejection, Lua watchdog/sandbox, and Preferences UI disable/unload.",
+        "assertions": [
+            "Loads real in-tree libgridlock_lua.so and libsparse_matrix_viz.so in isolated --config-dir",
+            "Runs headless --verify-plugin CLI and GUI checks for ABI v2.1 (0x00020001u), v1.0 mismatch, reserved_flags != 0, and duplicate plugin ID rejection",
+            "Enforces Lua infinite-loop watchdog, sandbox escape blocking, and Preferences UI Global checkbox disable/unload into config.toml",
+        ],
+    },
+    "test_gui_git_workflows": {
+        "category": "Git & VCS",
+        "summary": "Exercises full Git staging, hunk/file discard, commit/amend, branch lifecycle, diff/blame, stash, worktrees, and merge-conflict resolution.",
+        "assertions": [
+            "Verifies stage/unstage, Changes Discard, commit, and amend against git status/diff/log on disposable temp repos",
+            "Tests branch create/switch/delete, inline/side-by-side diff, git blame gutter, Stashes push/pop, and Worktrees add/remove",
+            "Resolves a seeded deterministic merge conflict via UI and asserts clean conflict-free file and git status on disk",
+        ],
+    },
+    "test_gui_attach_core_and_remote": {
+        "category": "HPC & MPI",
+        "summary": "Tests AttachProcessDialog PID filtering, --core resilience, workspace.toml source_map remapping, LaunchConfigDialog envVars, and Build Output jump.",
+        "assertions": [
+            "Filters live child PID in AttachProcessDialog, checks Remote tab IMPORT/EXPORT, and verifies --core invalid/missing resilience",
+            "Compiles -fdebug-prefix-map helper, maps via <ws>/.gridlock/workspace.toml [debugger.source_map], and verifies remapped source opens on pause",
+            "Sets E2E_ENV_VAR=hello_world in LaunchConfigDialog and asserts runtime observation under Ctrl+F5, GDB, and DAP plus Build Output click-to-jump",
+        ],
+    },
+    "test_gui_debugger_edge_cases": {
+        "category": "HPC & MPI",
+        "summary": "Exercises conditional breakpoints, hit counts/logpoints, hardware watchpoints, MPI DifferentialGrid, reverse stepping, and high-volume breakpoints.",
+        "assertions": [
+            "Verifies conditional breakpoint, hit count, logpoint, and hardware write watchpoint mutation pauses",
+            "Tests rank-divergent DifferentialGrid values, auto_focus_stopped_rank, Step Into/Out, and Run to Cursor",
+            "Verifies Record History reverse stepping (Step Back & Reverse Continue) and 200+ batch breakpoints + Clear All responsiveness",
+        ],
+    },
+    "test_gui_docs_tutorial_and_theme_import": {
+        "category": "Chrome & UI",
+        "summary": "Validates Docs/Docset browser, Interactive Tutorials, AboutGridLock metadata, and real Base16 YAML, Vim, and Emacs ThemeImporter UI flows.",
+        "assertions": [
+            "Switches to Docs bottom tab, verifies Docset browser/empty state, walks Help -> Interactive Tutorials, and checks About dialog metadata",
+            "Imports valid Base16 YAML, Vim .vim, and Emacs *-theme.el files via Preferences -> Appearance -> Import Theme...",
+            "Asserts imported .toml + compiled QSS output, active theme selection, and clean error handling for malformed themes",
+        ],
+    },
+    "test_gui_a11y_wayland_and_cli": {
+        "category": "Visual & OCR",
+        "summary": "Tests keyboard focus traversal, AT-SPI2 unnamed_nodes regression gate, Wayland/HiDPI/reduced_motion geometry, and CLI flag matrix.",
+        "assertions": [
+            "Cycles Tab/Shift+Tab and Escape across docks/dialogs without focus traps and enforces GRIDLOCK_MAX_UNNAMED_NODES ceiling",
+            "Verifies native Wayland, QT_SCALE_FACTOR 1.5/2.0, and reduced_motion=true frame/dock geometry",
+            "Exercises --help, --version, positional file/dir args, unknown-flag exit code, and optional AppImage/.deb smoke",
+        ],
+    },
+    "test_gui_xdg_and_cache_pruning": {
+        "category": "Plugins & Config",
+        "summary": "Audits isolated XDG_CONFIG_HOME/STATE/CACHE separation, stale QSS/colorscheme cache pruning, and zero writes to real ~/.config/gridlock/.",
+        "assertions": [
+            "Runs full session + File -> Exit under temp XDG dirs and asserts state.toml, gdb_history, clangd_xdg/, and plugin_cache* placement",
+            "Asserts seeded stale versioned .qss and duplicate .colorscheme hash files are pruned",
+            "Snapshots pre-existing ~/.config/gridlock/ mtimes/file list and enforces zero writes and zero workstation.conf creation",
         ],
     },
     "pyatspi_smoke": {
@@ -249,23 +375,19 @@ SUITE_COVERAGE_DESCRIPTIONS: dict[str, dict[str, Any]] = {
 KNOWN_COVERAGE_GAPS: tuple[dict[str, str], ...] = (
     {
         "area": "Optional MPI / OpenMP Toolchains",
-        "detail": "mpich-hydra, intel-mpi, and omp-libiomp matrix profiles are skipped when those toolchains are not installed on the host.",
-    },
-    {
-        "area": "Live Binary Patch Apply + Revert",
-        "detail": "Unpatched safety state of Revert All Patches is verified, but applying and reverting an in-memory/on-disk ELF byte patch is not yet automated.",
-    },
-    {
-        "area": "Populated Plugin Reports Dock",
-        "detail": "init.lua reload and malformed Lua recovery are verified, but an active Lua plugin populating structured rows in Plugin Reports is not yet exercised.",
+        "detail": "ompi4-mpir, mpich-hydra, mpich-ofi-local, mpich-ucx-local, intel-mpi, and omp-libiomp matrix profiles are skipped when those toolchains are not installed on the host.",
     },
     {
         "area": "Skipped Destructive Command Palette Actions",
-        "detail": "67 destructive or native-portal Command Palette entries (Exit, Restart, Push/Pull, Clean/Rebuild, native file portals) are intentionally skipped during batch sweeps.",
+        "detail": "Destructive or native-portal Command Palette entries (Exit, Restart, Push/Pull, Clean/Rebuild, native file portals) are intentionally skipped during automated batch sweeps.",
     },
     {
-        "area": "Docked Bottom-Panel Vertical Squooshing",
-        "detail": "Visual inspection caught vertical clipping on Git dock sub-tabs at 1280x720 and docked Caliper Flamegraph; inner-container overlap detection is not yet enforced in CI.",
+        "area": "Fallback Terminal & Narrow-Height Docked Layouts",
+        "detail": "Bazel builds with HAVE_QTERMWIDGET6 == 0 use the fallback terminal path; narrow-height docked bottom panels can still clip visually outside split-tab overlap checks.",
+    },
+    {
+        "area": "Optional Packaged Artifacts & Remote Cluster Hosts",
+        "detail": "AppImage/.deb packaged binary smoke checks and live multi-node SSH/Slurm cluster launches require external host/cluster fixtures outside local single-node runs.",
     },
 )
 

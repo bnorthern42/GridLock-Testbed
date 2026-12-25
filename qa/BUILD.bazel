@@ -77,6 +77,12 @@ genrule(
 )
 
 genrule(
+    name = "gen_report_gen_test_launcher",
+    outs = ["report_gen_test_launcher.c"],
+    cmd = _LAUNCHER_TEMPLATE.replace("%SCRIPT_REL%", "qa/test_report_gen.py").replace("%IS_TEST%", "1"),
+)
+
+genrule(
     name = "gen_qa_runner_launcher",
     outs = ["qa_runner_launcher.c"],
     cmd = _LAUNCHER_TEMPLATE.replace("%SCRIPT_REL%", "qa/qa_runner.py").replace("%IS_TEST%", "0"),
@@ -97,6 +103,21 @@ cc_test(
         "qa_runner.py",
         "report_gen.py",
         "test_qa_orchestrator.py",
+        "web_dashboard.py",
+    ],
+    tags = ["local"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "qa_report_gen_test",
+    size = "small",
+    srcs = [":report_gen_test_launcher.c"],
+    data = [
+        "db.py",
+        "qa_runner.py",
+        "report_gen.py",
+        "test_report_gen.py",
         "web_dashboard.py",
     ],
     tags = ["local"],

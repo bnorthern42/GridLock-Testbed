@@ -39,14 +39,31 @@ ALLOWED_SUITES: tuple[str, ...] = (
 PROFILE_PATTERN = re.compile(r"^[a-zA-Z0-9._-]+$")
 MATRIX_PROFILES: tuple[str, ...] = (
     "ompi5-pmix",
-    "ompi-ofi-local",
-    "ompi-ucx-local",
-    "omp-libgomp",
-    "omp-libomp",
+    "ompi4-mpir",
     "mpich-hydra",
     "intel-mpi",
+    "ompi-ucx-local",
+    "ompi-ofi-local",
+    "mpich-ofi-local",
+    "mpich-ucx-local",
+    "omp-libgomp",
+    "omp-libomp",
     "omp-libiomp",
 )
+
+
+def _resolve_pyatspi_suite_count(repo_root: Path, mode: str) -> int:
+    """Resolve GUI suite count dynamically from e2e/run_all_gui_tests.py."""
+    root_str = str(repo_root.resolve())
+    if root_str not in sys.path:
+        sys.path.insert(0, root_str)
+    try:
+        from e2e.run_all_gui_tests import EXHAUSTIVE_GUI_SUITES, GUI_SUITES
+
+        suites = EXHAUSTIVE_GUI_SUITES if mode == "exhaustive" else GUI_SUITES
+        return max(1, len(suites))
+    except Exception:
+        return 34 if mode == "exhaustive" else 4
 
 
 def resolve_workspace_root() -> Path:
@@ -630,7 +647,7 @@ def _run_pyatspi_full_suite(
         prompt_on_fail=prompt_on_fail,
     )
 
-    suite_mult = 15 if mode == "exhaustive" else 4
+    suite_mult = _resolve_pyatspi_suite_count(repo_root, mode)
     interactive = bool(prompt_on_fail and sys.stdin.isatty())
     rc, stdout, stderr, dur = _exec_streaming_cmd(
         args,
