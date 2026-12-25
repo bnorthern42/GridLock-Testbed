@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (26 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (27 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 26-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 27-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 26-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 27-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/26] Running ..."]
+    B --> C["Emit live progress: [i/27] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 26 Sequential GUI Test Suites"]
+    D --> E["Execute 27 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (26 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (27 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -586,6 +586,25 @@ flowchart TD
     U --> M["SHA-256 mismatch launch -> assert tampered digest blocked (0 sentinel)"]
     M --> T["Trusted launch (canonical path + exact SHA-256 in [plugins.trusted_workspace_binaries]) -> assert sentinel written"]
     T --> P["Config-dir precedence sweep: --config-dir (small) > GRIDLOCK_CONFIG_DIR (medium) > GRIDLOCK_TEST_CONFIG_DIR (xlarge)"]
+```
+
+</details>
+
+<details>
+<summary><strong>27. <code>test_gui_polyglot_parallel.py</code> - Odin, Zig &amp; Rust Multi-Threading + Top-Toolbar <code>np</code> MPI Linkage</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_polyglot_parallel_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_polyglot_parallel.py
+```
+
+```mermaid
+flowchart TD
+    T["Threaded (Odin, Zig, Rust): Launch without --ranks, set toolbar np=1"] --> BP["Break at threads_inspect_checkpoint (2 barrier-held workers)"]
+    BP --> TH["Assert DISASM 0x.., Registers, >=3 live threads in Call Stack Thread combo, Step Over & THREADS_DONE"]
+    TH --> M1["MPI (Odin, Zig, Rust): Launch without --ranks, set toolbar MPI Rank Count=2 via AT-SPI2"]
+    M1 --> R1["Break at mpi_inspect_checkpoint -> verify Merged Call Stack ranks 0..1 & POLY_MPI size=2 sum=3"]
+    R1 --> M2["Dynamically change toolbar np=2 -> 3 in same session -> re-run -> verify POLY_MPI size=3 sum=6 & 0 orphans"]
 ```
 
 </details>

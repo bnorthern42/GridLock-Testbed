@@ -29,6 +29,7 @@ build_optional() {
         log "Building Odin base and threads fixtures..."
         odin build "$ROOT_DIR/odin" -debug -out:"$BIN_DIR/odin_demo"
         odin build "$ROOT_DIR/hpc/odin/threads_demo.odin" -file -debug -out:"$BIN_DIR/hpc_odin_threads"
+        odin build "$ROOT_DIR/hpc/odin/threads_barrier.odin" -file -debug -out:"$BIN_DIR/odin_threads"
 
         if command -v mpicc >/dev/null 2>&1; then
             log "Building Odin MPI and hybrid fixtures..."
@@ -40,6 +41,9 @@ build_optional() {
             odin build "$ROOT_DIR/hpc/odin/hybrid_worker.odin" -file -debug \
                 -extra-linker-flags:"$BUILD_DIR/odin_mpi_shim.o $MPI_LINK_FLAGS -Wl,--disable-new-dtags -Wl,-rpath,/usr/lib64" \
                 -out:"$BIN_DIR/hpc_odin_hybrid"
+            odin build "$ROOT_DIR/hpc/odin/mpi_poly.odin" -file -debug \
+                -extra-linker-flags:"$BUILD_DIR/odin_mpi_shim.o $MPI_LINK_FLAGS -Wl,--disable-new-dtags -Wl,-rpath,/usr/lib64" \
+                -out:"$BIN_DIR/odin_mpi"
         else
             log "Skipping Odin MPI/hybrid: mpicc not found"
         fi
@@ -52,6 +56,7 @@ build_optional() {
         log "Building Zig base and threads fixtures..."
         zig build-exe -O Debug "$ROOT_DIR/zig/src/main.zig" -femit-bin="$BIN_DIR/zig_demo"
         zig build-exe -O Debug "$ROOT_DIR/hpc/zig/src/threads_demo.zig" -femit-bin="$BIN_DIR/hpc_zig_threads"
+        zig build-exe -O Debug "$ROOT_DIR/hpc/zig/src/threads_barrier.zig" -femit-bin="$BIN_DIR/zig_threads"
 
         if command -v mpicc >/dev/null 2>&1; then
             log "Building Zig MPI and hybrid fixtures..."
@@ -72,6 +77,8 @@ build_optional() {
                 "$BUILD_DIR/zig_mpi_shim.o" "${ZIG_MPI_ARGS[@]}" -femit-bin="$BIN_DIR/hpc_zig_mpi_halo"
             zig build-exe -O Debug -lc "$ROOT_DIR/hpc/zig/src/hybrid_worker.zig" \
                 "$BUILD_DIR/zig_mpi_shim.o" "${ZIG_MPI_ARGS[@]}" -femit-bin="$BIN_DIR/hpc_zig_hybrid"
+            zig build-exe -O Debug -lc "$ROOT_DIR/hpc/zig/src/mpi_poly.zig" \
+                "$BUILD_DIR/zig_mpi_shim.o" "${ZIG_MPI_ARGS[@]}" -femit-bin="$BIN_DIR/zig_mpi"
         else
             log "Skipping Zig MPI/hybrid: mpicc not found"
         fi
@@ -91,10 +98,13 @@ build_optional() {
             cp "$ROOT_DIR/hpc/rust/target/debug/hpc_rust_threads" "$BIN_DIR/hpc_rust_threads"
             cp "$ROOT_DIR/hpc/rust/target/debug/hpc_rust_mpi_halo" "$BIN_DIR/hpc_rust_mpi_halo"
             cp "$ROOT_DIR/hpc/rust/target/debug/hpc_rust_hybrid" "$BIN_DIR/hpc_rust_hybrid"
+            cp "$ROOT_DIR/hpc/rust/target/debug/rust_threads" "$BIN_DIR/rust_threads"
+            cp "$ROOT_DIR/hpc/rust/target/debug/rust_mpi" "$BIN_DIR/rust_mpi"
         else
             log "Building Rust HPC threads fixture (skipping MPI: mpicc not found)..."
             cargo build --manifest-path "$ROOT_DIR/hpc/rust/Cargo.toml"
             cp "$ROOT_DIR/hpc/rust/target/debug/hpc_rust_threads" "$BIN_DIR/hpc_rust_threads"
+            cp "$ROOT_DIR/hpc/rust/target/debug/rust_threads" "$BIN_DIR/rust_threads"
         fi
     else
         log "Skipping Rust targets: cargo not found"

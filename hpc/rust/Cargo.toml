@@ -24,3 +24,12 @@ required-features = ["mpi"]
 name = "hpc_rust_hybrid"
 path = "src/bin/hybrid_worker.rs"
 required-features = ["mpi"]
+
+[[bin]]
+name = "rust_threads"
+path = "src/bin/rust_threads.rs"
+
+[[bin]]
+name = "rust_mpi"
+path = "src/bin/rust_mpi.rs"
+required-features = ["mpi"]
