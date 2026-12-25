@@ -15,9 +15,9 @@ if str(REPO_ROOT) not in sys.path:
 from e2e.test_gui_sessions_and_resilience import (  # noqa: E402
     detect_child_orphans,
     find_visible_dialog,
-    prepare_corrupt_config_dir,
     prepare_corrupt_config_toml_dir,
     prepare_corrupt_state_toml_dir,
+    prepare_corrupt_workspace_settings_dir,
     verify_restored_session_docks,
     verify_session_file_created,
     walk_and_trigger_menu,
@@ -76,12 +76,13 @@ class _MockNode:
 class TestGuiSessionsAndResilienceOffline(unittest.TestCase):
     """Covers corrupt config fixture setup, session file validation, and orphan PID diffing."""
 
-    def test_prepare_corrupt_config_dir_writes_malformed_settings_toml(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="gridlock-corrupt-cfg-") as tmp:
-            cfg_dir = prepare_corrupt_config_dir(Path(tmp) / "broken_cfg")
-            self.assertTrue(cfg_dir.is_dir())
-            settings_path = cfg_dir / "settings.toml"
+    def test_prepare_corrupt_workspace_settings_dir_writes_malformed_gridlock_settings_toml(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-corrupt-ws-") as tmp:
+            ws_dir = prepare_corrupt_workspace_settings_dir(Path(tmp) / "broken_ws")
+            self.assertTrue(ws_dir.is_dir())
+            settings_path = ws_dir / ".gridlock" / "settings.toml"
             self.assertTrue(settings_path.is_file())
+            self.assertFalse((ws_dir / "settings.toml").exists())
             content = settings_path.read_text(encoding="utf-8")
             self.assertIn("[broken = {{{", content)
 

@@ -119,10 +119,8 @@ def write_treesitter_config(
     highlight: bool = True,
     injections: bool = True,
     folds: bool = True,
-    rainbow_brackets: bool = True,
-    data_doc: bool = True,
 ) -> Path:
-    """Atomically emit a valid GridLock config.toml with [highlighting] and [treesitter] sections."""
+    """Atomically emit a canonical schema_version = 1 GridLock config.toml with [treesitter] sections."""
     p = Path(path).resolve()
     target = p if p.suffix.lower() == ".toml" else (p / "config.toml")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -132,10 +130,6 @@ def write_treesitter_config(
 
     lines: list[str] = [
         "schema_version = 1",
-        "",
-        "[highlighting]",
-        f"rainbow_brackets = {_toml_bool(rainbow_brackets)}",
-        f"data_doc = {_toml_bool(data_doc)}",
         "",
         "[treesitter]",
         f"enabled = {_toml_bool(enabled)}",
@@ -532,8 +526,6 @@ class TestGuiTreesitterPolyglotLive(unittest.TestCase):
                 lang_overrides={},
                 on_missing_grammar="fallback",
                 max_file_size_kb=1024,
-                rainbow_brackets=True,
-                data_doc=True,
             )
 
             # Copy each representative file into the isolated temp workspace with a unique tab filename

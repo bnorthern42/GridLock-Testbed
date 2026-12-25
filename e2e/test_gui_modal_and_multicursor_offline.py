@@ -36,11 +36,12 @@ class TestGuiModalAndMulticursorOffline(unittest.TestCase):
             )
             self.assertTrue(vim_path.is_file())
             vim_data = tomllib.loads(vim_path.read_text(encoding="utf-8"))
+            self.assertEqual(vim_data["schema_version"], 1)
             self.assertEqual(vim_data["editor"]["input_mode"], "vim")
-            self.assertTrue(vim_data["editor"]["vim_mode"])
-            self.assertFalse(vim_data["editor"]["emacs_mode"])
             self.assertEqual(vim_data["editor"]["leader_key"], "Space")
             self.assertEqual(vim_data["editor"]["which_key_delay_ms"], 150)
+            for legacy_key in ("vim_mode", "emacs_mode", "what_key_delay_ms"):
+                self.assertNotIn(legacy_key, vim_data["editor"])
 
             emacs_path = write_modal_config(
                 root / "emacs_cfg",
@@ -50,9 +51,10 @@ class TestGuiModalAndMulticursorOffline(unittest.TestCase):
                 which_key_delay_ms=150,
             )
             emacs_data = tomllib.loads(emacs_path.read_text(encoding="utf-8"))
+            self.assertEqual(emacs_data["schema_version"], 1)
             self.assertEqual(emacs_data["editor"]["input_mode"], "emacs")
-            self.assertFalse(emacs_data["editor"]["vim_mode"])
-            self.assertTrue(emacs_data["editor"]["emacs_mode"])
+            for legacy_key in ("vim_mode", "emacs_mode", "what_key_delay_ms"):
+                self.assertNotIn(legacy_key, emacs_data["editor"])
 
             def_path = write_modal_config(
                 root / "def_cfg",
@@ -62,7 +64,11 @@ class TestGuiModalAndMulticursorOffline(unittest.TestCase):
                 which_key_delay_ms=200,
             )
             def_data = tomllib.loads(def_path.read_text(encoding="utf-8"))
+            self.assertEqual(def_data["schema_version"], 1)
             self.assertEqual(def_data["editor"]["input_mode"], "default")
+            self.assertEqual(def_data["editor"]["which_key_delay_ms"], 200)
+            for legacy_key in ("vim_mode", "emacs_mode", "what_key_delay_ms"):
+                self.assertNotIn(legacy_key, def_data["editor"])
 
     def test_verify_batch_edit_and_undo_checks_all_lines_and_atomicity(self) -> None:
         before = ["alpha FOO_TOKEN 1", "beta FOO_TOKEN 2", "gamma FOO_TOKEN 3"]

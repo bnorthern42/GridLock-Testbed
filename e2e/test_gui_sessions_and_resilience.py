@@ -44,12 +44,13 @@ def _safe_role_name(node: Any) -> str:
         return ""
 
 
-def prepare_corrupt_config_dir(tmp_dir: str | Path) -> Path:
-    """Create an isolated config directory containing a syntactically malformed settings.toml."""
-    cfg_dir = Path(tmp_dir).resolve()
-    cfg_dir.mkdir(parents=True, exist_ok=True)
-    (cfg_dir / "settings.toml").write_text("[broken = {{{\nnot valid toml = = =\n", encoding="utf-8")
-    return cfg_dir
+def prepare_corrupt_workspace_settings_dir(tmp_dir: str | Path) -> Path:
+    """Create a disposable workspace containing a syntactically malformed .gridlock/settings.toml."""
+    ws_dir = Path(tmp_dir).resolve()
+    gl_dir = ws_dir / ".gridlock"
+    gl_dir.mkdir(parents=True, exist_ok=True)
+    (gl_dir / "settings.toml").write_text("[broken = {{{\nnot valid toml = = =\n", encoding="utf-8")
+    return ws_dir
 
 
 def prepare_corrupt_config_toml_dir(tmp_dir: str | Path) -> Path:
@@ -693,18 +694,18 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 f"Expected clear missing-target error message, got: {combined_err!r}",
             )
 
-            # 2. Corrupt config TOML must recover cleanly without crashing
-            corrupt_cfg = prepare_corrupt_config_dir(tmp_path / "cfg_corrupt")
-            ws_corrupt = tmp_path / "ws_corrupt"
-            ws_corrupt.mkdir(parents=True, exist_ok=True)
+            # 2. Corrupt workspace <ws>/.gridlock/settings.toml must recover cleanly without crashing
+            cfg_corrupt = tmp_path / "cfg_corrupt"
+            cfg_corrupt.mkdir(parents=True, exist_ok=True)
+            ws_corrupt = prepare_corrupt_workspace_settings_dir(tmp_path / "ws_corrupt")
             with GridLockSession(
                 gridlock_bin=gridlock_bin,
                 workspace=ws_corrupt,
-                extra_args=["--config-dir", str(corrupt_cfg)],
+                extra_args=["--config-dir", str(cfg_corrupt)],
                 timeout=15.0,
                 artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
             ) as session:
-                self.assertIsNone(session.proc.poll(), "GridLock crashed on corrupt settings.toml")
+                self.assertIsNone(session.proc.poll(), "GridLock crashed on corrupt .gridlock/settings.toml")
                 _dismiss_dialogs(session.app, session.frame)
                 _assert_frame_responsive(session.frame)
 

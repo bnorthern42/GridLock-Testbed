@@ -525,7 +525,7 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                 original_toml = global_cfg_path.read_text(encoding="utf-8")
                 updated_toml = (
                     original_toml.rstrip()
-                    + "\n\n[editor]\nrelative_line_numbers = true\n"
+                    + "\n\n[editor.gutter]\nrelative_line_numbers = true\n"
                 )
                 atomic_write_text(global_cfg_path, updated_toml)
                 reloaded_msg = wait_for(

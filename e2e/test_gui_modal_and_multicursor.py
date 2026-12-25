@@ -50,21 +50,15 @@ def write_modal_config(
     leader_key: str = "Space",
     which_key_delay_ms: int = 150,
 ) -> Path:
-    """Write a valid isolated config.toml configuring modal input mode and which-key settings."""
+    """Write a canonical schema_version = 1 config.toml configuring modal input_mode and which-key settings."""
     cfg_root = Path(config_dir).resolve()
     cfg_root.mkdir(parents=True, exist_ok=True)
     if vim_mode:
         input_mode = "vim"
-        vim_flag = "true"
-        emacs_flag = "false"
     elif emacs_mode:
         input_mode = "emacs"
-        vim_flag = "false"
-        emacs_flag = "true"
     else:
         input_mode = "default"
-        vim_flag = "false"
-        emacs_flag = "false"
 
     safe_leader = str(leader_key or "Space").replace('"', "").strip() or "Space"
     delay = max(50, int(which_key_delay_ms))
@@ -72,11 +66,8 @@ def write_modal_config(
         "schema_version = 1\n\n"
         "[editor]\n"
         f'input_mode = "{input_mode}"\n'
-        f"vim_mode = {vim_flag}\n"
-        f"emacs_mode = {emacs_flag}\n"
         f'leader_key = "{safe_leader}"\n'
         f"which_key_delay_ms = {delay}\n"
-        f"what_key_delay_ms = {delay}\n"
     )
     out_path = cfg_root / "config.toml"
     out_path.write_text(toml_text, encoding="utf-8")
@@ -423,14 +414,28 @@ class TestGuiModalAndMulticursorLive(unittest.TestCase):
                 after_insert = vim_file.read_text(encoding="utf-8")
                 self.assertIn("VIM_alpha one", after_insert)
 
-                # Re-focus editor; exercise motion (j, w), delete (x, dd), and undo/redo (u, Ctrl+R)
+                # Re-focus editor; exercise motion (j, w) + char delete (x), saving & asserting BEFORE dd
                 _focus_editor_canvas(sess, wid)
                 _xdo("key", "g")
                 _xdo("key", "g")
                 _xdo("key", "j")
                 _xdo("key", "w")
                 _xdo("key", "x")
-                time.sleep(0.1)
+                time.sleep(0.15)
+                _invoke_menu(sess.frame, "File", "Save Source File")
+                time.sleep(0.25)
+                after_wx = vim_file.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(
+                    after_wx,
+                    ["VIM_alpha one", "beta wo", "gamma three"],
+                    f"Expected j/w/x to delete 't' from 'beta two' -> 'beta wo', got: {after_wx}",
+                )
+
+                # Now exercise line delete (dd) and undo/redo (u, Ctrl+R)
+                _focus_editor_canvas(sess, wid)
+                _xdo("key", "g")
+                _xdo("key", "g")
+                _xdo("key", "j")
                 _xdo("key", "d")
                 _xdo("key", "d")
                 time.sleep(0.15)
