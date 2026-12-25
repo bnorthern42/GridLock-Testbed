@@ -71,6 +71,7 @@ EXHAUSTIVE_GUI_SUITES: tuple[tuple[str, str], ...] = (
     ("test_gui_a11y_wayland_and_cli", "e2e/test_gui_a11y_wayland_and_cli.py"),
     ("test_gui_xdg_and_cache_pruning", "e2e/test_gui_xdg_and_cache_pruning.py"),
     ("test_gui_mcp_server", "e2e/test_gui_mcp_server.py"),
+    ("test_gui_c99_plugin_abi_v21", "e2e/test_gui_c99_plugin_abi_v21.py"),
 )
 
 

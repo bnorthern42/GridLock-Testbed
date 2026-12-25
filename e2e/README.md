@@ -764,6 +764,25 @@ flowchart TD
 
 </details>
 
+<details>
+<summary><strong>36. <code>test_gui_c99_plugin_abi_v21.py</code> - Pure-C99 ABI v2.1 Host Vtables, <code>libsparse_matrix_viz.so</code> &amp; C++23 PluginInstaller</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_c99_plugin_abi_v21_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_c99_plugin_abi_v21.py
+```
+
+```mermaid
+flowchart TD
+    C["Compile pure-C99 (-std=c99 -Wall -Wextra -Werror) ABI v2.1 probe + --verify-plugin [PASS]"] --> L["Load probe -> exercise all 9 host vtables (core, buf, keymap, autocmd, dbg, ui, marks_regs, diag, mcp)"]
+    L --> H["Trigger theme reload, live c17_demo debug stop/end & plugin reload -> verify all 5 lifecycle hooks"]
+    H --> T["Record F-019 5 nullptr dbg slots & F-023 ABI contract observations without crashing"]
+    T --> S["Load libsparse_matrix_viz.so -> run Matrix Viz command -> verify Sparse Matrix Summary virtual buffer"]
+    S --> CPP["Compile single-file C++23 plugin from file:// repo via PluginInstaller Sync -> verify lockfile & Loaded"]
+```
+
+</details>
+
 ## 4. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
 
 Full WebDriver/Appium headless Wayland E2E scaffold for `selenium-webdriver-at-spi` and `kwin_wayland`. See [selenium_atspi/README.md](selenium_atspi/README.md).
