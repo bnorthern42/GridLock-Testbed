@@ -10,7 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 E2E_DIR = Path(__file__).resolve().parent
 REPO_ROOT = E2E_DIR.parent
@@ -122,6 +122,221 @@ def verify_snippet_expansion_result(file_text: str, expected_snippet_body: str) 
     """Return True when expected_snippet_body appears in the expanded editor/file text."""
     needle = str(expected_snippet_body or "").strip()
     return bool(needle) and needle in str(file_text or "")
+
+
+def verify_declarative_surface_markers(
+    observed_names: Sequence[str],
+    required_titles: Sequence[str],
+) -> list[str]:
+    """Return any required declarative plugin UI surface titles missing from observed AT-SPI2 names."""
+    corpus = [str(n or "") for n in observed_names]
+    missing: list[str] = []
+    for title in required_titles:
+        if not any(title in item for item in corpus):
+            missing.append(title)
+    return missing
+
+
+def write_declarative_ui_surfaces_c99_source(tmp_dir: str | Path, event_log_path: str | Path) -> Path:
+    """Generate a strict pure-C99 ABI v2.1+ plugin exercising Bottom/Right/Popup panels, 2D canvas, status segment, and Tools->Plugins command."""
+    out_dir = Path(tmp_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    esc_log = str(Path(event_log_path).resolve()).replace("\\", "\\\\").replace('"', '\\"')
+    src = f"""/* Pure-C99 ABI v2.1+ plugin probing live declarative UI surfaces and Tools->Plugins command execution. */
+#include "gridlock/plugin_api.h"
+
+#include <stdio.h>
+#include <string.h>
+
+typedef struct SurfaceProbeState {{
+  const gridlock_host_api_t* host;
+}} SurfaceProbeState;
+
+static void surf_log(const char* line) {{
+  FILE* f = fopen("{esc_log}", "a");
+  if (f != NULL) {{
+    (void)fputs(line, f);
+    (void)fputc('\\n', f);
+    (void)fflush(f);
+    (void)fclose(f);
+  }}
+}}
+
+static GridLockStatus GRIDLOCK_CALL on_surface_menu_cmd(
+    void* plugin_ctx,
+    const char* command_id_utf8,
+    const char* args_utf8) {{
+  SurfaceProbeState* st = (SurfaceProbeState*)plugin_ctx;
+  (void)command_id_utf8;
+  (void)args_utf8;
+  surf_log("MENU_CMD_CLICKED|ok=1");
+  if (st != NULL && st->host != NULL && st->host->ui != NULL && st->host->ui->set_status_segment != NULL) {{
+    gridlock_status_segment_desc_t seg;
+    (void)memset(&seg, 0, sizeof(seg));
+    seg.struct_size = (uint32_t)sizeof(seg);
+    seg.priority = 20;
+    seg.segment_id_utf8 = "e2e.surf.status";
+    seg.text_utf8 = "E2E-SURF-RAN";
+    seg.tooltip_utf8 = "E2E Surface Action executed";
+    seg.color_token_utf8 = "info";
+    (void)st->host->ui->set_status_segment(st->host->host_ctx, &seg);
+  }}
+  return GRIDLOCK_OK;
+}}
+
+static void GRIDLOCK_CALL on_surface_shutdown(void* plugin_ctx, const gridlock_host_api_t* host) {{
+  SurfaceProbeState* st = (SurfaceProbeState*)plugin_ctx;
+  surf_log("SHUTDOWN|ok=1");
+  if (st != NULL && host != NULL && host->core != NULL && host->core->free_bytes != NULL) {{
+    host->core->free_bytes(host->host_ctx, st);
+  }}
+}}
+
+GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
+    const gridlock_host_api_t* host,
+    gridlock_plugin_descriptor_t* out_desc) {{
+  SurfaceProbeState* st = NULL;
+  const char* cols[2] = {{"Key", "Value"}};
+  const char* bottom_cells[2] = {{"bottom_key", "bottom_val_ok"}};
+  const char* right_cells[2] = {{"right_key", "right_val_ok"}};
+  const char* popup_cells[2] = {{"popup_key", "popup_val_ok"}};
+  gridlock_panel_desc_t pdesc;
+  gridlock_panel_row_t prow;
+  gridlock_panel_id_t bottom_id = 0u, right_id = 0u, popup_id = 0u, canvas_id = 0u;
+  gridlock_draw_cmd_t cmds[2];
+  float grid_vals[4] = {{0.0f, 0.35f, 0.7f, 1.0f}};
+  gridlock_status_segment_desc_t sseg;
+  gridlock_command_desc_t cmd;
+
+  if (host == NULL || out_desc == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  if (GRIDLOCK_API_VERSION_MAJOR(host->api_version) != 2u ||
+      host->struct_size < (uint32_t)sizeof(gridlock_host_api_t) ||
+      host->core == NULL || host->ui == NULL || host->keymap == NULL) {{
+    return GRIDLOCK_ERR_ABI_MISMATCH;
+  }}
+
+  st = (SurfaceProbeState*)host->core->alloc_bytes(host->host_ctx, sizeof(SurfaceProbeState));
+  if (st == NULL) return GRIDLOCK_ERR_MEMORY_READ_FAILED;
+  st->host = host;
+
+  /* 1. Bottom table panel */
+  (void)memset(&pdesc, 0, sizeof(pdesc));
+  pdesc.struct_size = (uint32_t)sizeof(pdesc);
+  pdesc.panel_key_utf8 = "e2e.surf.bottom";
+  pdesc.title_utf8 = "E2E Bottom Panel";
+  pdesc.kind = GRIDLOCK_PANEL_TABLE;
+  pdesc.dock_area = GRIDLOCK_PANEL_DOCK_BOTTOM;
+  pdesc.column_headers_utf8 = cols;
+  pdesc.column_count = 2u;
+  if (host->ui->create_panel(host->host_ctx, &pdesc, &bottom_id) == GRIDLOCK_OK) {{
+    (void)memset(&prow, 0, sizeof(prow));
+    prow.struct_size = (uint32_t)sizeof(prow);
+    prow.row_id_utf8 = "b0";
+    prow.cells_utf8 = bottom_cells;
+    prow.cell_count = 2u;
+    prow.color_token_utf8 = "info";
+    (void)host->ui->update_panel_rows(host->host_ctx, bottom_id, &prow, 1u);
+  }}
+
+  /* 2. Right-rail table panel */
+  (void)memset(&pdesc, 0, sizeof(pdesc));
+  pdesc.struct_size = (uint32_t)sizeof(pdesc);
+  pdesc.panel_key_utf8 = "e2e.surf.right";
+  pdesc.title_utf8 = "E2E Right Panel";
+  pdesc.kind = GRIDLOCK_PANEL_TABLE;
+  pdesc.dock_area = GRIDLOCK_PANEL_DOCK_RIGHT;
+  pdesc.column_headers_utf8 = cols;
+  pdesc.column_count = 2u;
+  if (host->ui->create_panel(host->host_ctx, &pdesc, &right_id) == GRIDLOCK_OK) {{
+    (void)memset(&prow, 0, sizeof(prow));
+    prow.struct_size = (uint32_t)sizeof(prow);
+    prow.row_id_utf8 = "r0";
+    prow.cells_utf8 = right_cells;
+    prow.cell_count = 2u;
+    prow.color_token_utf8 = "accent";
+    (void)host->ui->update_panel_rows(host->host_ctx, right_id, &prow, 1u);
+  }}
+
+  /* 3. Floating Popup panel */
+  (void)memset(&pdesc, 0, sizeof(pdesc));
+  pdesc.struct_size = (uint32_t)sizeof(pdesc);
+  pdesc.panel_key_utf8 = "e2e.surf.popup";
+  pdesc.title_utf8 = "E2E Popup Panel";
+  pdesc.kind = GRIDLOCK_PANEL_TABLE;
+  pdesc.dock_area = GRIDLOCK_PANEL_DOCK_POPUP;
+  pdesc.column_headers_utf8 = cols;
+  pdesc.column_count = 2u;
+  if (host->ui->create_panel(host->host_ctx, &pdesc, &popup_id) == GRIDLOCK_OK) {{
+    (void)memset(&prow, 0, sizeof(prow));
+    prow.struct_size = (uint32_t)sizeof(prow);
+    prow.row_id_utf8 = "p0";
+    prow.cells_utf8 = popup_cells;
+    prow.cell_count = 2u;
+    prow.color_token_utf8 = "warning";
+    (void)host->ui->update_panel_rows(host->host_ctx, popup_id, &prow, 1u);
+  }}
+
+  /* 4. 2D Canvas panel */
+  (void)memset(&pdesc, 0, sizeof(pdesc));
+  pdesc.struct_size = (uint32_t)sizeof(pdesc);
+  pdesc.panel_key_utf8 = "e2e.surf.canvas";
+  pdesc.title_utf8 = "E2E 2D Canvas";
+  pdesc.kind = GRIDLOCK_PANEL_CANVAS;
+  pdesc.dock_area = GRIDLOCK_PANEL_DOCK_BOTTOM;
+  if (host->ui->create_panel(host->host_ctx, &pdesc, &canvas_id) == GRIDLOCK_OK) {{
+    (void)memset(cmds, 0, sizeof(cmds));
+    cmds[0].struct_size = (uint32_t)sizeof(gridlock_draw_cmd_t);
+    cmds[0].op = GRIDLOCK_DRAW_CLEAR;
+    cmds[0].rgba_fill = 0x101820FFu;
+    cmds[1].struct_size = (uint32_t)sizeof(gridlock_draw_cmd_t);
+    cmds[1].op = GRIDLOCK_DRAW_RECT;
+    cmds[1].x = 4.0f;
+    cmds[1].y = 4.0f;
+    cmds[1].w = 40.0f;
+    cmds[1].h = 20.0f;
+    cmds[1].rgba_fill = 0x22AA88FFu;
+    (void)host->ui->canvas_submit_commands(host->host_ctx, canvas_id, cmds, 2u);
+    (void)host->ui->canvas_blit_scalar_grid(
+        host->host_ctx, canvas_id, grid_vals, 2u, 2u, 0.0f, 1.0f, GRIDLOCK_CMAP_VIRIDIS);
+  }}
+
+  /* 5. Status bar segment */
+  (void)memset(&sseg, 0, sizeof(sseg));
+  sseg.struct_size = (uint32_t)sizeof(sseg);
+  sseg.priority = 20;
+  sseg.segment_id_utf8 = "e2e.surf.status";
+  sseg.text_utf8 = "E2E-SURF-SEG";
+  sseg.tooltip_utf8 = "E2E declarative surface segment";
+  sseg.color_token_utf8 = "accent";
+  (void)host->ui->set_status_segment(host->host_ctx, &sseg);
+
+  /* 6. Tools -> Plugins -> E2E Surface Action command */
+  (void)memset(&cmd, 0, sizeof(cmd));
+  cmd.struct_size = (uint32_t)sizeof(cmd);
+  cmd.command_id_utf8 = "e2e.surf.action";
+  cmd.title_utf8 = "E2E Surface Action";
+  cmd.description_utf8 = "Verifies live Tools -> Plugins command execution and status segment update.";
+  cmd.callback = &on_surface_menu_cmd;
+  cmd.plugin_ctx = st;
+  (void)host->keymap->register_command(host->host_ctx, &cmd);
+
+  surf_log("INIT|ok=1");
+  out_desc->api_version =
+      (host->api_version < GRIDLOCK_PLUGIN_API_VERSION) ? host->api_version : GRIDLOCK_PLUGIN_API_VERSION;
+  out_desc->struct_size = (uint32_t)sizeof(gridlock_plugin_descriptor_t);
+  out_desc->reserved_flags = 0u;
+  out_desc->plugin_id_utf8 = "org.gridlock.e2e_ui_surfaces";
+  out_desc->plugin_name_utf8 = "E2E Declarative UI Surfaces Probe";
+  out_desc->plugin_version_utf8 = "1.0.0";
+  out_desc->description_utf8 = "Exercises Bottom/Right/Popup panels, 2D canvas, status segment, and Tools->Plugins command.";
+  out_desc->plugin_ctx = st;
+  out_desc->shutdown = &on_surface_shutdown;
+  return GRIDLOCK_OK;
+}}
+"""
+    src_path = out_dir / "e2e_ui_surfaces_probe.c"
+    src_path.write_text(src, encoding="utf-8")
+    return src_path
 
 
 def _trigger_modal_menu_subprocess(target_pid: int, menu_name: str, item_name: str) -> subprocess.Popen[str]:
@@ -484,6 +699,179 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                 os.environ.pop("QT_QPA_PLATFORM", None)
             else:
                 os.environ["QT_QPA_PLATFORM"] = saved_qpa
+
+    def test_04_declarative_plugin_ui_surfaces_and_command_execution(self) -> None:
+        """Verify declarative Bottom/Right/Popup panels, 2D canvas, status segment, and Tools->Plugins command render and execute."""
+        cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if not cc:
+            self.skipTest("No C compiler (cc/gcc/clang) available for declarative UI surface probe")
+        inc_dir = (REPO_ROOT.parent / "Gridlock" / "include").resolve()
+        if not (inc_dir / "gridlock" / "plugin_api.h").is_file():
+            self.skipTest(f"GridLock include/gridlock/plugin_api.h not found under {inc_dir}")
+
+        import pyatspi  # type: ignore[import-not-found]
+        from e2e.test_gui_config_autoreload import _read_status_bar_texts
+        from e2e.test_gui_sessions_and_resilience import _assert_frame_responsive, _dismiss_dialogs
+
+        gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
+        with tempfile.TemporaryDirectory(prefix="gridlock-ui-surfaces-") as tmp:
+            root = Path(tmp)
+            cfg_dir = root / "cfg"
+            plugins_dir = cfg_dir / "plugins"
+            ws_dir = root / "ws"
+            plugins_dir.mkdir(parents=True, exist_ok=True)
+            ws_dir.mkdir(parents=True, exist_ok=True)
+            (ws_dir / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+
+            event_log = root / "surface_events.log"
+            src_c = write_declarative_ui_surfaces_c99_source(root / "src", event_log)
+            so_path = plugins_dir / "libe2e_ui_surfaces_probe.so"
+            comp = subprocess.run(
+                [
+                    cc,
+                    "-std=c99",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-shared",
+                    "-fPIC",
+                    "-fvisibility=hidden",
+                    "-O0",
+                    "-g",
+                    f"-I{inc_dir}",
+                    str(src_c),
+                    "-o",
+                    str(so_path),
+                ],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=20,
+                check=False,
+            )
+            self.assertEqual(comp.returncode, 0, f"Surface probe C99 compile failed:\n{comp.stderr}\n{comp.stdout}")
+            so_path.chmod(0o755)
+
+            with GridLockSession(
+                gridlock_bin=gridlock_bin,
+                workspace=ws_dir,
+                extra_args=["--config-dir", str(cfg_dir)],
+                timeout=18.0,
+                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+            ) as session:
+                wait_for(
+                    lambda: event_log.is_file() and "INIT|ok=1" in event_log.read_text(encoding="utf-8"),
+                    timeout=6.0,
+                    interval=0.1,
+                    description="declarative UI surface probe plugin initialized",
+                )
+
+                # 1. Floating Popup panel dialog visible with rendered table content, then dismiss cleanly.
+                popup_win = wait_for(
+                    lambda: next(
+                        (
+                            w
+                            for w in _safe_children(session.app)
+                            if "E2E Popup Panel" in _safe_node_name(w)
+                        ),
+                        None,
+                    ),
+                    timeout=6.0,
+                    interval=0.1,
+                    description="declarative Popup panel 'E2E Popup Panel' top-level dialog",
+                )
+                popup_cells = [
+                    _safe_node_name(n)
+                    for n in find_all(popup_win, role="table cell", max_depth=8)
+                ]
+                self.assertTrue(
+                    any("popup_val_ok" in c for c in popup_cells),
+                    f"Expected 'popup_val_ok' inside Popup panel table, got: {popup_cells[:20]}",
+                )
+                _dismiss_dialogs(session.app, session.frame)
+
+                # 2. Verify Bottom panel, Right panel, and 2D Canvas page tabs exist.
+                wait_for(
+                    lambda: verify_declarative_surface_markers(
+                        [_safe_node_name(t) for t in find_all(session.frame, role="page tab", max_depth=12)],
+                        ("E2E Bottom Panel", "E2E Right Panel", "E2E 2D Canvas"),
+                    )
+                    == [],
+                    timeout=6.0,
+                    interval=0.15,
+                    description="declarative Bottom, Right, and 2D Canvas page tabs rendered",
+                )
+
+                # 3. Select Bottom panel tab and verify rendered table cell.
+                bottom_tab = find_first(session.frame, role="page tab", name="E2E Bottom Panel", max_depth=12)
+                self.assertIsNotNone(bottom_tab)
+                invoke_action(bottom_tab)
+                wait_for(
+                    lambda: any(
+                        "bottom_val_ok" in _safe_node_name(c)
+                        for c in find_all(session.frame, role="table cell", max_depth=12)
+                    ),
+                    timeout=5.0,
+                    interval=0.15,
+                    description="'bottom_val_ok' row rendered in E2E Bottom Panel",
+                )
+
+                # 4. Verify Right-rail panel ('Plugin Panels' dock -> 'E2E Right Panel') rendered table cell.
+                right_tab = find_first(session.frame, role="page tab", name="E2E Right Panel", max_depth=12)
+                self.assertIsNotNone(right_tab)
+                invoke_action(right_tab)
+                wait_for(
+                    lambda: any(
+                        "right_val_ok" in _safe_node_name(c)
+                        for c in find_all(session.frame, role="table cell", max_depth=12)
+                    ),
+                    timeout=5.0,
+                    interval=0.15,
+                    description="'right_val_ok' row rendered in E2E Right Panel",
+                )
+
+                # 5. Select 2D Canvas tab and verify non-zero rendered widget geometry.
+                canvas_tab = find_first(session.frame, role="page tab", name="E2E 2D Canvas", max_depth=12)
+                self.assertIsNotNone(canvas_tab)
+                invoke_action(canvas_tab)
+                time.sleep(0.25)
+                cext = canvas_tab.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                self.assertGreater(int(cext.width), 0, "E2E 2D Canvas tab has zero width")
+                self.assertGreater(int(cext.height), 0, "E2E 2D Canvas tab has zero height")
+
+                # 6. Verify status bar segment 'E2E-SURF-SEG' rendered.
+                wait_for(
+                    lambda: any("E2E-SURF-SEG" in t for t in _read_status_bar_texts(session.frame)),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="plugin status bar segment 'E2E-SURF-SEG' rendered",
+                )
+
+                # 7. Execute Tools -> Plugins -> 'E2E Surface Action' and assert live log + status segment update!
+                mb = find_first(session.frame, role="menu bar", max_depth=3)
+                self.assertIsNotNone(mb)
+                tools_menu = find_first(mb, role="menu item", name="Tools", max_depth=2)
+                self.assertIsNotNone(tools_menu)
+                plugins_sub = find_first(tools_menu, role="menu item", name="Plugins", max_depth=4)
+                self.assertIsNotNone(plugins_sub)
+                surf_act = find_first(plugins_sub, role="menu item", name="E2E Surface Action", max_depth=5)
+                self.assertIsNotNone(surf_act, "Tools -> Plugins missing 'E2E Surface Action' command")
+                self.assertTrue(is_enabled(surf_act), "'E2E Surface Action' command must be enabled")
+                invoke_action(surf_act)
+
+                wait_for(
+                    lambda: "MENU_CMD_CLICKED|ok=1" in event_log.read_text(encoding="utf-8"),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="Tools -> Plugins -> E2E Surface Action callback executed",
+                )
+                wait_for(
+                    lambda: any("E2E-SURF-RAN" in t for t in _read_status_bar_texts(session.frame)),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="status bar segment updated to 'E2E-SURF-RAN' after command execution",
+                )
+                _assert_frame_responsive(session.frame)
 
 
 if __name__ == "__main__":

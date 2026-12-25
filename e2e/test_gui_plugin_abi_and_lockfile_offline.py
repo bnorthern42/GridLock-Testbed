@@ -23,11 +23,16 @@ from e2e.test_gui_plugin_abi_and_lockfile import (  # noqa: E402
     PLUGIN_ABI_V21_VERSION,
     assert_lua_sandbox_probe_safe,
     build_abi_probe_c_source,
+    build_gnu_unique_probe_cpp_source,
+    create_local_c99_git_plugin_repo,
     discover_native_plugins,
+    parse_lockfile_entries,
     parse_lua_sandbox_probe_line,
     parse_verify_plugin_result,
+    tamper_lockfile_sha256,
     verify_lockfile_entry,
     write_infinite_loop_lua,
+    write_raw_lua_plugin_fixture,
     write_sandbox_escape_lua,
     write_trusted_lua_canary,
     write_untrusted_gl_sandbox_probe_lua,
@@ -266,6 +271,57 @@ class PluginAbiAndLockfileOfflineTests(unittest.TestCase):
         self.assertIn("/tmp/e2e_ctor_sentinel.txt", src)
         self.assertIn("0x00020001u", src)
         self.assertIn("gridlock_plugin_init(", src)
+
+    def test_tamper_lockfile_sha256_and_parse_lockfile_entries(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_tamper_lock_") as td:
+            lock_path = Path(td) / "plugins-lock.toml"
+            orig_sha = "a" * 64
+            fake_sha = "0" * 64
+            lock_path.write_text(
+                '# GridLock Plugin Lockfile\n\n'
+                '[[plugins]]\n'
+                'repo = "file:///tmp/e2e_c99_git_plug"\n'
+                'scope = "global"\n'
+                'ref = "main"\n'
+                'commit_sha = "1111111111111111111111111111111111111111"\n'
+                'binary_name = "libe2e_c99_git_plug.so"\n'
+                f'binary_sha256 = "{orig_sha}"\n',
+                encoding="utf-8",
+            )
+            entries_before = parse_lockfile_entries(lock_path)
+            self.assertEqual(len(entries_before), 1)
+            self.assertEqual(entries_before[0]["binary_sha256"], orig_sha)
+
+            returned_orig = tamper_lockfile_sha256(lock_path, "libe2e_c99_git_plug.so", fake_sha256=fake_sha)
+            self.assertEqual(returned_orig, orig_sha)
+            entries_after = parse_lockfile_entries(lock_path)
+            self.assertEqual(entries_after[0]["binary_sha256"], fake_sha)
+
+            with self.assertRaises(KeyError):
+                tamper_lockfile_sha256(lock_path, "libnonexistent.so", fake_sha256=fake_sha)
+
+    def test_create_local_c99_git_repo_raw_lua_and_gnu_unique_fixtures(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_inst_fix_") as td:
+            root = Path(td)
+            repo_dir = root / "e2e_git_c99_plug"
+            log_path = root / "c99_lifecycle.log"
+            src_c = create_local_c99_git_plugin_repo(repo_dir, log_path)
+            self.assertTrue(src_c.is_file())
+            self.assertTrue((repo_dir / ".git").is_dir())
+            c_text = src_c.read_text(encoding="utf-8")
+            self.assertIn("gridlock_plugin_init", c_text)
+            self.assertIn("SHUTDOWN|ok=1", c_text)
+            self.assertIn(str(log_path.resolve()), c_text)
+
+            raw_lua = write_raw_lua_plugin_fixture(root, filename="e2e_raw_plug.lua")
+            self.assertTrue(raw_lua.is_file())
+            self.assertEqual(raw_lua.suffix, ".lua")
+            self.assertIn("gl.api.log", raw_lua.read_text(encoding="utf-8"))
+
+            cpp_src = build_gnu_unique_probe_cpp_source("org.gridlock.e2e_gnu_unique", "E2E GNU Unique Probe")
+            self.assertIn("template", cpp_src)
+            self.assertIn("gridlock_plugin_init", cpp_src)
+            self.assertIn("org.gridlock.e2e_gnu_unique", cpp_src)
 
 
 if __name__ == "__main__":

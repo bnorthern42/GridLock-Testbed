@@ -28,6 +28,7 @@ from e2e.pyatspi_harness import (  # noqa: E402
     invoke_action,
     is_checked,
     is_enabled,
+    set_text,
     wait_for,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
@@ -794,10 +795,263 @@ def _init_disposable_git_repo(repo_dir: Path) -> None:
         ["git", "config", "user.name", "GridLock E2E"],
         ["git", "add", "README.txt"],
         ["git", "commit", "-q", "-m", "init"],
+        ["git", "branch", "-M", "main"],
     ):
         proc = subprocess.run(cmd, cwd=str(repo_dir), env=env, capture_output=True, text=True, shell=False, timeout=15)
         if proc.returncode != 0:
             raise RuntimeError(f"git command failed ({cmd}): {proc.stderr or proc.stdout}")
+
+
+def parse_lockfile_entries(lockfile_path: str | Path) -> list[dict[str, Any]]:
+    """Parse [[plugins]] entries from plugins-lock.toml."""
+    path = Path(lockfile_path)
+    if not path.is_file():
+        return []
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    raw = data.get("plugins")
+    if not isinstance(raw, list):
+        return []
+    return [dict(item) for item in raw if isinstance(item, dict)]
+
+
+def tamper_lockfile_sha256(
+    lockfile_path: str | Path,
+    binary_name: str,
+    *,
+    fake_sha256: str = "0" * 64,
+) -> str:
+    """Replace binary_sha256 for binary_name in plugins-lock.toml and return the original digest."""
+    path = Path(lockfile_path)
+    text = path.read_text(encoding="utf-8")
+    entries = parse_lockfile_entries(path)
+    target_orig: str | None = None
+    for item in entries:
+        if str(item.get("binary_name", "")).strip() == binary_name:
+            target_orig = str(item.get("binary_sha256", "")).strip()
+            break
+    if not target_orig:
+        raise KeyError(f"binary_name '{binary_name}' not found in {path}")
+    if target_orig == fake_sha256:
+        raise ValueError(f"fake_sha256 matches existing digest for '{binary_name}'")
+
+    # Split by [[plugins]] sections so replacement works regardless of key order or single/double TOML quotes.
+    sections = re.split(r"(?m)(?=^\[\[plugins\]\]\s*$)", text)
+    name_pat = re.compile(r'binary_name\s*=\s*["\']' + re.escape(binary_name) + r'["\']')
+    sha_pat = re.compile(r'(binary_sha256\s*=\s*["\'])' + re.escape(target_orig) + r'(["\'])')
+    replaced = 0
+    for idx, sec in enumerate(sections):
+        if name_pat.search(sec):
+            new_sec, n = sha_pat.subn(rf"\g<1>{fake_sha256}\g<2>", sec, count=1)
+            if n == 1:
+                sections[idx] = new_sec
+                replaced += 1
+                break
+    if replaced != 1:
+        raise ValueError(f"Failed to replace binary_sha256 for '{binary_name}' in {path}")
+    atomic_write_text(path, "".join(sections))
+    return target_orig
+
+
+def write_raw_lua_plugin_fixture(
+    tmp_dir: str | Path,
+    *,
+    filename: str = "e2e_raw_plug.lua",
+    marker_path: str | Path | None = None,
+) -> Path:
+    """Write a standalone raw .lua plugin file for PluginSettingsPage file:/// installation."""
+    out_dir = Path(tmp_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "-- Disposable raw .lua plugin fixture for PluginSettingsPage install verification.",
+        'if gl and gl.api and gl.api.log then gl.api.log("info", "e2e_raw_lua_plug:loaded") end',
+    ]
+    if marker_path is not None:
+        esc = str(Path(marker_path).resolve()).replace("\\", "\\\\").replace('"', '\\"')
+        lines.extend(
+            [
+                f'local _f = io and io.open and io.open("{esc}", "a")',
+                'if _f then _f:write("RAW_LUA_LOADED\\n"); _f:close() end',
+            ]
+        )
+    return atomic_write_text(out_dir / filename, "\n".join(lines) + "\n")
+
+
+def create_local_c99_git_plugin_repo(
+    repo_dir: str | Path,
+    log_path: str | Path,
+    *,
+    plugin_id: str = "org.gridlock.e2e_git_c99",
+    plugin_name: str = "E2E Git C99 Plugin",
+) -> Path:
+    """Create a disposable local git repo (branch 'main') containing a strict C99 ABI v2.1+ plugin with shutdown log."""
+    repo = Path(repo_dir)
+    _init_disposable_git_repo(repo)
+    esc_log = str(Path(log_path).resolve()).replace("\\", "\\\\").replace('"', '\\"')
+    esc_id = plugin_id.replace("\\", "\\\\").replace('"', '\\"')
+    esc_name = plugin_name.replace("\\", "\\\\").replace('"', '\\"')
+    src = f"""/* Disposable pure-C99 GridLock ABI v2.1+ plugin for PluginInstaller, lockfile, and hot-reload tests. */
+#include "gridlock/plugin_api.h"
+
+#include <stdio.h>
+
+static void e2e_append_log(const char* line) {{
+  FILE* f = fopen("{esc_log}", "a");
+  if (f != NULL) {{
+    (void)fputs(line, f);
+    (void)fputc('\\n', f);
+    (void)fflush(f);
+    (void)fclose(f);
+  }}
+}}
+
+static void GRIDLOCK_CALL e2e_shutdown(void* plugin_ctx, const gridlock_host_api_t* host) {{
+  (void)plugin_ctx;
+  (void)host;
+  e2e_append_log("SHUTDOWN|ok=1");
+}}
+
+GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
+    const gridlock_host_api_t* host,
+    gridlock_plugin_descriptor_t* out_desc) {{
+  if (host == NULL || out_desc == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  if (GRIDLOCK_API_VERSION_MAJOR(host->api_version) != 2u ||
+      host->struct_size < (uint32_t)sizeof(gridlock_host_api_t)) {{
+    return GRIDLOCK_ERR_ABI_MISMATCH;
+  }}
+  e2e_append_log("INIT|ok=1");
+  out_desc->api_version =
+      (host->api_version < GRIDLOCK_PLUGIN_API_VERSION) ? host->api_version : GRIDLOCK_PLUGIN_API_VERSION;
+  out_desc->struct_size = (uint32_t)sizeof(gridlock_plugin_descriptor_t);
+  out_desc->reserved_flags = 0u;
+  out_desc->plugin_id_utf8 = "{esc_id}";
+  out_desc->plugin_name_utf8 = "{esc_name}";
+  out_desc->plugin_version_utf8 = "1.0.0";
+  out_desc->description_utf8 = "Disposable C99 plugin built via PluginInstaller from local file:// git repo.";
+  out_desc->shutdown = &e2e_shutdown;
+  return GRIDLOCK_OK;
+}}
+"""
+    src_path = atomic_write_text(repo / "e2e_git_c99_plug.c", src)
+    env = dict(os.environ)
+    env["GIT_PAGER"] = "cat"
+    for cmd in (
+        ["git", "add", "e2e_git_c99_plug.c"],
+        ["git", "commit", "-q", "-m", "add c99 plugin source"],
+    ):
+        proc = subprocess.run(cmd, cwd=str(repo), env=env, capture_output=True, text=True, shell=False, timeout=15)
+        if proc.returncode != 0:
+            raise RuntimeError(f"git command failed ({cmd}): {proc.stderr or proc.stdout}")
+    return src_path
+
+
+def build_gnu_unique_probe_cpp_source(
+    plugin_id: str = "org.gridlock.e2e_gnu_unique",
+    plugin_name: str = "E2E GNU Unique Probe",
+) -> str:
+    """Return C++ plugin source whose template static data member emits an ELF STB_GNU_UNIQUE ('u') symbol."""
+    esc_id = plugin_id.replace("\\", "\\\\").replace('"', '\\"')
+    esc_name = plugin_name.replace("\\", "\\\\").replace('"', '\\"')
+    return f"""// Disposable C++ probe exporting a template static member (STB_GNU_UNIQUE 'u' under GCC/glibc).
+#include "gridlock/plugin_api.h"
+
+template <typename T>
+struct E2eGnuUniqueAnchor {{
+  static T counter;
+}};
+
+template <typename T>
+T E2eGnuUniqueAnchor<T>::counter = 42;
+
+extern "C" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
+    const gridlock_host_api_t* host,
+    gridlock_plugin_descriptor_t* out_desc) {{
+  if (host == nullptr || out_desc == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+  if (GRIDLOCK_API_VERSION_MAJOR(host->api_version) != 2u ||
+      host->struct_size < static_cast<uint32_t>(sizeof(gridlock_host_api_t))) {{
+    return GRIDLOCK_ERR_ABI_MISMATCH;
+  }}
+  E2eGnuUniqueAnchor<int>::counter += 1;
+  out_desc->api_version =
+      (host->api_version < GRIDLOCK_PLUGIN_API_VERSION) ? host->api_version : GRIDLOCK_PLUGIN_API_VERSION;
+  out_desc->struct_size = static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t));
+  out_desc->reserved_flags = 0u;
+  out_desc->plugin_id_utf8 = "{esc_id}";
+  out_desc->plugin_name_utf8 = "{esc_name}";
+  out_desc->plugin_version_utf8 = "1.0.0";
+  out_desc->description_utf8 = "Probe exporting STB_GNU_UNIQUE symbol for restart-banner E2E verification.";
+  return GRIDLOCK_OK;
+}}
+"""
+
+
+def _copy_plugin_so(src: Path, dst_dir: Path) -> Path:
+    dst = dst_dir / src.name
+    shutil.copy2(src, dst)
+    dst.chmod(0o755)
+    return dst
+
+
+def _find_gridlock_include_dir(gridlock_root: Path) -> Path | None:
+    for cand in (gridlock_root / "include", REPO_ROOT.parent / "Gridlock" / "include"):
+        if (cand / "gridlock" / "plugin_api.h").is_file():
+            return cand.resolve()
+    return None
+
+
+def _compile_gnu_unique_probe_so(so_path: Path, inc_dir: Path) -> Path:
+    cxx = shutil.which("g++") or shutil.which("c++")
+    if not cxx:
+        raise unittest.SkipTest("No C++ compiler (g++/c++) found to compile STB_GNU_UNIQUE probe")
+    src_path = so_path.with_suffix(".cpp")
+    src_path.write_text(build_gnu_unique_probe_cpp_source(), encoding="utf-8")
+    proc = subprocess.run(
+        [cxx, "-std=c++23", "-shared", "-fPIC", "-O0", "-g", f"-I{inc_dir}", str(src_path), "-o", str(so_path)],
+        capture_output=True,
+        text=True,
+        shell=False,
+        timeout=20,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(f"Failed compiling STB_GNU_UNIQUE C++ probe: {proc.stderr or proc.stdout}")
+    so_path.chmod(0o755)
+    return so_path
+
+
+def _install_from_git_tab_via_ui(dialog: Any, repo_url: str, *, git_ref: str = "") -> None:
+    """Switch to Preferences -> Plugins -> Install from Git, fill repo/ref fields, and click Install."""
+    install_tab = find_first(dialog, role="page tab", name="Install from Git", max_depth=14)
+    if install_tab is None:
+        raise AssertionError("Missing 'Install from Git' tab in Preferences -> Plugins")
+    invoke_action(install_tab)
+    wait_for(
+        lambda: (
+            (b := find_first(dialog, role="button", name="Install", max_depth=14)) is not None
+            and "showing" in get_state_names(b)
+            and is_enabled(b)
+        ),
+        timeout=10.0,
+        interval=0.15,
+        description="'Install' button ready on Install from Git tab",
+    )
+
+    showing_edits = [
+        e
+        for e in find_all(dialog, role="text", max_depth=14)
+        if "showing" in get_state_names(e)
+        and "editable" in get_state_names(e)
+        and "read-only" not in get_state_names(e)
+        and "multi-line" not in get_state_names(e)
+    ]
+    if len(showing_edits) < 2:
+        raise AssertionError(
+            f"Expected >= 2 editable single-line inputs (repo URL, ref) on Install from Git tab, got {len(showing_edits)}"
+        )
+    set_text(showing_edits[0], repo_url)
+    set_text(showing_edits[1], git_ref)
+    time.sleep(0.15)
+    if not _click_dialog_button(dialog, r"^Install$"):
+        raise AssertionError("Missing or disabled 'Install' button on Install from Git tab")
 
 
 def _resolve_gridlock_root_from_bin(gridlock_bin: str) -> Path:
@@ -828,8 +1082,28 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
         if not resolved:
             raise unittest.SkipTest("GridLock binary not found (set GRIDLOCK_BIN or build ../Gridlock)")
         cls.gridlock_bin = str(resolved)
-        cls.gridlock_root = _resolve_gridlock_root_from_bin(cls.gridlock_bin)
-        cls.discovered = discover_native_plugins(cls.gridlock_root)
+        env_raw = os.environ.get("GRIDLOCK_BIN", "").strip()
+        raw_bin = Path(env_raw) if env_raw else Path(cls.gridlock_bin)
+        if not raw_bin.is_absolute():
+            raw_bin = Path.cwd() / raw_bin
+        if raw_bin.parent.name in ("bazel-bin", "build-cmake", "build"):
+            cls.gridlock_root = raw_bin.parent.parent.resolve()
+        else:
+            sibling = (REPO_ROOT.parent / "Gridlock").resolve()
+            cls.gridlock_root = sibling if sibling.is_dir() else _resolve_gridlock_root_from_bin(cls.gridlock_bin)
+
+        discovered = discover_native_plugins(cls.gridlock_root)
+        # Prefer co-built plugins sitting directly alongside the resolved binary (e.g. Bazel execroot bin/).
+        bin_dir = Path(cls.gridlock_bin).parent
+        for plugin_name in NATIVE_PLUGIN_PATTERNS:
+            co_built = bin_dir / plugin_name
+            if co_built.is_file():
+                discovered[plugin_name] = co_built.resolve()
+            elif discovered.get(plugin_name) is not None:
+                v = run_verify_plugin_cli(cls.gridlock_bin, discovered[plugin_name])
+                if not v.get("passed"):
+                    discovered[plugin_name] = None
+        cls.discovered = discovered
         cls._prev_qpa = os.environ.get("QT_QPA_PLATFORM")
         if os.environ.get("DISPLAY"):
             os.environ["QT_QPA_PLATFORM"] = "xcb"
@@ -863,7 +1137,7 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
             (ws_dir / "hello.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
 
             for key, so_path in built.items():
-                shutil.copy2(so_path, plugins_dir / so_path.name)
+                _copy_plugin_so(so_path, plugins_dir)
 
             with GridLockSession(
                 gridlock_bin=self.gridlock_bin,
@@ -1115,7 +1389,7 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
                 (cfg_trusted / "plugins").mkdir(parents=True, exist_ok=True)
                 (ws_trusted / ".gridlock").mkdir(parents=True, exist_ok=True)
                 (ws_trusted / "app.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
-                shutil.copy2(lua_so, cfg_trusted / "plugins" / lua_so.name)
+                _copy_plugin_so(lua_so, cfg_trusted / "plugins")
 
                 canary_file = root / "trusted_lua_canary.txt"
                 init_lua_path, init_lua_sha = write_trusted_lua_canary(
@@ -1165,7 +1439,7 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
                 (cfg_untrusted / "plugins").mkdir(parents=True, exist_ok=True)
                 (ws_untrusted / ".gridlock").mkdir(parents=True, exist_ok=True)
                 (ws_untrusted / "app.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
-                shutil.copy2(lua_so, cfg_untrusted / "plugins" / lua_so.name)
+                _copy_plugin_so(lua_so, cfg_untrusted / "plugins")
                 atomic_write_text(
                     cfg_untrusted / "config.toml",
                     "schema_version = 1\n\n[plugins]\ntrusted_workspaces = []\n",
@@ -1265,7 +1539,7 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
             (ws_dir / "app.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
 
             if lua_so is not None:
-                shutil.copy2(lua_so, plugins_dir / lua_so.name)
+                _copy_plugin_so(lua_so, plugins_dir)
 
             atomic_write_text(cfg_dir / "config.toml", "schema_version = 1\n\n[plugins]\ntrusted_workspaces = []\n")
 
@@ -1337,8 +1611,7 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
             ws_dir.mkdir(parents=True, exist_ok=True)
             (ws_dir / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
 
-            installed_so = plugins_dir / lua_so.name
-            shutil.copy2(lua_so, installed_so)
+            installed_so = _copy_plugin_so(lua_so, plugins_dir)
             sha256_hex = hashlib.sha256(installed_so.read_bytes()).hexdigest().lower()
 
             # Seed declarative plugins.toml & pinned plugins-lock.toml inside isolated --config-dir.
@@ -1635,6 +1908,361 @@ class PluginAbiAndLockfileLiveTests(unittest.TestCase):
                 }
             )
             print("\n" + format_plugin_abi_report(rows))
+
+    def test_06_installer_raw_lua_and_git_c99_lockfile_hot_reload_and_gnu_unique(self) -> None:
+        """Install raw .lua and local file:// Git C99 plugins via PluginSettingsPage, verify lockfile, hot-reload shutdown, and STB_GNU_UNIQUE banner."""
+        inc_dir = _find_gridlock_include_dir(self.gridlock_root)
+        if inc_dir is None:
+            self.skipTest(f"GridLock include/gridlock/plugin_api.h not found under {self.gridlock_root}")
+        if not (shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")):
+            self.skipTest("No C compiler (cc/gcc/clang) found for PluginInstaller C99 build")
+
+        prev_inc = os.environ.get("GRIDLOCK_INCLUDE_DIR")
+        os.environ["GRIDLOCK_INCLUDE_DIR"] = str(inc_dir)
+        rows: list[dict[str, Any]] = []
+        try:
+            with tempfile.TemporaryDirectory(prefix="gl_plug_inst_t021_") as td:
+                root = Path(td)
+                cfg_dir = root / "cfg"
+                ws_dir = root / "ws"
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+                ws_dir.mkdir(parents=True, exist_ok=True)
+                (ws_dir / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+
+                raw_lua_src = write_raw_lua_plugin_fixture(root / "raw_src", filename="e2e_raw_plug.lua")
+                c99_log = root / "c99_git_lifecycle.log"
+                c99_repo = root / "e2e_git_c99_plug"
+                create_local_c99_git_plugin_repo(c99_repo, c99_log)
+
+                manifest_path = cfg_dir / "plugins.toml"
+                lockfile_path = cfg_dir / "plugins-lock.toml"
+                installed_lua = cfg_dir / "plugins" / "e2e_raw_plug" / "init.lua"
+                installed_c99 = cfg_dir / "plugins" / "libe2e_git_c99_plug.so"
+
+                with GridLockSession(
+                    gridlock_bin=self.gridlock_bin,
+                    workspace=ws_dir,
+                    extra_args=["--config-dir", str(cfg_dir)],
+                    timeout=18.0,
+                ) as session:
+                    initial_pid = session.pid
+                    _assert_frame_responsive(session.frame)
+
+                    dialog, helper = _select_preferences_plugins_page(session)
+                    try:
+                        # 1. Install local file:// Git C99 plugin via PluginSettingsPage -> Install from Git.
+                        _install_from_git_tab_via_ui(dialog, f"file://{c99_repo.resolve()}", git_ref="main")
+                        wait_for(
+                            lambda: installed_c99.is_file()
+                            and any(
+                                e.get("binary_name") == installed_c99.name
+                                for e in parse_lockfile_entries(lockfile_path)
+                            ),
+                            timeout=25.0,
+                            interval=0.25,
+                            description="PluginSettingsPage file:// Git C99 compile + plugins-lock.toml entry",
+                        )
+                        c99_sha = hashlib.sha256(installed_c99.read_bytes()).hexdigest().lower()
+                        lock_entries = parse_lockfile_entries(lockfile_path)
+                        c99_lock = next(
+                            (e for e in lock_entries if e.get("binary_name") == installed_c99.name),
+                            None,
+                        )
+                        self.assertIsNotNone(c99_lock, f"Missing C99 entry in plugins-lock.toml: {lock_entries}")
+                        assert c99_lock is not None
+                        self.assertEqual(c99_lock.get("binary_sha256"), c99_sha)
+                        self.assertTrue(
+                            verify_lockfile_entry(manifest_path, f"file://{c99_repo.resolve()}", True),
+                            f"Expected C99 git repo recorded in {manifest_path}",
+                        )
+                        rows.append(
+                            {
+                                "check": "install_git_c99_via_ui",
+                                "details": f"libe2e_git_c99_plug.so + plugins-lock.toml sha={c99_sha[:10]}...",
+                                "status": "PASS",
+                            }
+                        )
+
+                        # 2. Install disposable raw .lua plugin via PluginSettingsPage -> Install from Git.
+                        _install_from_git_tab_via_ui(dialog, f"file://{raw_lua_src.resolve()}", git_ref="")
+                        wait_for(
+                            lambda: installed_lua.is_file()
+                            and any(
+                                "e2e_raw_plug" in str(e.get("binary_name", ""))
+                                for e in parse_lockfile_entries(lockfile_path)
+                            ),
+                            timeout=12.0,
+                            interval=0.2,
+                            description="PluginSettingsPage raw .lua install + plugins.toml + plugins-lock.toml",
+                        )
+                        raw_sha = hashlib.sha256(installed_lua.read_bytes()).hexdigest().lower()
+                        lock_entries2 = parse_lockfile_entries(lockfile_path)
+                        lua_lock = next(
+                            (e for e in lock_entries2 if "e2e_raw_plug" in str(e.get("binary_name", ""))),
+                            None,
+                        )
+                        self.assertIsNotNone(lua_lock, f"Missing raw .lua entry in plugins-lock.toml: {lock_entries2}")
+                        assert lua_lock is not None
+                        self.assertEqual(lua_lock.get("binary_sha256"), raw_sha)
+                        rows.append(
+                            {
+                                "check": "install_raw_lua_via_ui",
+                                "details": f"plugins.toml + plugins-lock.toml sha={raw_sha[:10]}...",
+                                "status": "PASS",
+                            }
+                        )
+
+                        # 3. Hot-reload without restarting GridLock and verify plugin INIT + SHUTDOWN hooks run.
+                        inst_tab = find_first(dialog, role="page tab", name="Installed", max_depth=14)
+                        self.assertIsNotNone(inst_tab, "Missing 'Installed' tab in Preferences -> Plugins")
+                        invoke_action(inst_tab)
+                        time.sleep(0.25)
+
+                        reloaded1 = _click_dialog_button(dialog, r"Hot-Reload\s+Now") or _click_dialog_button(
+                            dialog, r"Reload\s*/\s*Recompile"
+                        )
+                        self.assertTrue(reloaded1, "Expected Hot-Reload Now or Reload / Recompile button")
+                        wait_for(
+                            lambda: c99_log.is_file() and "INIT|ok=1" in c99_log.read_text(encoding="utf-8"),
+                            timeout=6.0,
+                            interval=0.15,
+                            description="C99 plugin INIT fired on live hot-reload without restarting GridLock",
+                        )
+                    finally:
+                        _dismiss_dialogs(session.app, session.frame)
+                        _finish_helper(helper)
+
+                    # Trigger second hot-reload (via Tools -> Plugins -> Reload Plugins if exposed, else Reload / Recompile)
+                    # and assert shutdown() runs in-place while GridLock keeps the exact same PID.
+                    mb = find_first(session.frame, role="menu bar", max_depth=3)
+                    tools_menu = find_first(mb, role="menu item", name="Tools", max_depth=2) if mb else None
+                    reload_plugins_item = (
+                        find_first(tools_menu, role="menu item", name="Reload Plugins", max_depth=5)
+                        if tools_menu is not None
+                        else None
+                    )
+                    if reload_plugins_item is not None and is_enabled(reload_plugins_item):
+                        invoke_action(reload_plugins_item)
+                    else:
+                        dlg2, h2 = _select_preferences_plugins_page(session)
+                        try:
+                            clicked = _click_dialog_button(dlg2, r"Reload\s*/\s*Recompile")
+                            self.assertTrue(clicked, "Expected Reload / Recompile button for hot-reload shutdown test")
+                        finally:
+                            _dismiss_dialogs(session.app, session.frame)
+                            _finish_helper(h2)
+
+                    wait_for(
+                        lambda: c99_log.is_file() and "SHUTDOWN|ok=1" in c99_log.read_text(encoding="utf-8"),
+                        timeout=6.0,
+                        interval=0.15,
+                        description="C99 plugin shutdown hook invoked on hot-reload without restart",
+                    )
+                    self.assertEqual(session.pid, initial_pid, "GridLock PID must stay unchanged during hot-reload")
+                    _assert_frame_responsive(session.frame)
+                    rows.append(
+                        {
+                            "check": "hot_reload_shutdown_no_restart",
+                            "details": "INIT + SHUTDOWN ran in-place; PID unchanged",
+                            "status": "PASS",
+                        }
+                    )
+
+                # 4. STB_GNU_UNIQUE plugin restart banner check.
+                cfg_gnu = root / "cfg_gnu_unique"
+                plug_gnu = cfg_gnu / "plugins"
+                plug_gnu.mkdir(parents=True, exist_ok=True)
+                gnu_so = _compile_gnu_unique_probe_so(plug_gnu / "libe2e_gnu_unique.so", inc_dir)
+                nm = shutil.which("nm")
+                has_u_sym = True
+                if nm:
+                    nm_proc = subprocess.run(
+                        [nm, "-D", "--defined-only", str(gnu_so)],
+                        capture_output=True,
+                        text=True,
+                        shell=False,
+                        timeout=10,
+                        check=False,
+                    )
+                    has_u_sym = any(
+                        len(ln.split()) >= 2 and ln.split()[1] == "u" for ln in nm_proc.stdout.splitlines()
+                    )
+                if not has_u_sym and self.discovered.get("libgridlock_lua.so") is not None:
+                    gnu_so.unlink(missing_ok=True)
+                    _copy_plugin_so(self.discovered["libgridlock_lua.so"], plug_gnu)  # type: ignore[arg-type]
+                    has_u_sym = True
+
+                if has_u_sym:
+                    with GridLockSession(
+                        gridlock_bin=self.gridlock_bin,
+                        workspace=ws_dir,
+                        extra_args=["--config-dir", str(cfg_gnu)],
+                        timeout=15.0,
+                    ) as session:
+                        _assert_frame_responsive(session.frame)
+                        dialog, helper = _select_preferences_plugins_page(session)
+                        try:
+                            # Stage a toggle + Apply so the restart banner ("Hot-Reload Now") becomes visible.
+                            self.assertTrue(
+                                _toggle_plugin_global_checkbox_via_ui(dialog, pid=session.pid),
+                                "Failed to toggle STB_GNU_UNIQUE plugin checkbox to trigger restart banner",
+                            )
+                            self.assertTrue(_click_dialog_button(dialog, r"^Apply$"), "Expected enabled Apply button")
+                            wait_for(
+                                lambda: (
+                                    (b := find_first(dialog, role="button", name="Hot-Reload Now", max_depth=14))
+                                    is not None
+                                    and "showing" in get_state_names(b)
+                                ),
+                                timeout=5.0,
+                                interval=0.1,
+                                description="Hot-Reload Now banner button visible after staging change",
+                            )
+                            self.assertTrue(
+                                _click_dialog_button(dialog, r"^Hot-Reload Now$"),
+                                "Failed clicking Hot-Reload Now on STB_GNU_UNIQUE banner",
+                            )
+                            wait_for(
+                                lambda: any(
+                                    "STB_GNU_UNIQUE" in t for t in _collect_plugins_table_texts(dialog)
+                                ),
+                                timeout=5.0,
+                                interval=0.1,
+                                description="STB_GNU_UNIQUE restart warning banner displayed after Hot-Reload Now",
+                            )
+                            restart_btn = find_first(dialog, role="button", name="Restart GridLock Now", max_depth=14)
+                            self.assertIsNotNone(restart_btn, "Expected 'Restart GridLock Now' button in banner")
+                            self.assertIn("showing", get_state_names(restart_btn))
+                        finally:
+                            _dismiss_dialogs(session.app, session.frame)
+                            _finish_helper(helper)
+                        _assert_frame_responsive(session.frame)
+                    rows.append(
+                        {
+                            "check": "stb_gnu_unique_restart_banner",
+                            "details": "Hot-Reload Now surfaced STB_GNU_UNIQUE + Restart GridLock Now banner",
+                            "status": "PASS",
+                        }
+                    )
+                else:
+                    rows.append(
+                        {
+                            "check": "stb_gnu_unique_restart_banner",
+                            "details": "SKIP (compiler did not emit STB_GNU_UNIQUE 'u' symbol)",
+                            "status": "SKIP",
+                        }
+                    )
+                print("\n" + format_plugin_abi_report(rows))
+        finally:
+            if prev_inc is None:
+                os.environ.pop("GRIDLOCK_INCLUDE_DIR", None)
+            else:
+                os.environ["GRIDLOCK_INCLUDE_DIR"] = prev_inc
+
+    def test_07_lockfile_sha256_tamper_rejected_or_warned_on_load(self) -> None:
+        """Tamper binary_sha256 in plugins-lock.toml and assert GridLock rejects or warns cleanly on load."""
+        inc_dir = _find_gridlock_include_dir(self.gridlock_root)
+        if inc_dir is None:
+            self.skipTest(f"GridLock include/gridlock/plugin_api.h not found under {self.gridlock_root}")
+        if not (shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")):
+            self.skipTest("No C compiler (cc/gcc/clang) found for lockfile tamper test")
+
+        prev_inc = os.environ.get("GRIDLOCK_INCLUDE_DIR")
+        os.environ["GRIDLOCK_INCLUDE_DIR"] = str(inc_dir)
+        try:
+            with tempfile.TemporaryDirectory(prefix="gl_plug_tamper_") as td:
+                root = Path(td)
+                cfg_dir = root / "cfg"
+                ws_dir = root / "ws"
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+                ws_dir.mkdir(parents=True, exist_ok=True)
+                (ws_dir / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+
+                c99_log = root / "lockcheck_lifecycle.log"
+                c99_repo = root / "e2e_lockcheck_c99"
+                probe_name = "E2E Lockfile Check Probe"
+                create_local_c99_git_plugin_repo(
+                    c99_repo,
+                    c99_log,
+                    plugin_id="org.gridlock.e2e_lockcheck_c99",
+                    plugin_name=probe_name,
+                )
+                lockfile_path = cfg_dir / "plugins-lock.toml"
+                installed_so = cfg_dir / "plugins" / "libe2e_lockcheck_c99.so"
+
+                # Phase A: Install cleanly via PluginSettingsPage so GridLock generates authentic plugins-lock.toml.
+                with GridLockSession(
+                    gridlock_bin=self.gridlock_bin,
+                    workspace=ws_dir,
+                    extra_args=["--config-dir", str(cfg_dir)],
+                    timeout=18.0,
+                ) as session:
+                    dialog, helper = _select_preferences_plugins_page(session)
+                    try:
+                        _install_from_git_tab_via_ui(dialog, f"file://{c99_repo.resolve()}", git_ref="main")
+                        wait_for(
+                            lambda: installed_so.is_file()
+                            and any(
+                                e.get("binary_name") == installed_so.name
+                                for e in parse_lockfile_entries(lockfile_path)
+                            ),
+                            timeout=25.0,
+                            interval=0.25,
+                            description="initial authentic C99 plugin install and lockfile generation",
+                        )
+                    finally:
+                        _dismiss_dialogs(session.app, session.frame)
+                        _finish_helper(helper)
+
+                # Phase B: Tamper binary_sha256 in plugins-lock.toml and clear lifecycle log.
+                tamper_lockfile_sha256(lockfile_path, installed_so.name, fake_sha256="0" * 64)
+                c99_log.unlink(missing_ok=True)
+
+                # Phase C: Relaunch and assert GridLock rejects OR warns cleanly on load.
+                with GridLockSession(
+                    gridlock_bin=self.gridlock_bin,
+                    workspace=ws_dir,
+                    extra_args=["--config-dir", str(cfg_dir)],
+                    timeout=15.0,
+                ) as session:
+                    time.sleep(0.8)
+                    _assert_frame_responsive(session.frame)
+                    dialog, helper = _select_preferences_plugins_page(session)
+                    try:
+                        showing_texts = [
+                            _safe_node_name(n).strip()
+                            for n in find_all(dialog, max_depth=14)
+                            if _safe_node_role(n).lower() in ("table cell", "label")
+                            and "showing" in get_state_names(n)
+                            and _safe_node_name(n).strip()
+                        ]
+                    finally:
+                        _dismiss_dialogs(session.app, session.frame)
+                        _finish_helper(helper)
+
+                    non_title_texts = [t for t in showing_texts if t != probe_name]
+                    joined = " | ".join(non_title_texts)
+                    plugin_ran = c99_log.is_file() and "INIT|ok=1" in c99_log.read_text(encoding="utf-8")
+                    tamper_warning_present = bool(
+                        re.search(
+                            r"sha[-_ ]?256|checksum|tamper|mismatch|integrity|lockfile\s+(error|warning|mismatch)|rejected",
+                            joined,
+                            re.IGNORECASE,
+                        )
+                    )
+                    reported_loaded = "Loaded" in non_title_texts
+                    self.assertTrue(
+                        (not plugin_ran and not reported_loaded) or tamper_warning_present,
+                        "UPSTREAM SECURITY GAP (PluginManager.cpp:559-615): GridLock loaded libe2e_lockcheck_c99.so "
+                        "silently without rejection or warning after binary_sha256 in plugins-lock.toml was tampered "
+                        f"to all-zeroes (plugin_ran={plugin_ran}, reported_loaded={reported_loaded}, "
+                        f"showing_plugins_texts={showing_texts})",
+                    )
+        finally:
+            if prev_inc is None:
+                os.environ.pop("GRIDLOCK_INCLUDE_DIR", None)
+            else:
+                os.environ["GRIDLOCK_INCLUDE_DIR"] = prev_inc
 
 
 if __name__ == "__main__":

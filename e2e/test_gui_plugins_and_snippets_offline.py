@@ -15,9 +15,11 @@ if str(REPO_ROOT) not in sys.path:
 from e2e.test_gui_plugins_and_snippets import (  # noqa: E402
     create_temp_lua_workspace,
     detect_hot_reload_banner,
+    verify_declarative_surface_markers,
     verify_plugins_menu_accessible,
     verify_snippet_expansion_result,
     verify_snippet_in_toml,
+    write_declarative_ui_surfaces_c99_source,
 )
 
 
@@ -143,6 +145,45 @@ class TestGuiPluginsAndSnippetsOffline(unittest.TestCase):
 
         self.assertTrue(verify_snippet_expansion_result("int main() {\n  int e2e_expanded_var = 4242;\n}\n", "e2e_expanded_var = 4242"))
         self.assertFalse(verify_snippet_expansion_result("int main() { return 0; }\n", "e2e_expanded_var = 4242"))
+
+    def test_declarative_ui_surfaces_probe_generator_and_marker_verifier(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-surf-c99-") as tmp:
+            root = Path(tmp)
+            event_log = root / "surface_events.log"
+            src_path = write_declarative_ui_surfaces_c99_source(root, event_log)
+            self.assertTrue(src_path.is_file())
+            src = src_path.read_text(encoding="utf-8")
+            for needle in (
+                "GRIDLOCK_PANEL_DOCK_BOTTOM",
+                "GRIDLOCK_PANEL_DOCK_RIGHT",
+                "GRIDLOCK_PANEL_DOCK_POPUP",
+                "GRIDLOCK_PANEL_CANVAS",
+                "canvas_submit_commands",
+                "canvas_blit_scalar_grid",
+                "set_status_segment",
+                "register_command",
+                "E2E Bottom Panel",
+                "E2E Right Panel",
+                "E2E Popup Panel",
+                "E2E 2D Canvas",
+                "E2E-SURF-SEG",
+                "E2E Surface Action",
+                "MENU_CMD_CLICKED|ok=1",
+                str(event_log.resolve()),
+            ):
+                self.assertIn(needle, src, f"Declarative UI surface C99 probe missing '{needle}'")
+
+        missing_none = verify_declarative_surface_markers(
+            ["E2E Bottom Panel", "E2E Right Panel", "E2E Popup Panel", "E2E 2D Canvas", "E2E-SURF-SEG"],
+            ("E2E Bottom Panel", "E2E Right Panel", "E2E Popup Panel", "E2E 2D Canvas", "E2E-SURF-SEG"),
+        )
+        self.assertEqual(missing_none, [])
+
+        missing_two = verify_declarative_surface_markers(
+            ["E2E Bottom Panel", "E2E-SURF-SEG"],
+            ("E2E Bottom Panel", "E2E Right Panel", "E2E Popup Panel"),
+        )
+        self.assertEqual(missing_two, ["E2E Right Panel", "E2E Popup Panel"])
 
 
 if __name__ == "__main__":
