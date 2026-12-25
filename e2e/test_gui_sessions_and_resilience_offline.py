@@ -16,6 +16,9 @@ from e2e.test_gui_sessions_and_resilience import (  # noqa: E402
     detect_child_orphans,
     find_visible_dialog,
     prepare_corrupt_config_dir,
+    prepare_corrupt_config_toml_dir,
+    prepare_corrupt_state_toml_dir,
+    verify_restored_session_docks,
     verify_session_file_created,
     walk_and_trigger_menu,
 )
@@ -183,6 +186,46 @@ class TestGuiSessionsAndResilienceOffline(unittest.TestCase):
         with self.assertRaises(TimeoutError) as ctx:
             walk_and_trigger_menu(menu_bar, ("File", "Never Appears"), step_timeout=0.08, interval=0.01)
         self.assertIn("Never Appears", str(ctx.exception))
+
+    def test_prepare_corrupt_config_toml_and_state_toml_dirs(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-corrupt-toml-") as tmp:
+            root = Path(tmp)
+            cfg_dir = prepare_corrupt_config_toml_dir(root / "bad_config")
+            config_toml = cfg_dir / "config.toml"
+            self.assertTrue(config_toml.is_file())
+            self.assertIn("broken", config_toml.read_text(encoding="utf-8").lower())
+
+            state_cfg_dir = prepare_corrupt_state_toml_dir(root / "bad_state")
+            state_toml = state_cfg_dir / "state" / "state.toml"
+            self.assertTrue(state_toml.is_file())
+            self.assertIn("corrupt", state_toml.read_text(encoding="utf-8").lower())
+
+    def test_verify_restored_session_docks_checks_breakpoint_and_watch(self) -> None:
+        ok, msg = verify_restored_session_docks(
+            ["[fn] main", "All"],
+            ["argc", "<not running>"],
+            expected_bp="main",
+            expected_watch="argc",
+        )
+        self.assertTrue(ok, msg)
+
+        ok_no_bp, msg_no_bp = verify_restored_session_docks(
+            [],
+            ["argc"],
+            expected_bp="main",
+            expected_watch="argc",
+        )
+        self.assertFalse(ok_no_bp)
+        self.assertIn("main", msg_no_bp)
+
+        ok_no_watch, msg_no_watch = verify_restored_session_docks(
+            ["[fn] main"],
+            [],
+            expected_bp="main",
+            expected_watch="argc",
+        )
+        self.assertFalse(ok_no_watch)
+        self.assertIn("argc", msg_no_watch)
 
 
 if __name__ == "__main__":

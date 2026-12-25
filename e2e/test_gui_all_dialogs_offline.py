@@ -12,9 +12,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.test_gui_all_dialogs import (  # noqa: E402
+    collect_dialog_label_texts,
     count_interactive_controls,
+    detect_validation_error_text,
     find_dismiss_button,
     format_dialog_coverage_report,
+    verify_setting_cancel_vs_persist,
 )
 
 
@@ -162,6 +165,55 @@ class TestGuiAllDialogsOffline(unittest.TestCase):
         self.assertIn("closed", table)
         self.assertIn("File -> Project Settings...", table)
         self.assertIn("Help -> About GridLock", table)
+
+    def test_verify_setting_cancel_vs_persist_detects_rollback_and_persistence(self) -> None:
+        ok, reason = verify_setting_cancel_vs_persist(
+            initial=False,
+            after_cancel=False,
+            expected_changed=True,
+            after_restart=True,
+        )
+        self.assertTrue(ok, reason)
+
+        ok_cancel_fail, reason_cancel = verify_setting_cancel_vs_persist(
+            initial=False,
+            after_cancel=True,
+            expected_changed=True,
+            after_restart=True,
+        )
+        self.assertFalse(ok_cancel_fail)
+        self.assertIn("cancel", reason_cancel.lower())
+
+        ok_persist_fail, reason_persist = verify_setting_cancel_vs_persist(
+            initial=False,
+            after_cancel=False,
+            expected_changed=True,
+            after_restart=False,
+        )
+        self.assertFalse(ok_persist_fail)
+        self.assertIn("restart", reason_persist.lower())
+
+    def test_detect_validation_error_text_and_collect_dialog_label_texts(self) -> None:
+        dlg = _MockNode(
+            "Programmer's Calculator",
+            "dialog",
+            [
+                _MockNode("HEX", "label"),
+                _MockNode("Invalid HEX input", "label"),
+                _MockNode("Evaluate Expression", "button"),
+            ],
+        )
+        texts = collect_dialog_label_texts(dlg)
+        self.assertIn("Invalid HEX input", texts)
+        err = detect_validation_error_text(texts)
+        self.assertEqual(err, "Invalid HEX input")
+        self.assertIsNone(detect_validation_error_text(["Ready", "64-bit unsigned", "HEX"]))
+        self.assertEqual(
+            detect_validation_error_text(
+                ["Environment", "Invalid variable entry '=bad': variable name before '=' cannot be empty."]
+            ),
+            "Invalid variable entry '=bad': variable name before '=' cannot be empty.",
+        )
 
 
 if __name__ == "__main__":

@@ -52,6 +52,78 @@ def prepare_corrupt_config_dir(tmp_dir: str | Path) -> Path:
     return cfg_dir
 
 
+def prepare_corrupt_config_toml_dir(tmp_dir: str | Path) -> Path:
+    """Create an isolated config directory containing a syntactically malformed config.toml."""
+    cfg_dir = Path(tmp_dir).resolve()
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / "config.toml").write_text(
+        "[appearance\nbroken_key = {{{ not valid toml\n",
+        encoding="utf-8",
+    )
+    return cfg_dir
+
+
+def prepare_corrupt_state_toml_dir(tmp_dir: str | Path) -> Path:
+    """Create an isolated config directory containing a syntactically malformed state/state.toml."""
+    cfg_dir = Path(tmp_dir).resolve()
+    state_dir = cfg_dir / "state"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "state.toml").write_text(
+        "[window\ncorrupt_state = [[[ invalid toml\n",
+        encoding="utf-8",
+    )
+    return cfg_dir
+
+
+def verify_restored_session_docks(
+    bp_texts: Sequence[str],
+    watch_texts: Sequence[str],
+    *,
+    expected_bp: str = "main",
+    expected_watch: str = "argc",
+) -> tuple[bool, str]:
+    """Verify that expected_bp appears in Breakpoints dock items and expected_watch in Watch dock items."""
+    bp_clean = [str(t or "").strip() for t in bp_texts if str(t or "").strip()]
+    watch_clean = [str(t or "").strip() for t in watch_texts if str(t or "").strip()]
+    bp_ok = any(expected_bp in t for t in bp_clean)
+    watch_ok = any(expected_watch in t for t in watch_clean)
+    missing: list[str] = []
+    if not bp_ok:
+        missing.append(f"breakpoint '{expected_bp}' missing from Breakpoints dock (got {bp_clean!r})")
+    if not watch_ok:
+        missing.append(f"watch '{expected_watch}' missing from Watch dock (got {watch_clean!r})")
+    if missing:
+        return False, "; ".join(missing)
+    return True, ""
+
+
+def _safe_query_text(node: Any) -> str:
+    try:
+        txt = node.queryText()
+        if txt is not None:
+            return str(txt.getText(0, -1) or "")
+    except Exception:
+        pass
+    return ""
+
+
+def _collect_container_item_texts(container: Any, *, max_depth: int = 6) -> list[str]:
+    """Collect visible/accessible item strings from table cells, tree items, and column headers."""
+    if container is None:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for node in find_all(container, max_depth=max_depth):
+        role = _safe_role_name(node)
+        if role not in ("table cell", "tree item", "table column header", "list item", "label"):
+            continue
+        for candidate in (_safe_node_name(node).strip(), _safe_query_text(node).strip()):
+            if candidate and candidate not in seen:
+                seen.add(candidate)
+                out.append(candidate)
+    return out
+
+
 def verify_session_file_created(path: str | Path) -> bool:
     """Return True iff path exists as a regular file with non-zero byte size."""
     p = Path(path)
@@ -326,6 +398,14 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 self.assertIsNotNone(bp_add)
                 set_text(bp_edit, "main")
                 invoke_action(bp_add, "Press")
+                bp_tree = find_first(bp_panel, role="tree", name="Breakpoints list", max_depth=6)
+                self.assertIsNotNone(bp_tree, "Breakpoints list tree not found in Phase A")
+                wait_for(
+                    lambda: any("main" in t for t in _collect_container_item_texts(bp_tree)),
+                    timeout=4.0,
+                    interval=0.1,
+                    description="'main' breakpoint added in Phase A",
+                )
 
                 watch_panel = find_first(session.frame, role="panel", name="Watch", max_depth=3)
                 watch_edit = find_first(watch_panel, role="text", name="Watch expression", max_depth=6)
@@ -334,6 +414,14 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 self.assertIsNotNone(watch_add)
                 set_text(watch_edit, "argc")
                 invoke_action(watch_add, "Press")
+                watch_table = find_first(watch_panel, role="table", name="Watch expressions", max_depth=6)
+                self.assertIsNotNone(watch_table, "Watch expressions table not found in Phase A")
+                wait_for(
+                    lambda: any("argc" in t for t in _collect_container_item_texts(watch_table)),
+                    timeout=4.0,
+                    interval=0.1,
+                    description="'argc' watch expression added in Phase A",
+                )
 
                 # Verify File -> Save Session As... & File -> Load Session... exist and are enabled
                 mb = find_first(session.frame, role="menu bar", max_depth=3)
@@ -462,11 +550,13 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
             assert saved_session_path is not None
             self.assertTrue(verify_session_file_created(saved_session_path))
 
-            # Phase B: Launch fresh GridLockSession with same isolated config-dir & reload saved session
+            # Phase B: Launch fresh GridLockSession with same isolated config-dir & reload saved session.
+            # Use --session=<name> so Qt6 QGuiApplication does not intercept space-separated "--session <name>"
+            # as its X11/XSMP session-restoration flag before CliParser::process(app) runs.
             with GridLockSession(
                 gridlock_bin=gridlock_bin,
                 workspace=ws_dir,
-                extra_args=["--config-dir", str(cfg_dir), "--session", snapshot_name],
+                extra_args=["--config-dir", str(cfg_dir), f"--session={snapshot_name}"],
                 timeout=15.0,
                 artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
             ) as reloaded:
@@ -476,12 +566,81 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                     0,
                     "Unexpected modal dialog hang after session reload",
                 )
+
+                # Explicitly assert main breakpoint and argc watch expression restored in their docks
+                bp_panel_b = find_first(reloaded.frame, role="panel", name="Breakpoints", max_depth=3)
+                self.assertIsNotNone(bp_panel_b, "Breakpoints dock panel missing after --session reload")
+                bp_tree_b = find_first(bp_panel_b, role="tree", name="Breakpoints list", max_depth=6)
+                self.assertIsNotNone(bp_tree_b, "Breakpoints list tree missing after --session reload")
+
+                watch_panel_b = find_first(reloaded.frame, role="panel", name="Watch", max_depth=3)
+                self.assertIsNotNone(watch_panel_b, "Watch dock panel missing after --session reload")
+                watch_table_b = find_first(watch_panel_b, role="table", name="Watch expressions", max_depth=6)
+                self.assertIsNotNone(watch_table_b, "Watch expressions table missing after --session reload")
+
+                def _check_restored() -> tuple[list[str], list[str]] | None:
+                    bps = _collect_container_item_texts(bp_tree_b)
+                    watches = _collect_container_item_texts(watch_table_b)
+                    ok, _ = verify_restored_session_docks(
+                        bps, watches, expected_bp="main", expected_watch="argc"
+                    )
+                    return (bps, watches) if ok else None
+
+                try:
+                    wait_for(
+                        _check_restored,
+                        timeout=6.0,
+                        interval=0.15,
+                        description="restored 'main' breakpoint and 'argc' watch expression",
+                    )
+                except TimeoutError:
+                    bps_now = _collect_container_item_texts(bp_tree_b)
+                    watches_now = _collect_container_item_texts(watch_table_b)
+                    ok, reason = verify_restored_session_docks(
+                        bps_now, watches_now, expected_bp="main", expected_watch="argc"
+                    )
+                    self.assertTrue(ok, f"Session restore check failed: {reason}")
+
+                # Expand File -> Recent Sessions and click a real recent-session entry
                 mb = find_first(reloaded.frame, role="menu bar", max_depth=3)
                 file_menu = find_first(mb, role="menu item", name="File", max_depth=2)
+                self.assertIsNotNone(file_menu, "File menu not found")
                 recent_menu = find_first(file_menu, role="menu item", name="Recent Sessions", max_depth=5)
                 if recent_menu is None:
                     recent_menu = find_first(file_menu, role="menu", name="Recent Sessions", max_depth=5)
                 self.assertIsNotNone(recent_menu, "File -> Recent Sessions submenu not found")
+
+                try:
+                    invoke_action(file_menu)
+                    time.sleep(0.1)
+                    invoke_action(recent_menu)
+                except Exception:
+                    pass
+
+                def _find_clickable_recent_item() -> Any | None:
+                    for item in find_all(recent_menu, role="menu item", max_depth=4):
+                        nm = _safe_node_name(item).strip()
+                        low = nm.lower()
+                        if not nm or low in (
+                            "recent sessions",
+                            "(no recent sessions)",
+                            "clear recent sessions",
+                        ):
+                            continue
+                        if is_enabled(item):
+                            return item
+                    return None
+
+                recent_entry = wait_for(
+                    _find_clickable_recent_item,
+                    timeout=4.0,
+                    interval=0.1,
+                    description="enabled entry inside File -> Recent Sessions",
+                )
+                invoke_action(recent_entry)
+                time.sleep(0.35)
+                _dismiss_dialogs(reloaded.app, reloaded.frame)
+                _assert_frame_responsive(reloaded.frame)
 
                 # Verify File -> Load Session... dialog opens and dismisses cleanly if in-app
                 load_helper = _trigger_menu_subprocess(reloaded.pid, "File", "Load Session...")
@@ -562,6 +721,48 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
             ) as session:
                 self.assertIsNone(session.proc.poll(), "GridLock crashed on empty workspace")
+                _assert_frame_responsive(session.frame)
+
+        leaked = detect_child_orphans(before_pids, _snapshot_child_pids())
+        self.assertEqual(leaked, [], f"Leaked child processes detected: {leaked}")
+
+    def test_03_corrupt_config_toml_and_state_toml_startup(self) -> None:
+        """Verify GridLock recovers cleanly at startup from corrupt config.toml and corrupt state.toml."""
+        gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
+        assert gridlock_bin is not None
+        before_pids = _snapshot_child_pids()
+
+        with tempfile.TemporaryDirectory(prefix="gridlock-corrupt-toml-") as tmp:
+            tmp_path = Path(tmp)
+
+            # 1. Corrupt config.toml under isolated --config-dir
+            corrupt_config_dir = prepare_corrupt_config_toml_dir(tmp_path / "cfg_bad_config")
+            ws_a = tmp_path / "ws_bad_config"
+            ws_a.mkdir(parents=True, exist_ok=True)
+            with GridLockSession(
+                gridlock_bin=gridlock_bin,
+                workspace=ws_a,
+                extra_args=["--config-dir", str(corrupt_config_dir)],
+                timeout=15.0,
+                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+            ) as session:
+                self.assertIsNone(session.proc.poll(), "GridLock crashed on corrupt config.toml")
+                _dismiss_dialogs(session.app, session.frame)
+                _assert_frame_responsive(session.frame)
+
+            # 2. Corrupt state.toml under isolated --config-dir/state/state.toml
+            corrupt_state_dir = prepare_corrupt_state_toml_dir(tmp_path / "cfg_bad_state")
+            ws_b = tmp_path / "ws_bad_state"
+            ws_b.mkdir(parents=True, exist_ok=True)
+            with GridLockSession(
+                gridlock_bin=gridlock_bin,
+                workspace=ws_b,
+                extra_args=["--config-dir", str(corrupt_state_dir)],
+                timeout=15.0,
+                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+            ) as session:
+                self.assertIsNone(session.proc.poll(), "GridLock crashed on corrupt state.toml")
+                _dismiss_dialogs(session.app, session.frame)
                 _assert_frame_responsive(session.frame)
 
         leaked = detect_child_orphans(before_pids, _snapshot_child_pids())
