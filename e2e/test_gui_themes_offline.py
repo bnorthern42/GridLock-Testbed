@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -13,15 +14,24 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.test_gui_themes import (  # noqa: E402
+    COLOR_SCHEME_MODE_CASES,
+    HIDDEN_BUILTIN_THEMES,
+    LEGACY_ALIAS_EXPECTED_SWATCHES,
+    LEGACY_THEME_ALIASES,
     THEME_OCR_ANCHORS,
+    WCAG_AA_MIN_RATIO,
+    _write_theme_config,
     audit_qss_widget_wcag,
     check_contrast_stats,
     compute_pixel_crop_wcag,
     evaluate_theme_ocr,
+    find_compiled_qss_for_theme_or_alias,
     find_compiled_qss_path,
+    find_legacy_theme_artifacts,
     format_theme_report,
     hex_to_rgb,
     relative_luminance,
+    require_pillow_for_crop_audit,
     resolve_theme_id,
     slugify_theme_name,
     wcag_contrast_ratio,
@@ -190,12 +200,114 @@ class TestGuiThemesOffline(unittest.TestCase):
             self.assertIn("[appearance.palette_overrides.gridlock_slate]", txt)
             self.assertIn('accent = "#ffaa00"', txt)
 
-            # Supports both XDG-separated cfg/cache/acss and legacy cfg/acss
+            # Only XDG-separated cfg/cache/acss is accepted (legacy cfg/acss is rejected)
+            legacy_qss = cfg / "acss" / "gridlock_slate-0.18.1.qss"
+            legacy_qss.parent.mkdir(parents=True, exist_ok=True)
+            legacy_qss.write_text("QLineEdit { color: #f5f7fa; background: #101820; }\n", encoding="utf-8")
+            self.assertIsNone(find_compiled_qss_path(cfg, "gridlock_slate"))
+
             qss_file = cfg / "cache" / "acss" / "gridlock_slate-0.18.1.qss"
             qss_file.parent.mkdir(parents=True, exist_ok=True)
             qss_file.write_text("QLineEdit { color: #f5f7fa; background: #101820; }\n", encoding="utf-8")
             found = find_compiled_qss_path(cfg, "gridlock_slate")
             self.assertEqual(found, qss_file)
+
+    def test_write_theme_config_writes_canonical_schema_v1_only_without_legacy_files(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-theme-canon-") as tmp:
+            cfg = Path(tmp) / "cfg"
+            ws = Path(tmp) / "ws"
+            out = _write_theme_config(cfg, ws, "solarized_dark", color_scheme_mode="dark")
+            self.assertEqual(out, cfg / "config.toml")
+            self.assertTrue(out.is_file())
+
+            parsed = tomllib.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(parsed.get("schema_version"), 1)
+            self.assertEqual(parsed.get("appearance", {}).get("theme"), "solarized_dark")
+            self.assertEqual(parsed.get("appearance", {}).get("color_scheme_mode"), "dark")
+
+            # Legacy deleted config files must NEVER be created by _write_theme_config
+            self.assertFalse((cfg / "workstation.conf").exists())
+            self.assertFalse((cfg / "debugger.conf").exists())
+            self.assertFalse((ws / ".gridlock" / "workspace.toml").exists())
+            self.assertEqual(find_legacy_theme_artifacts(cfg, ws), [])
+
+    def test_find_legacy_theme_artifacts_flags_workstation_conf_and_legacy_acss_dir(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-theme-legacy-") as tmp:
+            cfg = Path(tmp) / "cfg"
+            ws = Path(tmp) / "ws"
+            cfg.mkdir(parents=True)
+            ws.mkdir(parents=True)
+            self.assertEqual(find_legacy_theme_artifacts(cfg, ws), [])
+
+            (cfg / "workstation.conf").write_text("[appearance]\ntheme=dark_teal\n", encoding="utf-8")
+            (cfg / "acss").mkdir()
+            (ws / ".gridlock").mkdir()
+            (ws / ".gridlock" / "workstation.conf").write_text("legacy\n", encoding="utf-8")
+
+            found = find_legacy_theme_artifacts(cfg, ws)
+            self.assertEqual(len(found), 3)
+            self.assertTrue(any(p.endswith("cfg/workstation.conf") for p in found))
+            self.assertTrue(any(p.endswith("cfg/acss") for p in found))
+            self.assertTrue(any(p.endswith(".gridlock/workstation.conf") for p in found))
+
+    def test_hidden_builtin_themes_and_legacy_aliases_registry_and_qss_lookup(self) -> None:
+        self.assertEqual(
+            set(HIDDEN_BUILTIN_THEMES),
+            {
+                "gridlock_obsidian",
+                "gridlock_cobalt",
+                "monokai_pro",
+                "solarized_dark",
+                "terminal_amber",
+                "github_light",
+                "paper_nord",
+            },
+        )
+        self.assertEqual(
+            LEGACY_THEME_ALIASES,
+            {
+                "obsidian_teal": "dark_teal",
+                "dracula": "dracula_dark",
+                "bluloco": "bluloco_dark",
+                "adwaita": "adwaita_dark",
+            },
+        )
+        self.assertEqual(set(LEGACY_ALIAS_EXPECTED_SWATCHES.keys()), set(LEGACY_THEME_ALIASES.keys()))
+
+        # Mismatched color_scheme_mode pairs must be covered explicitly
+        self.assertIn(("dark", "solarized_light"), COLOR_SCHEME_MODE_CASES)
+        self.assertIn(("light", "gridlock_slate"), COLOR_SCHEME_MODE_CASES)
+
+        with tempfile.TemporaryDirectory(prefix="gridlock-alias-qss-") as tmp:
+            cfg = Path(tmp) / "cfg"
+            acss = cfg / "cache" / "acss"
+            acss.mkdir(parents=True)
+            alias_qss = acss / "obsidian_teal-0.18.1.qss"
+            alias_qss.write_text(
+                "/* #11161a #00d2b4 */\n"
+                "QLineEdit { background-color: #11161a; color: #d8e6eb; }\n"
+                "QTreeView { background: #11161a; color: #d8e6eb; "
+                "selection-background-color: #00d2b4; selection-color: #11161a; }\n",
+                encoding="utf-8",
+            )
+            matched = find_compiled_qss_for_theme_or_alias(cfg, "obsidian_teal", "dark_teal")
+            self.assertEqual(matched, alias_qss)
+            audit = audit_qss_widget_wcag(alias_qss.read_text(encoding="utf-8"), min_ratio=WCAG_AA_MIN_RATIO)
+            self.assertTrue(audit["ok"], audit)
+            self.assertGreaterEqual(audit["min_ratio"], WCAG_AA_MIN_RATIO)
+
+    def test_require_pillow_for_crop_audit_never_silently_passes_when_missing(self) -> None:
+        def _missing_import(_name: str) -> object:
+            raise ImportError("No module named 'PIL'")
+
+        with self.assertRaises(unittest.SkipTest):
+            require_pillow_for_crop_audit(require_strict=False, import_fn=_missing_import)
+
+        with self.assertRaises(AssertionError):
+            require_pillow_for_crop_audit(require_strict=True, import_fn=_missing_import)
+
+        # Succeeds cleanly when PIL.Image import succeeds
+        require_pillow_for_crop_audit(require_strict=True, import_fn=lambda _name: object())
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import shutil
@@ -11,7 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 E2E_DIR = Path(__file__).resolve().parent
 REPO_ROOT = E2E_DIR.parent
@@ -86,6 +87,55 @@ DISPLAY_NAME_TO_THEME_ID: dict[str, str] = {
     "github light (light)": "github_light",
     "paper nord (light)": "paper_nord",
 }
+
+HIDDEN_BUILTIN_THEMES: tuple[str, ...] = (
+    "gridlock_obsidian",
+    "gridlock_cobalt",
+    "monokai_pro",
+    "solarized_dark",
+    "terminal_amber",
+    "github_light",
+    "paper_nord",
+)
+
+LEGACY_THEME_ALIASES: dict[str, str] = {
+    "obsidian_teal": "dark_teal",
+    "dracula": "dracula_dark",
+    "bluloco": "bluloco_dark",
+    "adwaita": "adwaita_dark",
+}
+
+LEGACY_ALIAS_EXPECTED_SWATCHES: dict[str, tuple[str, ...]] = {
+    "obsidian_teal": ("#11161a", "#00d2b4"),
+    "dracula": ("#282a36", "#bd93f9"),
+    "bluloco": ("#21242b", "#3691ff"),
+    "adwaita": ("#1e1e1e", "#3584e4"),
+}
+
+COLOR_SCHEME_MODE_CASES: tuple[tuple[str, str], ...] = (
+    ("light", "solarized_light"),
+    ("dark", "gridlock_slate"),
+    ("auto", "tokyo_night"),
+    # Mismatched color_scheme_mode overrides: must keep theme polarity and WCAG AA >= 4.5:1
+    ("dark", "solarized_light"),
+    ("light", "gridlock_slate"),
+)
+
+
+def require_pillow_for_crop_audit(
+    *,
+    require_strict: bool = False,
+    import_fn: Callable[[str], Any] | None = None,
+) -> None:
+    """Ensure Pillow is available before running rendered pixel WCAG widget crop checks."""
+    loader = import_fn or importlib.import_module
+    try:
+        loader("PIL.Image")
+    except Exception as exc:
+        msg = f"Pillow (PIL.Image) is required for rendered pixel WCAG widget crop audit: {exc}"
+        if require_strict:
+            raise AssertionError(msg) from exc
+        raise unittest.SkipTest(msg) from exc
 
 
 def slugify_theme_name(name: str) -> str:
@@ -374,14 +424,41 @@ def write_appearance_config_toml(
 
 
 def find_compiled_qss_path(cfg_dir: Path, theme_id: str) -> Path | None:
-    """Locate compiled <theme_id>-*.qss under cfg_dir/cache/acss or legacy cfg_dir/acss."""
-    for acss_dir in (cfg_dir / "cache" / "acss", cfg_dir / "acss"):
-        if not acss_dir.is_dir():
-            continue
-        for p in sorted(acss_dir.glob("*.qss")):
-            if p.name.startswith(f"{theme_id}-") or p.name == f"{theme_id}.qss":
-                return p
+    """Locate compiled <theme_id>-*.qss strictly under cfg_dir/cache/acss."""
+    acss_dir = cfg_dir / "cache" / "acss"
+    if not acss_dir.is_dir():
+        return None
+    for p in sorted(acss_dir.glob("*.qss")):
+        if p.name.startswith(f"{theme_id}-") or p.name == f"{theme_id}.qss":
+            return p
     return None
+
+
+def find_compiled_qss_for_theme_or_alias(
+    cfg_dir: Path,
+    requested_id: str,
+    canonical_id: str | None = None,
+) -> Path | None:
+    """Locate compiled QSS under cfg_dir/cache/acss matching either requested_id or its canonical alias target."""
+    qss = find_compiled_qss_path(cfg_dir, requested_id)
+    if qss is not None:
+        return qss
+    if canonical_id and canonical_id != requested_id:
+        return find_compiled_qss_path(cfg_dir, canonical_id)
+    return None
+
+
+def find_legacy_theme_artifacts(cfg_dir: Path, ws_dir: Path | None = None) -> list[str]:
+    """Return paths of any forbidden legacy artifacts (workstation.conf or non-cache <cfg>/acss/)."""
+    found: list[str] = []
+    for candidate in (cfg_dir / "workstation.conf", cfg_dir / "acss"):
+        if candidate.exists() or candidate.is_symlink():
+            found.append(str(candidate))
+    if ws_dir is not None:
+        ws_conf = ws_dir / ".gridlock" / "workstation.conf"
+        if ws_conf.exists() or ws_conf.is_symlink():
+            found.append(str(ws_conf))
+    return sorted(found)
 
 
 def _enumerate_themes_from_preferences(session: GridLockSession) -> list[str]:
@@ -423,17 +500,22 @@ def _enumerate_themes_from_preferences(session: GridLockSession) -> list[str]:
         _finish_helper(helper)
 
 
-def _write_theme_config(cfg_dir: Path, ws_dir: Path, theme_id: str) -> None:
+def _write_theme_config(
+    cfg_dir: Path,
+    ws_dir: Path,
+    theme_id: str,
+    *,
+    color_scheme_mode: str = "auto",
+    palette_overrides: dict[str, str] | None = None,
+) -> Path:
+    """Write canonical schema_version = 1 config.toml only (zero legacy conf or v0 workspace.toml writes)."""
     cfg_dir.mkdir(parents=True, exist_ok=True)
-    gl_dir = ws_dir / ".gridlock"
-    gl_dir.mkdir(parents=True, exist_ok=True)
-    write_appearance_config_toml(cfg_dir, theme_id=theme_id)
-    ini_body = f"[appearance]\ntheme_id={theme_id}\ntheme={theme_id}\n"
-    (cfg_dir / "workstation.conf").write_text(ini_body, encoding="utf-8")
-    (cfg_dir / "debugger.conf").write_text(ini_body, encoding="utf-8")
-    (gl_dir / "workspace.toml").write_text(
-        f'[appearance]\ntheme_id = "{theme_id}"\n',
-        encoding="utf-8",
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    return write_appearance_config_toml(
+        cfg_dir,
+        theme_id=theme_id,
+        color_scheme_mode=color_scheme_mode,
+        palette_overrides=palette_overrides,
     )
 
 
@@ -441,10 +523,8 @@ def _verify_theme_applied(cfg_dir: Path, theme_id: str) -> tuple[bool, str]:
     qss_path = find_compiled_qss_path(cfg_dir, theme_id)
     if qss_path is not None:
         return True, f"yes ({theme_id})"
-    found_any: list[str] = []
-    for acss_dir in (cfg_dir / "cache" / "acss", cfg_dir / "acss"):
-        if acss_dir.is_dir():
-            found_any.extend(sorted(p.name for p in acss_dir.glob("*.qss")))
+    acss_dir = cfg_dir / "cache" / "acss"
+    found_any = sorted(p.name for p in acss_dir.glob("*.qss")) if acss_dir.is_dir() else []
     return False, f"no (qss={found_any or ['none']})"
 
 
@@ -564,6 +644,7 @@ class TestGuiThemesLive(unittest.TestCase):
 
                         applied_ok, applied_label = _verify_theme_applied(cfg_dir, theme_id)
                         chrome_issues = _verify_core_chrome_visible(sess.frame)
+                        legacy_artifacts = find_legacy_theme_artifacts(cfg_dir, ws_dir)
 
                         qss_wcag_ok = True
                         qss_wcag_note = ""
@@ -611,6 +692,9 @@ class TestGuiThemesLive(unittest.TestCase):
                         if not applied_ok:
                             status = "FAIL (theme not applied)"
                             failures.append(f"{display_name}: theme_id={theme_id} not applied ({applied_label})")
+                        elif legacy_artifacts:
+                            status = "FAIL (legacy artifacts)"
+                            failures.append(f"{display_name}: forbidden legacy artifacts created: {legacy_artifacts}")
                         elif chrome_issues:
                             status = "FAIL (chrome hidden)"
                             failures.append(f"{display_name}: chrome issues: {chrome_issues}")
@@ -659,6 +743,9 @@ class TestGuiThemesLive(unittest.TestCase):
         """Verify WCAG 2.1 contrast on input boxes, tables, selected rows, and diagnostic badges."""
         import pyatspi  # type: ignore[import-not-found]
 
+        require_strict_pillow = os.environ.get("GRIDLOCK_REQUIRE_PILLOW") == "1"
+        require_pillow_for_crop_audit(require_strict=require_strict_pillow)
+
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         tools = detect_capture_and_ocr_tools()
@@ -701,6 +788,12 @@ class TestGuiThemesLive(unittest.TestCase):
                             time.sleep(0.25)
 
                         # 1. Compiled QSS WCAG AA check across input, table, selected_row, item_selected, header
+                        legacy_artifacts = find_legacy_theme_artifacts(cfg_dir, ws_dir)
+                        self.assertEqual(
+                            legacy_artifacts,
+                            [],
+                            f"{theme_id}: forbidden legacy artifacts created: {legacy_artifacts}",
+                        )
                         qss_file = find_compiled_qss_path(cfg_dir, theme_id)
                         self.assertIsNotNone(qss_file, f"Compiled QSS missing for theme '{theme_id}'")
                         assert qss_file is not None
@@ -809,42 +902,56 @@ class TestGuiThemesLive(unittest.TestCase):
 
                         # 3. Capture screenshot and measure rendered pixel WCAG contrast on each widget crop
                         png_path = out_dir / f"wcag_widgets_{theme_id}.png"
-                        cap_ok, _ = _capture_window_screenshot(png_path, wid=wid, tools=tools)
+                        cap_ok, cap_note = _capture_window_screenshot(png_path, wid=wid, tools=tools)
+                        if not cap_ok:
+                            msg = (
+                                f"Screenshot capture unavailable for {theme_id} WCAG widget crop audit "
+                                f"({cap_note})"
+                            )
+                            if require_strict_pillow:
+                                self.fail(msg)
+                            raise unittest.SkipTest(msg)
+
                         crop_scores: dict[str, float] = {}
-                        if cap_ok:
-                            table_hdr = find_first(results_tree, role="table column header", max_depth=4)
-                            widget_nodes: list[tuple[str, Any]] = [
-                                ("input_box", search_edit),
-                                ("results_table", results_tree),
-                                ("table_header", table_hdr),
-                                ("selected_row", match_cell),
-                                ("active_filter_badge", case_btn),
-                                ("diagnostic_badge", diag_badge),
-                            ]
-                            for label, node in widget_nodes:
-                                if node is None:
-                                    continue
-                                try:
-                                    ne = node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                                except Exception:
-                                    continue
-                                rel_box = (
-                                    int(ne.x - fext.x),
-                                    int(ne.y - fext.y),
-                                    int(ne.width),
-                                    int(ne.height),
+                        table_hdr = find_first(results_tree, role="table column header", max_depth=4)
+                        widget_nodes: list[tuple[str, Any]] = [
+                            ("input_box", search_edit),
+                            ("results_table", results_tree),
+                            ("table_header", table_hdr),
+                            ("selected_row", match_cell),
+                            ("active_filter_badge", case_btn),
+                            ("diagnostic_badge", diag_badge),
+                        ]
+                        for label, node in widget_nodes:
+                            if node is None:
+                                continue
+                            try:
+                                ne = node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                            except Exception:
+                                continue
+                            rel_box = (
+                                int(ne.x - fext.x),
+                                int(ne.y - fext.y),
+                                int(ne.width),
+                                int(ne.height),
+                            )
+                            measured = measure_region_wcag_contrast(png_path, rel_box)
+                            if measured is None:
+                                continue
+                            ratio = float(measured["contrast_ratio"])
+                            crop_scores[label] = ratio
+                            if ratio < WCAG_RENDERED_CROP_MIN_RATIO:
+                                failures.append(
+                                    f"{theme_id}/{label}: rendered WCAG contrast {ratio:.2f}:1 "
+                                    f"< {WCAG_RENDERED_CROP_MIN_RATIO:.1f}:1 "
+                                    f"(fg={measured['fg_rgb']} bg={measured['bg_rgb']}, {png_path})"
                                 )
-                                measured = measure_region_wcag_contrast(png_path, rel_box)
-                                if measured is None:
-                                    continue
-                                ratio = float(measured["contrast_ratio"])
-                                crop_scores[label] = ratio
-                                if ratio < WCAG_RENDERED_CROP_MIN_RATIO:
-                                    failures.append(
-                                        f"{theme_id}/{label}: rendered WCAG contrast {ratio:.2f}:1 "
-                                        f"< {WCAG_RENDERED_CROP_MIN_RATIO:.1f}:1 "
-                                        f"(fg={measured['fg_rgb']} bg={measured['bg_rgb']}, {png_path})"
-                                    )
+
+                        self.assertGreaterEqual(
+                            len(crop_scores),
+                            3,
+                            f"{theme_id}: expected >= 3 rendered widget WCAG crop measurements, got {crop_scores}",
+                        )
 
                         report_lines.append(
                             f"  {theme_id:<20} qss_min={qss_audit['min_ratio']:.2f}:1 "
@@ -877,17 +984,12 @@ class TestGuiThemesLive(unittest.TestCase):
             os.environ["QT_QPA_PLATFORM"] = "xcb"
 
         try:
-            # 1. Verify color_scheme_mode variants ('light', 'dark', 'auto') start cleanly with visible chrome
-            for mode, theme_id in (
-                ("light", "solarized_light"),
-                ("dark", "gridlock_slate"),
-                ("auto", "tokyo_night"),
-            ):
-                with tempfile.TemporaryDirectory(prefix=f"gridlock-csm-{mode}-") as tmp:
+            # 1. Verify matched AND mismatched color_scheme_mode overrides start cleanly with WCAG AA QSS
+            for mode, theme_id in COLOR_SCHEME_MODE_CASES:
+                with tempfile.TemporaryDirectory(prefix=f"gridlock-csm-{mode}-{theme_id}-") as tmp:
                     cfg_dir = Path(tmp) / "cfg"
                     ws_dir = Path(tmp) / "ws"
-                    ws_dir.mkdir(parents=True, exist_ok=True)
-                    write_appearance_config_toml(cfg_dir, theme_id=theme_id, color_scheme_mode=mode)
+                    _write_theme_config(cfg_dir, ws_dir, theme_id, color_scheme_mode=mode)
 
                     with GridLockSession(
                         gridlock_bin=gridlock_bin,
@@ -901,11 +1003,29 @@ class TestGuiThemesLive(unittest.TestCase):
                             applied_ok,
                             f"Theme '{theme_id}' failed to apply under color_scheme_mode='{mode}': {applied_label}",
                         )
+                        legacy_artifacts = find_legacy_theme_artifacts(cfg_dir, ws_dir)
+                        self.assertEqual(
+                            legacy_artifacts,
+                            [],
+                            f"Forbidden legacy artifacts created for ({mode}, {theme_id}): {legacy_artifacts}",
+                        )
+                        qss_path = find_compiled_qss_path(cfg_dir, theme_id)
+                        self.assertIsNotNone(qss_path, f"Compiled QSS missing for ({mode}, {theme_id})")
+                        assert qss_path is not None
+                        wcag_audit = audit_qss_widget_wcag(
+                            qss_path.read_text(encoding="utf-8", errors="replace"),
+                            min_ratio=WCAG_AA_MIN_RATIO,
+                        )
+                        self.assertTrue(
+                            wcag_audit["ok"],
+                            f"color_scheme_mode='{mode}' + theme='{theme_id}' failed WCAG AA QSS audit: "
+                            f"{wcag_audit['failures']}",
+                        )
                         chrome_issues = _verify_core_chrome_visible(sess.frame)
                         self.assertEqual(
                             chrome_issues,
                             [],
-                            f"Chrome visibility issues under color_scheme_mode='{mode}': {chrome_issues}",
+                            f"Chrome visibility issues under color_scheme_mode='{mode}' + '{theme_id}': {chrome_issues}",
                         )
 
             # 2. Verify [appearance.palette_overrides.<theme>] applies all 5 custom hex swatches into QSS
@@ -939,6 +1059,12 @@ class TestGuiThemesLive(unittest.TestCase):
                         _resize_x11_window(wid, 1440, 900)
                         time.sleep(0.25)
 
+                    legacy_artifacts = find_legacy_theme_artifacts(cfg_dir, ws_dir)
+                    self.assertEqual(
+                        legacy_artifacts,
+                        [],
+                        f"Forbidden legacy artifacts created with palette_overrides: {legacy_artifacts}",
+                    )
                     qss_path = find_compiled_qss_path(cfg_dir, "gridlock_slate")
                     self.assertIsNotNone(qss_path, "Compiled QSS missing when palette_overrides configured")
                     assert qss_path is not None
@@ -977,6 +1103,106 @@ class TestGuiThemesLive(unittest.TestCase):
                 os.environ.pop("QT_QPA_PLATFORM", None)
             else:
                 os.environ["QT_QPA_PLATFORM"] = prev_qpa
+
+    def test_04_hidden_builtin_themes_and_legacy_aliases_wcag(self) -> None:
+        """Sweep all 7 hidden built-in themes and 4 legacy aliases, asserting QSS WCAG AA >= 4.5:1 and zero legacy files."""
+        gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
+        assert gridlock_bin is not None
+
+        prev_qpa = os.environ.get("QT_QPA_PLATFORM")
+        use_xcb = bool(os.environ.get("DISPLAY") and shutil.which("xdotool"))
+        if use_xcb:
+            os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+        targets: list[tuple[str, str, str | None]] = [
+            (tid, "hidden", None) for tid in HIDDEN_BUILTIN_THEMES
+        ] + [
+            (alias, f"alias->{canonical}", canonical)
+            for alias, canonical in LEGACY_THEME_ALIASES.items()
+        ]
+
+        rows: list[str] = []
+        failures: list[str] = []
+        try:
+            for requested_id, kind, canonical_id in targets:
+                with tempfile.TemporaryDirectory(prefix=f"gridlock-hidden-{requested_id}-") as tmp:
+                    cfg_dir = Path(tmp) / "cfg"
+                    ws_dir = Path(tmp) / "ws"
+                    _write_theme_config(cfg_dir, ws_dir, requested_id)
+
+                    with GridLockSession(
+                        gridlock_bin=gridlock_bin,
+                        workspace=ws_dir,
+                        extra_args=["--config-dir", str(cfg_dir)],
+                        timeout=15.0,
+                        artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                    ) as sess:
+                        legacy_artifacts = find_legacy_theme_artifacts(cfg_dir, ws_dir)
+                        qss_path = find_compiled_qss_for_theme_or_alias(cfg_dir, requested_id, canonical_id)
+                        chrome_issues = _verify_core_chrome_visible(sess.frame)
+
+                        qss_name = qss_path.name if qss_path is not None else "MISSING"
+                        min_wcag = 0.0
+                        status = "PASS"
+
+                        if legacy_artifacts:
+                            status = "FAIL (legacy artifacts)"
+                            failures.append(f"{requested_id} ({kind}): forbidden legacy artifacts: {legacy_artifacts}")
+                        elif qss_path is None:
+                            status = "FAIL (no QSS)"
+                            failures.append(f"{requested_id} ({kind}): compiled QSS missing under cfg/cache/acss/")
+                        elif chrome_issues:
+                            status = "FAIL (chrome hidden)"
+                            failures.append(f"{requested_id} ({kind}): chrome issues: {chrome_issues}")
+                        else:
+                            qss_text = qss_path.read_text(encoding="utf-8", errors="replace")
+                            qss_lower = qss_text.lower()
+                            missing_swatches = [
+                                hx
+                                for hx in LEGACY_ALIAS_EXPECTED_SWATCHES.get(requested_id, ())
+                                if hx.lower() not in qss_lower
+                            ]
+                            wcag_audit = audit_qss_widget_wcag(qss_text, min_ratio=WCAG_AA_MIN_RATIO)
+                            min_wcag = float(wcag_audit["min_ratio"])
+                            if missing_swatches:
+                                status = "FAIL (alias swatches)"
+                                failures.append(
+                                    f"{requested_id} ({kind}): expected canonical swatches {missing_swatches} "
+                                    f"not found in {qss_name}"
+                                )
+                            elif not wcag_audit["ok"]:
+                                status = "FAIL (WCAG QSS)"
+                                failures.append(
+                                    f"{requested_id} ({kind}): WCAG AA (< {WCAG_AA_MIN_RATIO:.1f}:1) failures: "
+                                    f"{wcag_audit['failures']}"
+                                )
+
+                        rows.append(
+                            f"  {requested_id:<20} | {kind:<19} | {qss_name:<30} | {min_wcag:>5.2f}:1 | {status}"
+                        )
+        finally:
+            if prev_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = prev_qpa
+
+        header = (
+            f"  {'theme':<20} | {'kind':<19} | {'qss_file':<30} | {'min_wcag':<7} | status\n"
+            f"  {'-' * 20}-+-{'-' * 19}-+-{'-' * 30}-+-{'-' * 7}-+-{'-' * 16}"
+        )
+        print(
+            "\n[themes_hidden_aliases] Hidden Built-in Themes & Legacy Aliases WCAG AA Audit:\n"
+            + header
+            + "\n"
+            + "\n".join(rows)
+            + "\n",
+            flush=True,
+        )
+        self.assertEqual(
+            failures,
+            [],
+            "Hidden theme / legacy alias audit failed:\n  - " + "\n  - ".join(failures),
+        )
 
 
 if __name__ == "__main__":
