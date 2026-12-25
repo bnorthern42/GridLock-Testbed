@@ -36,6 +36,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
 )
 from e2e.test_gui_git_vcs import (  # noqa: E402
     _read_text_node,
+    _select_git_tab,
     _trigger_vcs_menu_subprocess,
     _wait_dialog,
     _wait_dialog_gone,
@@ -190,12 +191,72 @@ def _trigger_button_subprocess(target_pid: int, button_name: str) -> subprocess.
     )
 
 
-def _pop_out_git_dock(session: GridLockSession) -> Any:
-    """Pop out the Git dock into a full-height window so tables are not clipped inside the compact bottom dock."""
-    pop_git = find_first(session.frame, role="button", name="Pop Out Git", max_depth=14)
-    if pop_git is not None and is_enabled(pop_git):
-        invoke_action(pop_git)
-        time.sleep(0.5)
+def _activate_floating_pane_window(pid: int, pane_title: str) -> None:
+    """Best-effort X11 window raise for a popped-out Git pane window."""
+    xdotool = shutil.which("xdotool")
+    if not xdotool:
+        return
+    try:
+        res = subprocess.run(
+            [xdotool, "search", "--pid", str(pid), "--name", pane_title],
+            capture_output=True,
+            text=True,
+            shell=False,
+            check=False,
+            timeout=5,
+        )
+        wids = [w.strip() for w in res.stdout.splitlines() if w.strip()]
+        if wids:
+            subprocess.run(
+                [xdotool, "windowactivate", "--sync", wids[-1]],
+                capture_output=True,
+                shell=False,
+                check=False,
+                timeout=5,
+            )
+    except Exception:
+        pass
+
+
+def _pop_out_git_dock(session: GridLockSession, pane_title: str = "Git Changes") -> Any:
+    """Pop out the active split Git pane into a full-height window so tables are not clipped."""
+    expected_name = f"Pop Out {pane_title}"
+    pop_btn = wait_for(
+        lambda: (
+            find_first(session.frame, role="button", name=expected_name, max_depth=16)
+            or find_first(
+                session.frame,
+                role="button",
+                name_regex=r"^Pop Out (?:Git |Commit )",
+                max_depth=16,
+            )
+        ),
+        timeout=4.0,
+        interval=0.1,
+        description=f"'{expected_name}' button",
+    )
+    if pop_btn is not None and is_enabled(pop_btn):
+        try:
+            invoke_action(pop_btn, "Press")
+        except LookupError:
+            invoke_action(pop_btn)
+        # Qt6 DetachablePaneHost floating QWidget windows expose AT-SPI2 role 'filler' or 'window'/'frame'.
+        floating = wait_for(
+            lambda: next(
+                (
+                    w
+                    for w in _safe_children(session.app)
+                    if w != session.frame and pane_title.lower() in _safe_node_name(w).lower()
+                ),
+                None,
+            ),
+            timeout=4.0,
+            interval=0.1,
+            description=f"floating Git pane window '{pane_title}'",
+        )
+        if session.pid is not None:
+            _activate_floating_pane_window(session.pid, pane_title)
+        return floating
     return session.app
 
 
@@ -379,9 +440,9 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 sb = find_first(session.frame, role="status bar", max_depth=3)
                 wait_for(lambda: verify_git_status_label(sb, "main"), timeout=8.0, description="GIT: main")
 
-                # Open Staging & Hunks tab and pop out Git dock for full table visibility
-                _trigger_vcs_nonmodal(session.frame, "Open Staging & Hunks")
-                git_root = _pop_out_git_dock(session)
+                # Open Changes & Hunks tab and pop out Git Changes pane for full table visibility
+                _trigger_vcs_nonmodal(session.frame, "Open Changes & Hunks")
+                git_root = _pop_out_git_dock(session, "Git Changes")
                 refresh_btn = wait_for(
                     lambda: find_first(
                         git_root, role="button", name="Refresh Git working tree status", max_depth=18
@@ -474,8 +535,36 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                     description="git diff --cached empty after Unstage File",
                 )
 
-                # Discard changes via GridLock Git Plumbing Inspector (`restore app.c`) -> verify clean status
-                _run_plumbing_command(session, "restore app.c")
+                # Discard changes: prefer a Changes tab Discard button if present, otherwise use
+                # GridLock's Plumbing Inspector (`restore app.c`) when GitStagingTab omits Discard.
+                _select_table_row_containing(git_root, "app.c", table_header="Worktree")
+                discard_btn = find_first(
+                    git_root,
+                    role="button",
+                    name_regex=r"Discard",
+                    max_depth=18,
+                )
+                if discard_btn is not None and is_enabled(discard_btn):
+                    discard_name = _safe_node_name(discard_btn)
+                    h_disc = _trigger_button_subprocess(session.pid, discard_name)
+                    try:
+                        disc_dlg = _find_visible_dialog(session.app, session.frame, r"Discard|Restore")
+                        if disc_dlg is None:
+                            time.sleep(0.3)
+                            disc_dlg = _find_visible_dialog(session.app, session.frame, r"Discard|Restore")
+                        if disc_dlg is not None:
+                            yes_btn = (
+                                find_first(disc_dlg, role="button", name="Yes", max_depth=6)
+                                or find_first(disc_dlg, role="button", name="OK", max_depth=6)
+                            )
+                            if yes_btn is not None:
+                                invoke_action(yes_btn)
+                    finally:
+                        _finish_helper(h_disc)
+                    discard_details = "Changes tab Discard button -> git status --porcelain clean"
+                else:
+                    _run_plumbing_command(session, "restore app.c")
+                    discard_details = "Plumbing restore app.c (no Discard button on Changes tab) -> clean"
                 wait_for(
                     lambda: _run_git(repo, ["status", "--porcelain"]).stdout.strip() == "",
                     timeout=6.0,
@@ -487,6 +576,7 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                     INITIAL_APP_C.replace("return x + 1;", "return x + 42;"),
                     encoding="utf-8",
                 )
+                _activate_floating_pane_window(session.pid, "Git Changes")
                 invoke_action(refresh_btn)
                 _select_table_row_containing(git_root, "app.c", table_header="Worktree")
                 invoke_action(stage_file_btn)
@@ -498,10 +588,13 @@ class GitWorkflowsLiveTests(unittest.TestCase):
 
                 msg_edit = find_first(git_root, role="text", name="Git commit message", max_depth=18)
                 commit_btn = find_first(git_root, role="button", name="Create Git commit", max_depth=18)
-                amend_chk = find_first(git_root, role="check box", name="Amend", max_depth=18)
+                opts_btn = find_first(
+                    git_root,
+                    name="Toggle commit amend, fixup, sign-off, and hook options",
+                    max_depth=18,
+                )
                 self.assertIsNotNone(msg_edit)
                 self.assertIsNotNone(commit_btn)
-                self.assertIsNotNone(amend_chk)
 
                 set_text(msg_edit, "feat: e2e commit via staging tab")
                 invoke_action(commit_btn)
@@ -513,7 +606,14 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 )
                 orig_sha = _run_git(repo, ["rev-parse", "HEAD"]).stdout.strip()
 
-                # Amend commit message
+                # Expand commit Options drawer (collapsed by default) and amend commit message
+                if opts_btn is not None and not is_checked(opts_btn):
+                    invoke_action(opts_btn, "Press")
+                amend_chk = wait_for(
+                    lambda: find_first(git_root, role="check box", name="Amend", max_depth=18),
+                    timeout=4.0,
+                    description="Amend checkbox in commit options drawer",
+                )
                 if not is_checked(amend_chk):
                     invoke_action(amend_chk)
                 wait_for(lambda: is_checked(amend_chk), timeout=3.0, description="Amend checkbox checked")
@@ -550,7 +650,7 @@ class GitWorkflowsLiveTests(unittest.TestCase):
 
             rows = [
                 {"workflow": "hunk_and_file_stage_unstage", "details": "diff preview + cached verified", "status": "PASS"},
-                {"workflow": "discard_changes", "details": "git status --porcelain clean", "status": "PASS"},
+                {"workflow": "discard_changes", "details": discard_details, "status": "PASS"},
                 {"workflow": "commit_and_amend", "details": f"HEAD {orig_sha[:7]} -> {amended_sha[:7]}", "status": "PASS"},
                 {"workflow": "git_blame_gutter_toggle", "details": "Show -> Hide Git Blame verified", "status": "PASS"},
             ]
@@ -575,7 +675,7 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 wait_for(lambda: verify_git_status_label(sb, "main"), timeout=8.0, description="GIT: main")
 
                 _trigger_vcs_nonmodal(session.frame, "Open Branches / Tags / Remotes")
-                git_root = _pop_out_git_dock(session)
+                git_root = _pop_out_git_dock(session, "Git Branches")
                 wait_for(
                     lambda: find_first(git_root, role="button", name="Create new branch", max_depth=18)
                     is not None,
@@ -664,7 +764,7 @@ class GitWorkflowsLiveTests(unittest.TestCase):
             print("\n" + format_git_workflow_report(rows))
 
     def test_03_stash_push_pop_and_worktree_add_remove(self) -> None:
-        """Exercise stash push/pop in Staging tab and worktree add/remove in Worktrees tab."""
+        """Exercise stash push/pop in dedicated Stashes tab and worktree add/remove in Worktrees tab."""
         with tempfile.TemporaryDirectory(prefix="gl_git_wf_03_") as td:
             info = create_disposable_git_repo(td)
             repo = Path(info["repo_dir"])
@@ -686,9 +786,10 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 sb = find_first(session.frame, role="status bar", max_depth=3)
                 wait_for(lambda: verify_git_status_label(sb, "main"), timeout=8.0, description="GIT: main")
 
-                # 1. Stash push & pop in Staging tab (pop out Git dock for full table visibility)
-                _trigger_vcs_nonmodal(session.frame, "Open Staging & Hunks")
-                git_root = _pop_out_git_dock(session)
+                # 1. Open Git dock via Changes & Hunks, then switch explicitly to dedicated Stashes tab
+                _trigger_vcs_nonmodal(session.frame, "Open Changes & Hunks")
+                _select_git_tab(session.frame, "Stashes")
+                git_root = _pop_out_git_dock(session, "Git Stashes")
                 stash_msg = wait_for(
                     lambda: find_first(git_root, role="text", name="Stash message", max_depth=18),
                     timeout=6.0,
@@ -725,9 +826,10 @@ class GitWorkflowsLiveTests(unittest.TestCase):
 
                 # 2. Worktree add & remove in Worktrees & Maintenance tab
                 _trigger_vcs_nonmodal(session.frame, "Open Worktrees & Maintenance")
+                wt_root = _pop_out_git_dock(session, "Git Worktrees")
                 wt_refresh = wait_for(
                     lambda: find_first(
-                        git_root,
+                        wt_root,
                         role="button",
                         name="Refresh worktrees, submodules, LFS, and maintenance status",
                         max_depth=18,
@@ -748,8 +850,9 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 )
 
                 # Refresh Worktrees table and remove the worktree through the UI Remove button + dialog
+                _activate_floating_pane_window(session.pid, "Git Worktrees")
                 invoke_action(wt_refresh)
-                _select_table_row_containing(git_root, "wt_e2e_branch", table_header="Git worktrees table")
+                _select_table_row_containing(wt_root, "wt_e2e_branch", table_header="Git worktrees table")
                 h_rm = _trigger_button_subprocess(session.pid, "Remove selected Git worktree")
                 try:
                     rm_dlg = wait_for(
@@ -800,8 +903,8 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 assert session.pid is not None
                 _assert_frame_responsive(session.frame)
 
-                # Open Staging & Hunks first so async status refresh populates firstConflictedFilePath()
-                _trigger_vcs_nonmodal(session.frame, "Open Staging & Hunks")
+                # Open Changes & Hunks first so async status refresh populates firstConflictedFilePath()
+                _trigger_vcs_nonmodal(session.frame, "Open Changes & Hunks")
                 _select_table_row_containing(session.frame, "conflict.c", table_header="Worktree")
                 wait_for(
                     lambda: (
