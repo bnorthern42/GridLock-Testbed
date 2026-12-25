@@ -13,8 +13,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.test_gui_caliper_reports import (  # noqa: E402
+    classify_docked_caliper_canvas,
+    try_generate_live_caliper_capture,
     verify_caliper_compare_deltas,
     verify_caliper_tab_populated,
+    verify_exported_caliper_csv,
+    verify_exported_png,
     write_sample_caliper_file,
 )
 
@@ -124,6 +128,57 @@ class TestGuiCaliperReportsOffline(unittest.TestCase):
         )
         with self.assertRaises(AssertionError):
             verify_caliper_compare_deltas(no_deltas, ["mpi_halo_exchange", "compute_stencil"])
+
+    def test_classify_docked_caliper_canvas_checks_usable_dimensions(self) -> None:
+        ok = classify_docked_caliper_canvas(820, 180, min_width=240, min_height=80)
+        self.assertEqual(ok["status"], "OK")
+        self.assertTrue(ok["usable"])
+
+        crushed = classify_docked_caliper_canvas(820, 42, min_width=240, min_height=80)
+        self.assertEqual(crushed["status"], "CRUSHED")
+        self.assertFalse(crushed["usable"])
+
+        hidden = classify_docked_caliper_canvas(0, 0, min_width=240, min_height=80)
+        self.assertEqual(hidden["status"], "HIDDEN")
+        self.assertFalse(hidden["usable"])
+
+    def test_verify_exported_caliper_csv_and_png_validate_outputs(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-cali-exp-") as tmp:
+            root = Path(tmp)
+            csv_path = root / "export.csv"
+            csv_path.write_text(
+                "Region,Baseline (ms),Compare (ms)\n"
+                "main/mpi_halo_exchange,425.0,950.0\n"
+                "main/compute_stencil,1875.0,2150.0\n",
+                encoding="utf-8",
+            )
+            ok_csv, msg_csv = verify_exported_caliper_csv(csv_path, ["mpi_halo_exchange", "compute_stencil"])
+            self.assertTrue(ok_csv, msg_csv)
+
+            bad_csv = root / "empty.csv"
+            bad_csv.write_text("Region,Baseline (ms)\n", encoding="utf-8")
+            ok_bad, _ = verify_exported_caliper_csv(bad_csv, ["mpi_halo_exchange"])
+            self.assertFalse(ok_bad)
+
+            png_path = root / "export.png"
+            png_path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+            ok_png, msg_png = verify_exported_png(png_path)
+            self.assertTrue(ok_png, msg_png)
+
+            bad_png = root / "not_a_png.png"
+            bad_png.write_text("not png bytes", encoding="utf-8")
+            ok_bad_png, _ = verify_exported_png(bad_png)
+            self.assertFalse(ok_bad_png)
+
+    def test_try_generate_live_caliper_capture_handles_missing_binary_gracefully(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-cali-live-") as tmp:
+            res = try_generate_live_caliper_capture(
+                Path(tmp) / "missing_matmul_bin",
+                Path(tmp) / "out.cali",
+            )
+            self.assertFalse(res["ok"])
+            self.assertIsNone(res["path"])
+            self.assertIn("not found", res["reason"].lower())
 
 
 if __name__ == "__main__":

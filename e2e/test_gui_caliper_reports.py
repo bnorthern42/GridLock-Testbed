@@ -51,6 +51,9 @@ from e2e.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
 
 EXPECTED_CALIPER_REGIONS: tuple[str, ...] = ("mpi_halo_exchange", "compute_stencil")
 DELTA_PCT_RE = re.compile(r"^[+-]\d+(?:\.\d+)?%$")
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+DOCKED_CANVAS_MIN_WIDTH = 240
+DOCKED_CANVAS_MIN_HEIGHT = 80
 
 
 def _build_spot_caliper_text(main_s: float, halo_s: float, stencil_s: float) -> str:
@@ -161,6 +164,195 @@ def verify_caliper_compare_deltas(
             f"Caliper Compare table missing +/- delta percentage entries (sample cells: {cells[:16]})"
         )
     return {"cells": cells, "deltas": deltas}
+
+
+def classify_docked_caliper_canvas(
+    width: int,
+    height: int,
+    *,
+    min_width: int = DOCKED_CANVAS_MIN_WIDTH,
+    min_height: int = DOCKED_CANVAS_MIN_HEIGHT,
+) -> dict[str, Any]:
+    """Classify docked Caliper canvas dimensions as OK, CRUSHED, or HIDDEN."""
+    w, h = int(width), int(height)
+    if w <= 0 or h <= 0:
+        return {"status": "HIDDEN", "usable": False, "width": w, "height": h}
+    if w < int(min_width) or h < int(min_height):
+        return {"status": "CRUSHED", "usable": False, "width": w, "height": h}
+    return {"status": "OK", "usable": True, "width": w, "height": h}
+
+
+def verify_exported_caliper_csv(
+    csv_path: str | Path,
+    expected_regions: Sequence[str],
+) -> tuple[bool, str]:
+    """Verify exported Caliper CSV exists, has >1 lines, and contains every expected region."""
+    p = Path(csv_path)
+    if not p.is_file() or p.stat().st_size == 0:
+        return False, f"Exported CSV missing or empty: {p}"
+    text = p.read_text(encoding="utf-8", errors="replace")
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return False, f"Exported CSV has fewer than 2 lines: {lines!r}"
+    missing = [reg for reg in expected_regions if reg.lower() not in text.lower()]
+    if missing:
+        return False, f"Exported CSV missing expected region(s): {missing}"
+    return True, ""
+
+
+def verify_exported_png(png_path: str | Path) -> tuple[bool, str]:
+    """Verify exported PNG exists, is non-empty, and starts with valid PNG magic bytes."""
+    p = Path(png_path)
+    if not p.is_file() or p.stat().st_size <= len(PNG_MAGIC):
+        return False, f"Exported PNG missing or too small: {p}"
+    header = p.read_bytes()[: len(PNG_MAGIC)]
+    if header != PNG_MAGIC:
+        return False, f"Exported PNG has invalid magic header: {header!r}"
+    return True, ""
+
+
+def try_generate_live_caliper_capture(
+    binary_path: str | Path,
+    out_cali_path: str | Path,
+    *,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    """Attempt to run hpc_c_caliper_matmul under CALI_CONFIG to produce a live .cali capture."""
+    bin_p = Path(binary_path)
+    out_p = Path(out_cali_path)
+    if not bin_p.is_file() or not os.access(bin_p, os.X_OK):
+        return {
+            "ok": False,
+            "path": None,
+            "reason": f"Caliper fixture binary not found or not executable: {bin_p}",
+        }
+
+    ldd_bin = shutil.which("ldd")
+    if ldd_bin:
+        try:
+            ldd_proc = subprocess.run(
+                [ldd_bin, str(bin_p)],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=8,
+                check=False,
+            )
+            if "libcaliper" not in (ldd_proc.stdout or "").lower():
+                return {
+                    "ok": False,
+                    "path": None,
+                    "reason": f"{bin_p.name} is not linked against libcaliper (compiled without USE_CALIPER)",
+                }
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    if out_p.exists():
+        out_p.unlink()
+
+    env = {**os.environ, "CALI_CONFIG": f"spot(output={out_p})"}
+    try:
+        proc = subprocess.run(
+            [str(bin_p)],
+            cwd=str(out_p.parent),
+            env=env,
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "path": None, "reason": f"Failed executing {bin_p.name}: {exc}"}
+
+    if proc.returncode != 0:
+        return {
+            "ok": False,
+            "path": None,
+            "reason": f"{bin_p.name} exited with rc={proc.returncode} under CALI_CONFIG",
+        }
+    if not out_p.is_file() or out_p.stat().st_size == 0:
+        return {
+            "ok": False,
+            "path": None,
+            "reason": f"CALI_CONFIG did not produce a .cali file from {bin_p.name}",
+        }
+    return {"ok": True, "path": out_p, "reason": "ok"}
+
+
+def _complete_save_file_dialog(
+    session: GridLockSession,
+    out_path: Path,
+    dlg: Any,
+) -> None:
+    edits = find_all(dlg, role="text", max_depth=8)
+    if not edits:
+        raise AssertionError("Save Caliper export dialog missing text input")
+    fname_edit = next((e for e in edits if "focused" in get_state_names(e)), edits[0])
+    set_text(fname_edit, str(out_path))
+    save_btn = wait_for(
+        lambda: (
+            b
+            if (b := find_first(dlg, role="button", name="Save", max_depth=8)) is not None and is_enabled(b)
+            else None
+        ),
+        timeout=3.0,
+        interval=0.05,
+        description="Save button enabled in export dialog",
+    )
+    invoke_action(save_btn, "Press")
+    wait_for(
+        lambda: not any(
+            find_first(d, role="button", name="Save", max_depth=8) is not None
+            for d in _find_visible_dialogs(session.app, session.frame)
+        ),
+        timeout=5.0,
+        interval=0.1,
+        description="Save export dialog closed",
+    )
+
+
+def _find_caliper_profiler_root_and_canvas(root: Any, pyatspi_mod: Any) -> tuple[Any | None, Any | None]:
+    """Locate the CaliperProfilerView container and its primary Flamegraph/Timeline canvas node."""
+    fit_btn = find_first(root, role="button", name="Fit", max_depth=14)
+    if fit_btn is None:
+        return None, None
+    prof_root = getattr(fit_btn, "parent", None)
+    while prof_root is not None and find_first(prof_root, role="split pane", max_depth=4) is None:
+        prof_root = getattr(prof_root, "parent", None)
+    if prof_root is None:
+        return None, None
+    splitter = find_first(prof_root, role="split pane", max_depth=4)
+    if splitter is None:
+        return prof_root, None
+
+    # Left pane of CaliperProfilerView's horizontal splitter holds m_viewStack -> CaliperFlamegraphWidget
+    best_canvas: Any | None = None
+    try:
+        child_count = splitter.childCount
+    except Exception:
+        child_count = 0
+    if child_count > 0:
+        try:
+            left_pane = splitter.getChildAtIndex(0)
+            best_canvas = left_pane
+            # Pick the deepest showing child inside m_viewStack with positive area
+            best_area = -1
+            for cand in find_all(left_pane, max_depth=3):
+                if "showing" not in get_state_names(cand):
+                    continue
+                try:
+                    ext = cand.queryComponent().getExtents(pyatspi_mod.DESKTOP_COORDS)
+                    area = int(ext.width) * int(ext.height)
+                    if int(ext.width) > 40 and int(ext.height) > 20 and area >= best_area:
+                        best_area = area
+                        best_canvas = cand
+                except Exception:
+                    continue
+        except Exception:
+            pass
+    return prof_root, best_canvas
 
 
 def _complete_open_file_dialog(
@@ -375,11 +567,46 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                             table_png, wid, ["Caliper", "mpi_halo_exchange", "compute_stencil"], "table"
                         )
 
-                        # 2. Open Timeline & Flamegraph sub-tab and pop out for unclipped canvas + Inspector verification
+                        # 2. Open Timeline & Flamegraph sub-tab; measure DOCKED canvas usability at 1920x1080 & 1280x720
+                        import pyatspi  # type: ignore[import-not-found]
+
                         fg_tab = find_first(session.frame, role="page tab", name="Timeline & Flamegraph", max_depth=12)
                         self.assertIsNotNone(fg_tab, "Timeline & Flamegraph sub-tab not found")
                         invoke_action(fg_tab, "Press")
-                        time.sleep(0.25)
+                        time.sleep(0.3)
+
+                        docked_metrics: dict[str, dict[str, Any]] = {}
+                        for res_w, res_h in ((1920, 1080), (1280, 720)):
+                            res_key = f"{res_w}x{res_h}"
+                            if wid:
+                                _resize_x11_window(wid, res_w, res_h)
+                                time.sleep(0.35)
+                            _, docked_canvas = _find_caliper_profiler_root_and_canvas(session.frame, pyatspi)
+                            self.assertIsNotNone(
+                                docked_canvas,
+                                f"Docked Caliper canvas node not found at {res_key}",
+                            )
+                            dext = docked_canvas.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                            docked_metrics[res_key] = classify_docked_caliper_canvas(
+                                int(dext.width), int(dext.height)
+                            )
+                            docked_png = out_dir / f"caliper_docked_{res_key}.png"
+                            if tools.get("ocr_bin"):
+                                _capture_window_screenshot(docked_png, wid=wid, tools=tools)
+
+                        print(
+                            f"\n[caliper_docked] 1920x1080={docked_metrics['1920x1080']} | "
+                            f"1280x720={docked_metrics['1280x720']}",
+                            flush=True,
+                        )
+                        for res_key, m in docked_metrics.items():
+                            self.assertTrue(
+                                m["usable"],
+                                f"Docked Caliper canvas unusable at {res_key}: {m}",
+                            )
+                        if wid:
+                            _resize_x11_window(wid, 1920, 1080)
+                            time.sleep(0.25)
 
                         pop_btn = find_first(session.frame, role="button", name="Pop Out Caliper Report", max_depth=12)
                         pop_root = session.frame
@@ -539,19 +766,176 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                 except ImportError:
                                     pass
 
+                            # 2e. Explicitly toggle Icicle ON and back to Flamegraph (OFF)
                             icicle_btn = find_first(pop_root, role="check box", name="Icicle", max_depth=14)
-                            if icicle_btn is not None and is_enabled(icicle_btn):
-                                before_ic = is_checked(icicle_btn)
-                                invoke_action(icicle_btn, "Press")
-                                time.sleep(0.2)
-                                if is_checked(icicle_btn) != before_ic:
-                                    invoke_action(icicle_btn, "Press")
-                                    time.sleep(0.15)
+                            self.assertIsNotNone(icicle_btn, "Icicle toggle button missing")
+                            self.assertTrue(is_enabled(icicle_btn), "Icicle toggle button disabled")
+                            before_ic = is_checked(icicle_btn)
+                            invoke_action(icicle_btn, "Press")
+                            wait_for(
+                                lambda: is_checked(icicle_btn) != before_ic,
+                                timeout=3.0,
+                                interval=0.05,
+                                description="Icicle toggle flipped state",
+                            )
+                            # Toggle back to Flamegraph (original state)
+                            invoke_action(icicle_btn, "Press")
+                            wait_for(
+                                lambda: is_checked(icicle_btn) == before_ic,
+                                timeout=3.0,
+                                interval=0.05,
+                                description="Icicle toggled back to Flamegraph",
+                            )
+
+                            # 2f. Search / filter regions and verify match percentage readout
+                            prof_root_pop, canvas_pop = _find_caliper_profiler_root_and_canvas(pop_root, pyatspi)
+                            search_root = prof_root_pop or pop_root
+                            search_edits = [
+                                e
+                                for e in find_all(search_root, role="text", max_depth=8)
+                                if "showing" in get_state_names(e) and is_enabled(e)
+                            ]
+                            self.assertGreater(
+                                len(search_edits),
+                                0,
+                                "Expected Search regions... input in CaliperProfilerView toolbar",
+                            )
+                            set_text(search_edits[0], "mpi_halo_exchange")
+                            matched_lbl = wait_for(
+                                lambda: next(
+                                    (
+                                        _safe_node_name(lbl).strip()
+                                        for lbl in find_all(search_root, role="label", max_depth=8)
+                                        if "showing" in get_state_names(lbl)
+                                        and "matched:" in _safe_node_name(lbl).lower()
+                                        and "%" in _safe_node_name(lbl)
+                                    ),
+                                    None,
+                                ),
+                                timeout=4.0,
+                                interval=0.1,
+                                description="Matched: XX.X% readout after searching mpi_halo_exchange",
+                            )
+                            self.assertIn("%", matched_lbl)
+                            set_text(search_edits[0], "")
+                            time.sleep(0.15)
+
+                            # 2g. Hover tooltip/inspector update + click-to-zoom + Fit reset
+                            if use_xcb and pop_wid and canvas_pop is not None:
+                                pext = pop_root.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                                cext = canvas_pop.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                                if cext.width > 60 and cext.height > 40:
+                                    # Hover over a flamegraph bar near the bottom of the Flamegraph canvas
+                                    hover_x = int((cext.x - pext.x) + int(cext.width * 0.25))
+                                    hover_y = int((cext.y - pext.y) + max(16, cext.height - 32))
+                                    subprocess.run(
+                                        ["xdotool", "windowactivate", "--sync", pop_wid],
+                                        capture_output=True,
+                                        timeout=4.0,
+                                        shell=False,
+                                        check=False,
+                                    )
+                                    subprocess.run(
+                                        ["xdotool", "mousemove", "--window", pop_wid, str(max(8, hover_x)), str(max(8, hover_y))],
+                                        capture_output=True,
+                                        timeout=4.0,
+                                        shell=False,
+                                        check=False,
+                                    )
+                                    time.sleep(0.25)
+                                    # Verify hover populated the Selected Region Inspector (wired to frameHovered)
+                                    wait_for(
+                                        lambda: any(
+                                            tok in _safe_node_name(c).lower()
+                                            for c in find_all(pop_root, role="table cell", max_depth=14)
+                                            for tok in ("inclusive", "% of total", "mpi_halo_exchange", "compute_stencil", "main")
+                                        ),
+                                        timeout=4.0,
+                                        interval=0.1,
+                                        description="Selected Region Inspector updated on Flamegraph hover",
+                                    )
+                                    # Click the hovered flame bar to zoom in and verify breadcrumb appears
+                                    subprocess.run(
+                                        ["xdotool", "click", "1"],
+                                        capture_output=True,
+                                        timeout=4.0,
+                                        shell=False,
+                                        check=False,
+                                    )
+                                    wait_for(
+                                        lambda: find_first(search_root, role="button", name="All", max_depth=8),
+                                        timeout=4.0,
+                                        interval=0.1,
+                                        description="Zoom breadcrumb 'All' button visible after clicking Flamegraph frame",
+                                    )
 
                             fit_btn = find_first(pop_root, role="button", name="Fit", max_depth=14)
-                            if fit_btn is not None and is_enabled(fit_btn):
-                                invoke_action(fit_btn, "Press")
-                                time.sleep(0.1)
+                            self.assertIsNotNone(fit_btn, "Fit button missing in CaliperProfilerView")
+                            self.assertTrue(is_enabled(fit_btn))
+                            invoke_action(fit_btn, "Press")
+                            if use_xcb and pop_wid and canvas_pop is not None:
+                                wait_for(
+                                    lambda: (
+                                        (b := find_first(search_root, role="button", name="All", max_depth=8)) is None
+                                        or "showing" not in get_state_names(b)
+                                    ),
+                                    timeout=4.0,
+                                    interval=0.1,
+                                    description="Zoom reset (breadcrumb cleared) after clicking Fit",
+                                )
+
+                            # 2h. Export CSV and PNG via toolbar buttons and assert valid non-empty files
+                            export_csv_path = tmp_path / "exported_caliper.csv"
+                            csv_helper = _click_button_async(session.pid, "CSV")
+                            try:
+                                sdlg = wait_for(
+                                    lambda: next(
+                                        (
+                                            d
+                                            for d in _find_visible_dialogs(session.app, session.frame)
+                                            if find_first(d, role="button", name="Save", max_depth=8) is not None
+                                        ),
+                                        None,
+                                    ),
+                                    timeout=5.0,
+                                    interval=0.1,
+                                    description="Export CSV save file dialog",
+                                )
+                                _complete_save_file_dialog(session, export_csv_path, sdlg)
+                            finally:
+                                _finish_helper(csv_helper)
+                            wait_for(
+                                lambda: verify_exported_caliper_csv(export_csv_path, EXPECTED_CALIPER_REGIONS)[0],
+                                timeout=5.0,
+                                interval=0.1,
+                                description=f"Valid exported Caliper CSV at {export_csv_path}",
+                            )
+
+                            export_png_path = tmp_path / "exported_caliper.png"
+                            png_helper = _click_button_async(session.pid, "PNG")
+                            try:
+                                pdlg = wait_for(
+                                    lambda: next(
+                                        (
+                                            d
+                                            for d in _find_visible_dialogs(session.app, session.frame)
+                                            if find_first(d, role="button", name="Save", max_depth=8) is not None
+                                        ),
+                                        None,
+                                    ),
+                                    timeout=5.0,
+                                    interval=0.1,
+                                    description="Export PNG save file dialog",
+                                )
+                                _complete_save_file_dialog(session, export_png_path, pdlg)
+                            finally:
+                                _finish_helper(png_helper)
+                            wait_for(
+                                lambda: verify_exported_png(export_png_path)[0],
+                                timeout=5.0,
+                                interval=0.1,
+                                description=f"Valid exported Caliper PNG at {export_png_path}",
+                            )
                         finally:
                             if popped_out:
                                 redock = find_first(pop_root, role="button", name_regex=r"Redock|Dock", max_depth=8)
@@ -604,6 +988,54 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                 os.environ.pop("QT_QPA_PLATFORM", None)
             else:
                 os.environ["QT_QPA_PLATFORM"] = prev_qpa
+
+    def test_02_live_caliper_capture_ingestion_or_explicit_skip(self) -> None:
+        """Ingest a live CALI_CONFIG-generated .cali from hpc_c_caliper_matmul, or record explicit SKIP."""
+        gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
+        assert gridlock_bin is not None
+        if not shutil.which("cali-query"):
+            self.skipTest("cali-query not installed on PATH; skipping live .cali ingestion")
+
+        matmul_bin = REPO_ROOT / "build" / "bin" / "hpc_c_caliper_matmul"
+        with tempfile.TemporaryDirectory(prefix="gridlock-caliper-live-") as tmp:
+            tmp_path = Path(tmp)
+            live_cali = tmp_path / "live_matmul.cali"
+            gen = try_generate_live_caliper_capture(matmul_bin, live_cali)
+            if not gen["ok"]:
+                self.skipTest(f"Live CALI_CONFIG capture skipped: {gen['reason']}")
+
+            cfg_dir = tmp_path / "cfg"
+            ws_dir = tmp_path / "ws"
+            cfg_dir.mkdir(parents=True, exist_ok=True)
+            ws_dir.mkdir(parents=True, exist_ok=True)
+
+            with GridLockSession(
+                gridlock_bin=gridlock_bin,
+                workspace=ws_dir,
+                extra_args=["--config-dir", str(cfg_dir)],
+                timeout=15.0,
+                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+            ) as session:
+                _load_caliper_file_via_menu(session, live_cali)
+                select_bottom_tab(session.frame, "Caliper Report", timeout=4.0)
+
+                def _find_live_regions() -> list[str] | None:
+                    for tbl in find_all(session.frame, role="table", max_depth=12):
+                        if "showing" not in get_state_names(tbl):
+                            continue
+                        try:
+                            return verify_caliper_tab_populated(tbl, ("matmul_ijk", "matmul_ikj"))
+                        except AssertionError:
+                            continue
+                    return None
+
+                cells = wait_for(
+                    _find_live_regions,
+                    timeout=8.0,
+                    interval=0.15,
+                    description="live hpc_c_caliper_matmul regions (matmul_ijk, matmul_ikj) in Caliper table",
+                )
+                self.assertGreater(len(cells), 0)
 
 
 if __name__ == "__main__":
