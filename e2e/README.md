@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (29 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (30 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 29-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 30-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 29-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 30-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/29] Running ..."]
+    B --> C["Emit live progress: [i/30] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 29 Sequential GUI Test Suites"]
+    D --> E["Execute 30 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (29 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (30 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -644,6 +644,25 @@ flowchart TD
     B --> W["Stash Push/Pop & Worktree Add/Remove -> verify git stash list & git worktree list"]
     W --> M["Seed 2-branch merge conflict -> Resolve Conflict UI (Accept All Ours + Mark Resolved & Stage)"]
     M --> R["Non-git dir & corrupt .git/HEAD -> open Git Dock -> assert responsive & 0 crashes"]
+```
+
+</details>
+
+<details>
+<summary><strong>30. <code>test_gui_attach_core_and_remote.py</code> - Attach PID, Core Dump, Sidecar Dir, Remote Launch Configs &amp; Build Output Jump</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_attach_core_and_remote_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_attach_core_and_remote.py
+```
+
+```mermaid
+flowchart TD
+    A["Spawn harmless sleep child -> open AttachProcessDialog"] --> F["Filter exact child PID in /proc tree + check Remote Target tab + reap PID in finally"]
+    F --> C["Test --core invalid & missing core dump resilience + sidecar directory source_map & file open"]
+    C --> L["Run / Debug Configurations -> Add & Save [[launch_config]] to .gridlock/settings.toml -> verify Cancel safety"]
+    L --> I["Check build/matrix/ for Intel MPI (verify clean hydra/shm or SKIP explicitly)"]
+    I --> B["Trigger CMake compile error on broken_demo.c:8 -> double-click Build Output row -> assert editor opens at line 8"]
 ```
 
 </details>
