@@ -7,18 +7,19 @@ Standalone prioritized backlog derived strictly from `audit.md` (auditing `../Gr
 | Priority Bucket | Open `- [ ]` Items | Done `- [x]` Items | Focus |
 | :--- | :---: | :---: | :--- |
 | **`P0` - Broken / Stale Tests, Security & Core Gaps** | `0` | `17` | Immediate hard failures, v0 config/path drift, silent false-greens, security boundaries, MCP server, QA runner drift |
-| **`P1` - Missing Core Feature Suites & Deep Upgrades** | `17` | `0` | Make/Autotools, C99 ABI v2.1, all 99 Lua `gl.*` APIs, PMPI/pthread sidecars, Refactoring, Fortran LSP, Meson/Wizard, deep Git/LSP/ECC/Editor |
+| **`P1` - Missing Core Feature Suites & Deep Upgrades** | `21` | `0` | Make/Autotools, C99 ABI v2.1 & v2.2 hooks, `gridlock-org`, all 99 Lua `gl.*` APIs, PMPI/pthread sidecars, Refactoring, Fortran LSP, Meson/Wizard, deep Git/LSP/ECC/Editor |
 | **`P2` - Conditional, Dual-Build, Wayland, HiDPI & Packaging** | `11` | `0` | Dual CMake/Meson/Bazel builds (`HAVE_QTERMWIDGET6`, `CAPSTONE`, `LIBDW`, `LUA`, `HWLOC`, `PLAYGROUND`), live Caliper, Docsets/Man, MPI matrix, Wayland/HiDPI, `.deb`/AppImage/Nix, full CLI, GPU/SLURM |
 | **`P3` - Long-Tail Menus, Palette, Config Keys & Polish** | `8` | `0` | `Window` menu (37 actions), Vim/Emacs/Keybindings depth, remaining Command Palette & `config.toml` keys, Status Bar telemetry, offline runner integration |
-| **Total Actionable TODO Items** | **`36`** | **`17`** | Covers `143 / 143` (`100%`) actionable `F-xxx` rows + Appendix A-G rollups (`53` total) |
+| **Total Actionable TODO Items** | **`40`** | **`17`** | Covers `143 / 143` (`100%`) actionable `F-xxx` rows + Appendix A-G rollups + ABI v2.2 / `gridlock-org` (`57` total) |
 
 | Mode Tag | Open `- [ ]` Tagged Items (items may carry multiple tags) | Total Tagged |
 | :--- | :---: | :---: |
 | **`[Fix-Stale]`** | `0` | `15` |
-| **`[E2E]`** | `35` | `50` |
-| **`[Headless]`** | `10` | `15` |
+| **`[E2E]`** | `38` | `53` |
+| **`[Headless]`** | `13` | `18` |
 | **`[Batch]`** | `4` | `7` |
 | **`[CI-Env]`** | `8` | `9` |
+| **`[Security]`** | `1` | `1` |
 
 ---
 
@@ -200,6 +201,32 @@ Standalone prioritized backlog derived strictly from `audit.md` (auditing `../Gr
   - **Target:** `e2e/test_gui_treesitter_polyglot.py`, `e2e/test_gui_treesitter_polyglot_offline.py`
   - **Acceptance Criteria:** Add `.lua` (syntax + `@` AST `function` + Lua snippet), `.py`, and `.sh` (Search Everywhere indexing); assert `chromatic_fg_buckets >= 2` (proving real non-gray syntax colors, not anti-aliasing) across all 9 built-in lexer languages; verify toggling `[treesitter.languages.c] highlight = false` and exceeding `max_file_size_kb` actually drops chromatic syntax buckets/AST on an open editor tab (not just reload toast); add unit tests for `analyze_editor_color_diversity`; verify Explorer folder-first starter templates for `ols.json` (`.odin`), `build.zig` (`.zig`), `Cargo.toml` (`.rs`), and `fpm.toml` (`.f90`).
   - **Prerequisites:** `Pillow`, ImageMagick `import`, `xdotool`, `pyatspi`, `GRIDLOCK_BIN`.
+
+> **ABI v2.2 & Org-mode Context:** `clangd` extension gating is already fixed in GridLock (Prompt 626), and Phase 1 Org-mode support lives in the separate `gridlock-org` repository built against GridLock's additive ABI v2.2 (`0x00020002u`) language provider hooks.
+
+- [ ] **[T-054]** `[E2E]` `[Headless]` **ABI v2.1 -> v2.2 backward compatibility & safe unload**
+  - **Ref:** GridLock Prompt 641 (plugin ABI `0x00020002u`)
+  - **Target:** `e2e/test_gui_plugins.py` (or new `e2e/test_gui_plugin_abi_v22.py` + `*_offline.py`)
+  - **Acceptance Criteria:** Existing ABI v2.1 (`0x00020001u`) C99 plugin loads and runs unmodified on the v2.2 host; v1.0 plugin is still rejected; unloading a v2.2 provider plugin clears cached spans/outline and causes zero crash on subsequent edits/repaints.
+  - **Prerequisites:** Compiled v2.1 and v2.2 test `.so` fixtures inside temp config dir (never mutate `~/.config/gridlock/`).
+
+- [ ] **[T-055]** `[E2E]` `[Headless]` **Generic ABI v2.2 highlight, injection, fold & AST Outline hook**
+  - **Ref:** GridLock Prompt 641
+  - **Target:** `e2e/test_gui_plugin_abi_v22.py` (+ `*_offline.py`)
+  - **Acceptance Criteria:** Minimal synthetic `.foo` ABI v2.2 plugin registers semantic highlight spans, a nested `"cpp"` injection block, fold ranges, and hierarchical outline entries. Verify: colored spans change cleanly across dark and `solarized_dark`/light themes; embedded `"cpp"` block receives `TreeSitterLexer` highlighting under `GRIDLOCK_HAS_TREESITTER=0`; AST Outline populates and clicking an entry jumps to the expected line; malformed/out-of-bounds spans and cyclic outline `parent_index` entries are dropped cleanly without crash.
+  - **Prerequisites:** Minimal synthetic C99 v2.2 test plugin `.so` pinned/trusted in temp `--config-dir`.
+
+- [ ] **[T-056]** `[E2E]` **Standalone `gridlock-org` C++23 plugin validation (once built)**
+  - **Ref:** External `gridlock-org` repo (Phase 1 Org-mode support over ABI v2.2)
+  - **Target:** New `e2e/test_gui_org_plugin.py` (skip gracefully with explicit message if `libgridlock_org.so` is not provided via env var / fixture)
+  - **Acceptance Criteria:** Load `libgridlock_org.so` with an isolated `--config-dir`, open a fixture `.org` file, verify: zero `clangd` routing/errors on `.org`; headings/TODO/priority/tags/emphasis/drawers/tables highlighted; `#+BEGIN_SRC cpp` and `#+BEGIN_SRC python` receive nested syntax injection; `#+STARTUP:` and `TAB`/`S-TAB` fold cycling work; `AST Outline` lists headings and jumps accurately; `C-c C-t` cycles TODO, `C-c C-c` toggles checkboxes and updates `[/]`/`[%]` cookies, pipe table aligns cleanly; security check confirms `shell:`, `elisp:`, `#+BEGIN_SRC` execution, and `#+TBLFM:` formulas never spawn subprocesses or execute code and display a safe refusal message.
+  - **Prerequisites:** Built `libgridlock_org.so` + `.org` fixture (incl. unclosed block/drawer EOF stress case).
+
+- [ ] **[T-057]** `[Headless]` `[Security]` **Untrusted workspace gate for native ABI v2.2 plugins**
+  - **Ref:** GridLock Prompt 641 + Prompt 632
+  - **Target:** `e2e/test_gui_plugin_abi_v22.py`
+  - **Acceptance Criteria:** Unpinned/untrusted workspace plugin `.so` is blocked prior to `dlopen()` and cannot register highlight, injection, fold, or outline providers.
+  - **Prerequisites:** Temp workspace with untrusted `.so` manifest.
 
 ---
 
