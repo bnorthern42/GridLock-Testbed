@@ -819,6 +819,26 @@ flowchart TD
 
 </details>
 
+<details>
+<summary><strong>39. <code>test_gui_build_systems_and_wizard.py</code> - Meson, CMake, Single-File C/ASM, Build Profiles, ProjectWizard &amp; Launch Options Popover</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_build_systems_and_wizard_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_build_systems_and_wizard.py
+```
+
+```mermaid
+flowchart TD
+    M["Disposable Meson project (meson.build + main.c)"] --> MC["Build -> Clean (binary removed) -> Release Reconfigure -> Rebuild"]
+    MC --> CM["Disposable CMake project -> Build -> Clean Target -> Rebuild Target -> Release Reconfigure (CMakeCache.txt)"]
+    CM --> SF["Standalone single-file solo_c.c & _start solo_asm.s (-nostartfiles) -> verify runnable ELF binaries"]
+    SF --> BP["Switch Build Profiles (Debug / Release / Sanitizers / FP-Trap) -> verify compiler flags in Build log"]
+    BP --> PW["File -> New Project... (ProjectWizard) -> scaffold CMake project in temp dir -> compile via Tools -> Build Target"]
+    PW --> LP["Toolbar Config popover (#toolbarLaunchOptionsBtn) -> set --args, CWD, Stop at main() -> pause at main() -> Continue -> verify exact argv & CWD"]
+```
+
+</details>
+
 ## 4. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
 
 Full WebDriver/Appium headless Wayland E2E scaffold for `selenium-webdriver-at-spi` and `kwin_wayland`. See [selenium_atspi/README.md](selenium_atspi/README.md).
