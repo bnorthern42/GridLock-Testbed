@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (24 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (25 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -35,20 +35,20 @@ CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 24-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 25-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 24-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 25-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/24] Running ..."]
+    B --> C["Emit live progress: [i/25] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 24 Sequential GUI Test Suites"]
+    D --> E["Execute 25 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +57,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (24 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (25 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -549,6 +549,25 @@ flowchart TD
     S --> A["Reopen popup -> query '>Breakpoints' -> verify action hit"]
     A --> NM["Test empty & no-match queries -> dismiss via Escape"]
     NM --> SZ["Compare [ui] search_popup_size 'small' vs 'xlarge' bounds -> assert scaling & in-frame containment"]
+```
+
+</details>
+
+<details>
+<summary><strong>25. <code>test_gui_lsp_full.py</code> - Full LSP Suite (Completion, Hover, Rename, References, Format-on-Save &amp; Crash Recovery)</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_lsp_full_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_lsp_full.py
+```
+
+```mermaid
+flowchart TD
+    S1["Phase 1: Isolated C workspace + compile_commands.json"] --> A1["Verify clangd spawns; check @ symbols, / references, Ctrl+Space completion, Signature Help & Alt+Enter actions"]
+    A1 --> S2["Phase 2: Refactor -> Rename Symbol... -> Apply preview -> verify 0 stray occurrences on disk"]
+    S2 --> FM["Save unformatted C file with format_on_save=true -> verify disk formatting normalized"]
+    FM --> OPT["Phase 3: Auto-detect rust-analyzer, zls, ols -> smoke-check installed or explicitly SKIP missing"]
+    OPT --> CR["Phase 4: SIGKILL child clangd -> assert new PID restarts cleanly; test nonexistent clangd_path fallback"]
 ```
 
 </details>
