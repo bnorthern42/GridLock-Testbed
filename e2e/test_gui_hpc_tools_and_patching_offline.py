@@ -14,7 +14,10 @@ if str(REPO_ROOT) not in sys.path:
 
 from e2e.test_gui_hpc_tools_and_patching import (  # noqa: E402
     check_trace_sanitized,
+    check_trace_secrets_redacted,
     find_caliper_fixtures,
+    parse_gdb_hex_bytes,
+    parse_mem_diff_has_divergence,
     verify_evaluator_output,
 )
 
@@ -59,6 +62,24 @@ class TestGuiHpcToolsAndPatchingOffline(unittest.TestCase):
         self.assertTrue(verify_evaluator_output("Rank 0: argc = 1 (int)", "1"))
         self.assertFalse(verify_evaluator_output("1 + 2\n  => 42\n", "3"))
         self.assertFalse(verify_evaluator_output("", "3"))
+
+    def test_check_trace_secrets_redacted_and_patch_diff_parsers(self) -> None:
+        dirty = '-> 42-gdb-set environment API_KEY=super_secret_token_98765\n'
+        ok_dirty, leaked = check_trace_secrets_redacted(dirty, ["super_secret_token_98765"])
+        self.assertFalse(ok_dirty)
+        self.assertEqual(leaked, ["super_secret_token_98765"])
+
+        clean = '-> 42-gdb-set environment API_KEY=<REDACTED>\n'
+        ok_clean, leaked_clean = check_trace_secrets_redacted(clean, ["super_secret_token_98765"])
+        self.assertTrue(ok_clean)
+        self.assertEqual(leaked_clean, [])
+
+        self.assertEqual(
+            parse_gdb_hex_bytes("0x400503 <main>:\t0x55\t0x48\t0x89\t0xe5\n"),
+            ["0x55", "0x48", "0x89", "0xe5"],
+        )
+        self.assertTrue(parse_mem_diff_has_divergence("Diff Rank 0 vs Rank 1: 4 differing byte(s)\n0x00 != 0x01"))
+        self.assertFalse(parse_mem_diff_has_divergence("0 differing bytes (identical)"))
 
 
 if __name__ == "__main__":

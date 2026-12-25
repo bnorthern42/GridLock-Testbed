@@ -144,6 +144,35 @@ def audit_ecc_dialog_controls(dialog_node: Any) -> dict[str, Any]:
     }
 
 
+def parse_gdb_signal_disposition(gdb_output: str, signal_name: str) -> dict[str, bool] | None:
+    """Parse 'info signals <SIG>' output into {'stop', 'print', 'pass'} booleans."""
+    sig = str(signal_name or "").strip()
+    if not sig:
+        return None
+    pat = re.compile(rf"^\s*{re.escape(sig)}\s+(Yes|No)\s+(Yes|No)\s+(Yes|No)\b", re.IGNORECASE | re.MULTILINE)
+    m = pat.search(str(gdb_output or ""))
+    if not m:
+        return None
+    return {
+        "stop": m.group(1).lower() == "yes",
+        "print": m.group(2).lower() == "yes",
+        "pass": m.group(3).lower() == "yes",
+    }
+
+
+def parse_gdb_breakpoint_enabled(gdb_output: str, symbol: str = "main") -> bool | None:
+    """Parse GDB 'info breakpoints' output to determine if the breakpoint matching symbol is enabled (y/n)."""
+    sym = str(symbol or "").strip()
+    if not sym:
+        return None
+    for line in str(gdb_output or "").splitlines():
+        if sym in line:
+            m = re.search(r"\bbreakpoint\s+\S+\s+(y|n)\b", line, re.IGNORECASE)
+            if m:
+                return m.group(1).lower() == "y"
+    return None
+
+
 def format_ecc_coverage_report(rows: Sequence[dict[str, Any]]) -> str:
     """Render an aligned coverage table: section | controls_found | exercised | skipped | status."""
     cols = ("section", "controls_found", "exercised", "skipped", "status")
@@ -447,11 +476,85 @@ class TestGuiExecutionCenterLive(unittest.TestCase):
                             0,
                             "Expected enabled Execution Scope combo box controls during paused MPI session",
                         )
+                        # Verify mutating a real ECC setting (toggling breakpoint 'Enabled' checkbox)
+                        # propagates directly to the main debugger Breakpoints dock ('[fn] main' checked -> unchecked -> checked)!
+                        if bp_sec is not None:
+                            invoke_action(bp_sec, "Press")
+                            time.sleep(0.15)
+
+                        def _find_main_bp_tree_item() -> Any | None:
+                            bp_panel = find_first(session.frame, role="panel", name="Breakpoints", max_depth=3)
+                            if bp_panel is None:
+                                return None
+                            bp_tree = find_first(bp_panel, role="tree", name="Breakpoints list", max_depth=6)
+                            if bp_tree is None:
+                                return None
+                            for cell in find_all(bp_tree, role="table cell", max_depth=4):
+                                if "main" in _safe_node_name(cell):
+                                    return cell
+                            return None
+
+                        main_bp_cell = wait_for(
+                            _find_main_bp_tree_item,
+                            timeout=4.0,
+                            interval=0.1,
+                            description="Breakpoints dock '[fn] main' tree item",
+                        )
+                        self.assertTrue(
+                            is_checked(main_bp_cell),
+                            "Expected '[fn] main' breakpoint initially checked in main Breakpoints dock",
+                        )
+
+                        enabled_cb = wait_for(
+                            lambda: next(
+                                (
+                                    cb
+                                    for cb in find_all(paused_dlg, role="check box", name="Enabled", max_depth=10)
+                                    if "showing" in get_state_names(cb) and is_enabled(cb)
+                                ),
+                                None,
+                            ),
+                            timeout=4.0,
+                            interval=0.1,
+                            description="ECC Breakpoint detail 'Enabled' checkbox",
+                        )
+                        self.assertTrue(is_checked(enabled_cb), "Expected ECC 'Enabled' checkbox initially checked")
+
+                        # Disable breakpoint via ECC and confirm main Breakpoints dock reflects unchecked state
+                        invoke_action(enabled_cb, "Press")
+                        wait_for(
+                            lambda: not is_checked(enabled_cb),
+                            timeout=3.0,
+                            interval=0.05,
+                            description="ECC 'Enabled' checkbox unchecked",
+                        )
+                        wait_for(
+                            lambda: (c := _find_main_bp_tree_item()) is not None and not is_checked(c),
+                            timeout=4.0,
+                            interval=0.1,
+                            description="Main Breakpoints dock '[fn] main' unchecked after ECC disable",
+                        )
+
+                        # Re-enable breakpoint via ECC and confirm main Breakpoints dock reflects checked state again
+                        invoke_action(enabled_cb, "Press")
+                        wait_for(
+                            lambda: is_checked(enabled_cb),
+                            timeout=3.0,
+                            interval=0.05,
+                            description="ECC 'Enabled' checkbox re-checked",
+                        )
+                        wait_for(
+                            lambda: (c := _find_main_bp_tree_item()) is not None and is_checked(c),
+                            timeout=4.0,
+                            interval=0.1,
+                            description="Main Breakpoints dock '[fn] main' re-checked after ECC enable",
+                        )
+
                         rows.append(
                             {
                                 "section": "Paused MPI (2 ranks)",
                                 "controls_found": paused_audit["total"],
-                                "exercised": 2 + len(scope_combos),
+                                "exercised": 4 + len(scope_combos),
                                 "skipped": len(paused_audit["skipped"]),
                                 "status": "PASS",
                             }

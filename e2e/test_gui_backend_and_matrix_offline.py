@@ -14,9 +14,11 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.test_gui_backend_and_matrix import (  # noqa: E402
+    build_parity_targets,
     detect_lldb_dap,
     discover_matrix_targets,
     format_matrix_parity_table,
+    should_require_lldb_dap,
 )
 
 
@@ -106,6 +108,23 @@ class TestGuiBackendAndMatrixOffline(unittest.TestCase):
         self.assertIn("SKIP (not built)", table)
         self.assertIn("lldb-dap", table)
         self.assertEqual(len(table.splitlines()), 5)
+
+    def test_should_require_lldb_dap_and_build_parity_targets(self) -> None:
+        self.assertFalse(should_require_lldb_dap({}))
+        self.assertFalse(should_require_lldb_dap({"GRIDLOCK_REQUIRE_LLDB_DAP": "0"}))
+        self.assertTrue(should_require_lldb_dap({"GRIDLOCK_REQUIRE_LLDB_DAP": "1"}))
+        self.assertTrue(should_require_lldb_dap({"GRIDLOCK_REQUIRE_LLDB_DAP": "true"}))
+
+        with tempfile.TemporaryDirectory(prefix="gridlock-parity-targets-") as tmp:
+            root = Path(tmp)
+            _touch_exec(root / "build" / "bin" / "c17_demo")
+            _touch_exec(root / "build" / "bin" / "cpp23_demo")
+            _touch_exec(root / "build" / "bin" / "hpc_c_omp_parallel")
+            specs = build_parity_targets(root)
+            names = [s["name"] for s in specs]
+            self.assertIn("c17_demo", names)
+            self.assertIn("cpp23_demo", names)
+            self.assertIn("hpc_c_omp_parallel", names)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 E2E_DIR = Path(__file__).resolve().parent
 REPO_ROOT = E2E_DIR.parent
@@ -118,6 +118,42 @@ def detect_lldb_dap(which_fn: Callable[[str], str | None] | None = None) -> str 
         if found:
             return str(found)
     return None
+
+
+def should_require_lldb_dap(env: Mapping[str, str] | None = None) -> bool:
+    """Return True when GRIDLOCK_REQUIRE_LLDB_DAP enforces failing instead of skipping if lldb-dap is absent."""
+    source = os.environ if env is None else env
+    raw = str(source.get("GRIDLOCK_REQUIRE_LLDB_DAP", "")).strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+def build_parity_targets(repo_root: str | Path) -> list[dict[str, Any]]:
+    """Return ordered list of available parity targets covering C, C++23 STL/templates, and multi-threading."""
+    root = Path(repo_root).resolve()
+    candidates = [
+        {
+            "name": "c17_demo",
+            "path": root / "build" / "bin" / "c17_demo",
+            "breakpoint": "main",
+            "extra_args": [],
+            "check_threads": False,
+        },
+        {
+            "name": "cpp23_demo",
+            "path": root / "build" / "bin" / "cpp23_demo",
+            "breakpoint": "main",
+            "extra_args": [],
+            "check_threads": False,
+        },
+        {
+            "name": "hpc_c_omp_parallel",
+            "path": root / "build" / "bin" / "hpc_c_omp_parallel",
+            "breakpoint": "main",
+            "extra_args": [],
+            "check_threads": True,
+        },
+    ]
+    return [c for c in candidates if _is_executable_file(c["path"])]
 
 
 def format_matrix_parity_table(rows: list[dict[str, Any]]) -> str:
@@ -484,14 +520,20 @@ class TestGuiBackendAndMatrixLive(unittest.TestCase):
                 self.assertEqual(r["orphans"], 0, f"Orphan processes detected: {r}")
 
     def test_backend_parity_gdb_vs_lldb_dap(self) -> None:
-        c17_bin = REPO_ROOT / "build" / "bin" / "c17_demo"
-        if not _is_executable_file(c17_bin):
-            self.skipTest("build/bin/c17_demo is not built on this host")
+        parity_targets = build_parity_targets(REPO_ROOT)
+        if not parity_targets:
+            self.skipTest("No parity binaries (c17_demo, cpp23_demo, hpc_c_omp_parallel) built on this host")
 
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         lldb_dap_bin = detect_lldb_dap()
+        if lldb_dap_bin is None and should_require_lldb_dap():
+            self.fail(
+                "GRIDLOCK_REQUIRE_LLDB_DAP=1 is set, but neither 'lldb-dap' nor 'lldb-vscode' was found on PATH"
+            )
+
         rows: list[dict[str, Any]] = []
+        primary_bin = parity_targets[0]["path"]
 
         with tempfile.TemporaryDirectory(prefix="gridlock-parity-e2e-") as tmp:
             # 1. Inspect Edit -> Preferences... backend selector inside isolated config-dir
@@ -502,7 +544,7 @@ class TestGuiBackendAndMatrixLive(unittest.TestCase):
             with GridLockSession(
                 gridlock_bin=gridlock_bin,
                 workspace=pref_ws,
-                target=c17_bin,
+                target=primary_bin,
                 extra_args=["--config-dir", str(pref_cfg)],
                 timeout=15.0,
                 artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
@@ -521,59 +563,64 @@ class TestGuiBackendAndMatrixLive(unittest.TestCase):
                 finally:
                     _finish_helper(helper)
 
-            # 2. Baseline GDB/MI parity pass on build/bin/c17_demo
-            cfg_gdb = Path(tmp) / "cfg_gdb"
-            ws_gdb = Path(tmp) / "ws_gdb"
-            ws_gdb.mkdir(parents=True, exist_ok=True)
-            _write_backend_init_lua(cfg_gdb, "gdb")
-            gdb_row = self._run_debug_smoke_pass(
-                gridlock_bin=gridlock_bin,
-                workspace=ws_gdb,
-                target=c17_bin,
-                cfg_dir=cfg_gdb,
-                extra_args=[],
-                breakpoint_symbol="main",
-                set_single_rank=True,
-                do_step_over=True,
-                kind="parity",
-                label="build/bin/c17_demo",
-                backend="gdb",
-            )
-            rows.append(gdb_row)
+            # 2. Run GDB/MI vs LLDB-DAP parity across c17_demo, cpp23_demo (STL/templates), and multi-threaded OpenMP
+            for idx, spec in enumerate(parity_targets):
+                target_bin = spec["path"]
+                target_label = f"build/bin/{spec['name']}"
 
-            # 3. LLDB-DAP parity pass if lldb-dap / lldb-vscode is installed
-            if lldb_dap_bin:
-                cfg_dap = Path(tmp) / "cfg_dap"
-                ws_dap = Path(tmp) / "ws_dap"
-                ws_dap.mkdir(parents=True, exist_ok=True)
-                _write_backend_init_lua(cfg_dap, "lldb-dap", dap_adapter_path=lldb_dap_bin)
-                dap_row = self._run_debug_smoke_pass(
+                # GDB/MI pass (breakpoint + Step Over + registers + call stack + zero orphans)
+                cfg_gdb = Path(tmp) / f"cfg_gdb_{idx}"
+                ws_gdb = Path(tmp) / f"ws_gdb_{idx}"
+                ws_gdb.mkdir(parents=True, exist_ok=True)
+                _write_backend_init_lua(cfg_gdb, "gdb")
+                gdb_row = self._run_debug_smoke_pass(
                     gridlock_bin=gridlock_bin,
-                    workspace=ws_dap,
-                    target=c17_bin,
-                    cfg_dir=cfg_dap,
-                    extra_args=[],
-                    breakpoint_symbol="main",
+                    workspace=ws_gdb,
+                    target=target_bin,
+                    cfg_dir=cfg_gdb,
+                    extra_args=list(spec["extra_args"]),
+                    breakpoint_symbol=spec["breakpoint"],
                     set_single_rank=True,
                     do_step_over=True,
                     kind="parity",
-                    label="build/bin/c17_demo",
-                    backend="lldb-dap",
+                    label=target_label,
+                    backend="gdb",
                 )
-                rows.append(dap_row)
-            else:
-                rows.append(
-                    {
-                        "kind": "parity",
-                        "name": "build/bin/c17_demo",
-                        "backend": "lldb-dap",
-                        "stopped": False,
-                        "disasm": "-",
-                        "registers": 0,
-                        "orphans": 0,
-                        "status": "SKIP (lldb-dap missing)",
-                    }
-                )
+                rows.append(gdb_row)
+
+                # LLDB-DAP pass if lldb-dap / lldb-vscode is installed
+                if lldb_dap_bin:
+                    cfg_dap = Path(tmp) / f"cfg_dap_{idx}"
+                    ws_dap = Path(tmp) / f"ws_dap_{idx}"
+                    ws_dap.mkdir(parents=True, exist_ok=True)
+                    _write_backend_init_lua(cfg_dap, "lldb-dap", dap_adapter_path=lldb_dap_bin)
+                    dap_row = self._run_debug_smoke_pass(
+                        gridlock_bin=gridlock_bin,
+                        workspace=ws_dap,
+                        target=target_bin,
+                        cfg_dir=cfg_dap,
+                        extra_args=list(spec["extra_args"]),
+                        breakpoint_symbol=spec["breakpoint"],
+                        set_single_rank=True,
+                        do_step_over=True,
+                        kind="parity",
+                        label=target_label,
+                        backend="lldb-dap",
+                    )
+                    rows.append(dap_row)
+                else:
+                    rows.append(
+                        {
+                            "kind": "parity",
+                            "name": target_label,
+                            "backend": "lldb-dap",
+                            "stopped": False,
+                            "disasm": "-",
+                            "registers": 0,
+                            "orphans": 0,
+                            "status": "SKIP (lldb-dap missing)",
+                        }
+                    )
 
         print(f"\n{format_matrix_parity_table(rows)}\n", flush=True)
         for r in rows:

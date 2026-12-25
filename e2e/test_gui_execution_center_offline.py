@@ -15,6 +15,8 @@ from e2e.test_gui_execution_center import (  # noqa: E402
     audit_ecc_dialog_controls,
     classify_ecc_control,
     format_ecc_coverage_report,
+    parse_gdb_breakpoint_enabled,
+    parse_gdb_signal_disposition,
 )
 
 
@@ -158,6 +160,27 @@ class TestGuiExecutionCenterOffline(unittest.TestCase):
         self.assertIn("Execution Scope", table)
         self.assertIn("Paused MPI (2 ranks)", table)
         self.assertEqual(len(table.splitlines()), 5)
+
+    def test_parse_gdb_signal_disposition_parses_stop_print_pass(self) -> None:
+        sample = (
+            "Signal        Stop\tPrint\tPass to program\tDescription\n"
+            "SIGUSR1       Yes\tYes\tYes\t\tUser defined signal 1\n"
+        )
+        parsed = parse_gdb_signal_disposition(sample, "SIGUSR1")
+        self.assertEqual(parsed, {"stop": True, "print": True, "pass": True})
+
+        sample_no = "SIGUSR1       No\tYes\tYes\t\tUser defined signal 1\n"
+        self.assertEqual(
+            parse_gdb_signal_disposition(sample_no, "SIGUSR1"),
+            {"stop": False, "print": True, "pass": True},
+        )
+        self.assertIsNone(parse_gdb_signal_disposition("No matching signal", "SIGUSR1"))
+
+        bp_on = "1       breakpoint     keep y   0x0000000000400503 in main at mpi_halo.c:31\n"
+        bp_off = "1       breakpoint     keep n   0x0000000000400503 in main at mpi_halo.c:31\n"
+        self.assertIs(parse_gdb_breakpoint_enabled(bp_on, "main"), True)
+        self.assertIs(parse_gdb_breakpoint_enabled(bp_off, "main"), False)
+        self.assertIsNone(parse_gdb_breakpoint_enabled("No breakpoints.", "main"))
 
 
 if __name__ == "__main__":
