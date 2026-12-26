@@ -4,7 +4,7 @@ Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (42 exhaustive
 
 ## Directory Layout (`e2e/` Subpackages)
 
-All suites are organized into category packages (each `.py` module is kept `<= 1,000` lines; large suites split reusable helpers into `*_helpers.py` / `*_fixtures.py` and extra live test mixins into `*_extra_cases.py` / `*_visualizer_cases.py`):
+All suites are organized into category packages (each `.py` module targets `<= 700` lines with a `1,000`-line hard cap; large suites split reusable helpers into `*_helpers.py` / `*_fixtures.py` and extra live test mixins into `*_extra_cases.py` / `*_visualizer_cases.py`):
 
 | Path | Contents |
 | --- | --- |
@@ -30,7 +30,7 @@ PYTHONDONTWRITEBYTECODE=1 CI=true python3 -m unittest discover -s e2e -p '*_offl
 
 All Python modules under `e2e/` follow the [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html):
 
-- **File size cap:** Every `.py` module under `e2e/` must stay `<= 1,000` lines. Split large suites into sibling `*_helpers.py` / `*_fixtures.py` helper modules and non-`test_*` mixin modules (`*_extra_cases.py`) while keeping existing test class names, method names, and re-exports stable.
+- **File size cap:** Every `.py` module under `e2e/` targets `<= 700` lines (with a `1,000`-line hard cap) to leave headroom for docstrings, annotations, and regression tests. Split large suites into sibling `*_helpers.py` / `*_fixtures.py` helper modules and non-`test_*` mixin modules (`*_extra_cases.py`) while keeping existing test class names, method names, and re-exports stable.
 - **Docstrings:** Include a module docstring on every file and Google-style `Args:` / `Returns:` / `Raises:` docstrings on public helpers.
 - **Imports:** One import per line, grouped and alphabetically sorted (`__future__`, stdlib, third-party, local `e2e.*` / `qa.*`), with zero wildcard imports (`from x import *`).
 - **Naming:** `module_name`, `ClassName`, `function_name`, `CONSTANT_NAME`, `_internal_helper`.

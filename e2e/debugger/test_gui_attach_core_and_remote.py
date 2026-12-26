@@ -75,6 +75,9 @@ from e2e.debugger.attach_core_remote_helpers import (  # noqa: E402, F401
     write_broken_c_fixture,
     write_workspace_source_map_toml,
 )
+from e2e.debugger.attach_core_remote_launch_cases import (  # noqa: E402
+    AttachCoreRemoteLaunchCasesMixin,
+)
 from e2e.debugger.test_gui_backend_and_matrix import (  # noqa: E402
     find_descendant_process_comms,
     write_backend_config,
@@ -100,7 +103,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
 from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
 
 
-class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.TestCase):
+class AttachCoreAndRemoteLiveTests(AttachCoreRemoteLaunchCasesMixin, AttachCoreRemoteExtraCasesMixin, unittest.TestCase):
     """Live pyatspi GUI tests for Attach PID, core dump, sidecar dir, remote
     configs, Intel MPI, and Build jump.
     """
@@ -614,178 +617,6 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                 _assert_frame_responsive(session.frame)
 
         print("\n" + format_attach_remote_report(rows))
-
-    def test_04_intel_mpi_runtime_cleanup_or_skip(self) -> None:
-        """Check for Intel MPI matrix binary; verify zero leftover hydra/shm
-        entries or SKIP clearly if absent.
-        """
-        matrix_root = REPO_ROOT / "build" / "matrix"
-        available = sorted(p.name for p in matrix_root.iterdir() if p.is_dir()) if matrix_root.is_dir() else []
-        intel_dirs = [d for d in available if "intel" in d.lower() or "impi" in d.lower()]
-        if not intel_dirs:
-            rows = [
-                {
-                    "check": "intel_mpi_runtime_cleanup",
-                    "details": f"no intel-mpi matrix binary built (present: {', '.join(available) or 'none'})",
-                    "status": "SKIP",
-                }
-            ]
-            print("\n" + format_attach_remote_report(rows))
-            self.skipTest(f"Intel MPI matrix binary not built under build/matrix/ (present: {available})")
-
-        # If Intel MPI is built on a host, verify no stale hydra processes
-        # remain after smoke check
-        before_hydra = subprocess.run(
-            ["pgrep", "-f", "hydra_pmi_proxy"],
-            capture_output=True,
-            text=True,
-            shell=False,
-            check=False,
-        ).stdout.splitlines()
-        self.assertEqual(before_hydra, [], f"Pre-existing hydra processes found: {before_hydra}")
-
-    def test_05_build_output_error_click_to_jump(self) -> None:
-        """Trigger compile error on disposable CMake workspace, click Build Output
-        error row, verify jump to line.
-        """
-        if not shutil.which("cmake") or not (shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")):
-            self.skipTest("cmake and C compiler are required for Build Output click-to-jump test")
-
-        with tempfile.TemporaryDirectory(prefix="gl_build_jump_") as td:
-            root = Path(td)
-            ws_dir = root / "ws"
-            cfg_dir = root / "cfg"
-            ws_dir.mkdir(parents=True, exist_ok=True)
-            cfg_dir.mkdir(parents=True, exist_ok=True)
-
-            c_path, expected_line = write_broken_c_fixture(ws_dir)
-            (ws_dir / "CMakeLists.txt").write_text(
-                "cmake_minimum_required(VERSION 3.16)\n"
-                "project(broken_e2e C)\n"
-                "add_executable(broken_demo broken_demo.c)\n",
-                encoding="utf-8",
-            )
-
-            with GridLockSession(
-                gridlock_bin=self.gridlock_bin,
-                workspace=ws_dir,
-                extra_args=["--config-dir", str(cfg_dir)],
-                timeout=15.0,
-            ) as session:
-                _assert_frame_responsive(session.frame)
-                _select_bottom_build_tab(session.frame)
-
-                # Trigger Tools -> Build Target
-                mb = find_first(session.frame, role="menu bar", max_depth=3)
-                tools_menu = find_first(mb, role="menu item", name="Tools", max_depth=2) if mb else None
-                build_act = (
-                    find_first(tools_menu, role="menu item", name="Build Target", max_depth=4)
-                    if tools_menu
-                    else None
-                )
-                self.assertIsNotNone(build_act, "Tools -> Build Target menu item missing")
-                invoke_action(build_act)
-
-                # Wait for Build Output raw log to report the compiler error on
-                # broken_demo.c:expected_line
-                def _find_error_in_build_log() -> tuple[str, int] | None:
-                    for tnode in find_all(session.frame, role="text", max_depth=14):
-                        txt = _read_text_node(tnode, max_chars=24000)
-                        if "broken_demo.c" in txt and "error:" in txt:
-                            parsed = parse_build_error_line(txt, "broken_demo.c")
-                            if parsed is not None:
-                                return parsed
-                    return None
-
-                parsed_err = wait_for(
-                    _find_error_in_build_log,
-                    timeout=18.0,
-                    interval=0.3,
-                    description=f"Build Output error line for broken_demo.c:{expected_line}",
-                )
-                self.assertEqual(parsed_err, ("broken_demo.c", expected_line))
-
-                # Locate the diagnostic row in Build Diagnostics table (Severity | File | Line | Message) and activate it
-                diag_tbl = wait_for(
-                    lambda: _find_table_by_header_local(session.frame, "Severity", max_depth=16),
-                    timeout=6.0,
-                    description="Build diagnostics table",
-                )
-                ti = diag_tbl.queryTable()
-                target_row = -1
-                for r in range(int(ti.nRows)):
-                    file_cell = ti.getAccessibleAt(r, 1)
-                    line_cell = ti.getAccessibleAt(r, 2)
-                    fname = _safe_node_name(file_cell) if file_cell else ""
-                    lnum = _safe_node_name(line_cell) if line_cell else ""
-                    if "broken_demo.c" in fname and str(expected_line) in lnum:
-                        target_row = r
-                        break
-                self.assertGreaterEqual(
-                    target_row,
-                    0,
-                    f"Diagnostic row for broken_demo.c:{expected_line} not found in buildDiagnosticsTable",
-                )
-
-                # Double-click the diagnostic row center (emitting
-                # QTableWidget::cellActivated -> jump to file:line)
-                xdotool = shutil.which("xdotool")
-                self.assertIsNotNone(xdotool, "xdotool required to double-click Build Output diagnostic row")
-                tbl_ext = diag_tbl.queryComponent().getExtents(0)
-                row_cell = ti.getAccessibleAt(target_row, 1)
-                cext = row_cell.queryComponent().getExtents(0)
-                cx = int(max(tbl_ext.x + 15, min(cext.x + 20, tbl_ext.x + tbl_ext.width - 10)))
-                cy = int(cext.y + cext.height // 2)
-                subprocess.run(
-                    [xdotool, "mousemove", str(cx), str(cy), "click", "--repeat", "2", "--delay", "80", "1"],
-                    check=False,
-                    timeout=5,
-                )
-
-                # Assert editor opens broken_demo.c and caret jumped to
-                # expected_line
-                wait_for(
-                    lambda: any(
-                        c_path.name in _safe_node_name(t)
-                        for t in find_all(session.frame, role="page tab", max_depth=10)
-                    ),
-                    timeout=6.0,
-                    description="Editor tab 'broken_demo.c' opened after clicking Build Output error",
-                )
-
-                # Verify exact editor line number via Edit -> Go to Line...
-                # (pre-filled with currentLineNumber())
-                gdlg, gh = _open_menu_dialog(
-                    session.app,
-                    session.frame,
-                    session.pid,
-                    "Edit",
-                    "Go to Line...",
-                    title_contains="Go to Line",
-                    timeout=6.0,
-                )
-                try:
-                    spin = find_first(gdlg, role="spin button", max_depth=6)
-                    self.assertIsNotNone(spin, "Go to Line dialog missing spin button")
-                    jumped_line = int(round(float(spin.queryValue().currentValue)))
-                finally:
-                    _dismiss_dialogs(session.app, session.frame)
-                    _finish_helper(gh)
-                self.assertEqual(
-                    jumped_line,
-                    expected_line,
-                    f"Expected editor to jump to line {expected_line} after clicking Build Output error, got {jumped_line}",
-                )
-                _assert_frame_responsive(session.frame)
-
-            rows = [
-                {
-                    "check": "build_output_error_click_to_jump",
-                    "details": f"broken_demo.c:{expected_line} parsed & jumped in editor",
-                    "status": "PASS",
-                }
-            ]
-            print("\n" + format_attach_remote_report(rows))
 
 
 if __name__ == "__main__":
