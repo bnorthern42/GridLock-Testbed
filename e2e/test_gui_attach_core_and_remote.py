@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -41,7 +42,11 @@ from e2e.test_gui_backend_and_matrix import (  # noqa: E402
     find_descendant_process_comms,
     write_backend_config,
 )
-from e2e.test_gui_caliper_reports import _click_button_async  # noqa: E402
+from e2e.test_gui_caliper_reports import (  # noqa: E402
+    _click_button_async,
+    _complete_open_file_dialog,
+    _complete_save_file_dialog,
+)
 from e2e.test_gui_config_autoreload import atomic_write_text  # noqa: E402
 from e2e.test_gui_debugger_edge_cases import _wait_for_stopped  # noqa: E402
 from e2e.test_gui_git_vcs import _read_text_node  # noqa: E402
@@ -99,6 +104,162 @@ def read_host_ptrace_scope() -> str | None:
         return p.read_text(encoding="utf-8")
     except OSError:
         return None
+
+
+def allocate_ephemeral_loopback_port() -> int:
+    """Bind an ephemeral TCP port strictly on 127.0.0.1 loopback and return the port number."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def check_gdbserver_available(
+    which_fn: Any = shutil.which,
+) -> tuple[bool, str]:
+    """Check whether gdbserver is available on PATH."""
+    found = which_fn("gdbserver")
+    if found:
+        return True, str(found)
+    return False, "gdbserver not found on PATH"
+
+
+def parse_proc_tracer_pid(status_text: str | None) -> int | None:
+    """Extract numeric TracerPid from Linux /proc/<pid>/status content."""
+    if not status_text:
+        return None
+    m = re.search(r"^TracerPid:\s*(\d+)\b", status_text, re.MULTILINE)
+    return int(m.group(1)) if m else None
+
+
+def read_proc_tracer_pid(pid: int) -> int | None:
+    p = Path(f"/proc/{int(pid)}/status")
+    if not p.is_file():
+        return None
+    try:
+        return parse_proc_tracer_pid(p.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return None
+
+
+def validate_remote_toml_roundtrip(
+    toml_path: str | Path,
+    *,
+    expected_endpoint: str,
+    expected_symbol_binary: str | None = None,
+    expected_protocol_mode: str = "remote",
+) -> tuple[bool, str]:
+    """Validate an exported GridLock remote.toml preset against expected loopback endpoint & schema."""
+    p = Path(toml_path)
+    if not p.is_file():
+        return False, f"remote.toml not found: {p}"
+    try:
+        data = tomllib.loads(p.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        return False, f"remote.toml parse error: {exc}"
+    if data.get("version") != 1:
+        return False, f"expected version = 1, got {data.get('version')!r}"
+    target = data.get("target")
+    if not isinstance(target, dict):
+        return False, "missing [target] table"
+    ep = str(target.get("endpoints", "")).strip()
+    if ep != expected_endpoint.strip():
+        return False, f"expected endpoints={expected_endpoint!r}, got {ep!r}"
+    proto = str(target.get("protocol_mode", "")).strip()
+    if proto != expected_protocol_mode:
+        return False, f"expected protocol_mode={expected_protocol_mode!r}, got {proto!r}"
+    if expected_symbol_binary is not None:
+        sym = str(target.get("symbol_binary", "")).strip()
+        if sym != expected_symbol_binary.strip():
+            return False, f"expected symbol_binary={expected_symbol_binary!r}, got {sym!r}"
+    return True, "ok"
+
+
+def write_attach_helper_c(tmp_dir: str | Path) -> Path:
+    """Create a harmless sleeping C helper with a named loop function for live Attach/Detach verification."""
+    out_dir = Path(tmp_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    src = (
+        "#include <unistd.h>\n\n"
+        "static volatile int g_attach_ticks = 0;\n\n"
+        "__attribute__((noinline)) static void attach_helper_wait_loop(void) {\n"
+        "    for (int i = 0; i < 120; ++i) {\n"
+        "        g_attach_ticks = i + 1;\n"
+        "        sleep(1);\n"
+        "    }\n"
+        "}\n\n"
+        "int main(void) {\n"
+        "    attach_helper_wait_loop();\n"
+        "    return 0;\n"
+        "}\n"
+    )
+    return atomic_write_text(out_dir / "attach_sleep_helper.c", src)
+
+
+def _click_remote_tab_button_async(target_pid: int, button_substring: str) -> subprocess.Popen[str]:
+    """Click a button on AttachProcessDialog's Remote Target tab without walking /proc tree cells."""
+    snippet = "\n".join(
+        [
+            "import sys, pyatspi",
+            "from e2e.pyatspi_smoke import _poll_gridlock_app, _safe_children, _safe_node_name",
+            "from e2e.pyatspi_harness import find_first, invoke_action",
+            "app = _poll_gridlock_app(pyatspi, 5.0, target_pid=int(sys.argv[1]))",
+            "needle = sys.argv[2]",
+            "btn = None",
+            "for i in range(app.childCount):",
+            "    w = app.getChildAtIndex(i)",
+            "    if 'attach' not in _safe_node_name(w).lower():",
+            "        continue",
+            "    layered = find_first(w, role='layered pane', max_depth=3)",
+            "    pages = _safe_children(layered) if layered is not None else []",
+            "    if len(pages) >= 2:",
+            "        for ch in _safe_children(pages[1]):",
+            "            if needle in _safe_node_name(ch):",
+            "                btn = ch",
+            "                break",
+            "    if btn is not None:",
+            "        break",
+            "if btn is None:",
+            "    sys.exit(3)",
+            "invoke_action(btn, 'Press')",
+        ]
+    )
+    return subprocess.Popen(
+        [sys.executable, "-c", snippet, str(target_pid), button_substring],
+        cwd=str(REPO_ROOT),
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        shell=False,
+    )
+
+
+def _collect_dock_texts(frame: Any, dock_name: str, *, max_depth: int = 8) -> list[str]:
+    """Bring a tabbed dock to front (if needed) and collect non-empty item/cell/text strings inside it."""
+    tab = find_first(frame, role="page tab", name=dock_name, max_depth=6)
+    if tab is not None and "selected" not in get_state_names(tab):
+        try:
+            invoke_action(tab)
+            time.sleep(0.2)
+        except Exception:
+            pass
+    panel = find_first(frame, role="panel", name=dock_name, max_depth=4)
+    if panel is None:
+        return []
+    out: list[str] = []
+    for node in find_all(panel, max_depth=max_depth):
+        role = _safe_node_role(node).lower()
+        if role not in ("table cell", "tree item", "list item", "label", "text"):
+            continue
+        name = _safe_node_name(node).strip()
+        if name:
+            out.append(name)
+        elif role == "text":
+            txt = _read_text_node(node, max_chars=2048).strip()
+            if txt:
+                out.append(txt)
+    return out
 
 
 def write_broken_c_fixture(tmp_dir: str | Path) -> tuple[Path, int]:
@@ -1240,6 +1401,528 @@ class AttachCoreAndRemoteLiveTests(unittest.TestCase):
         self.assertEqual(leaked, [], f"Leaked child processes after envVars launch checks: {leaked}")
         print("\n" + format_attach_remote_report(rows))
         self.assertEqual(failures, [], "LaunchConfigDialog envVars runtime propagation failed:\n  - " + "\n  - ".join(failures))
+
+    def test_07_live_attach_and_detach_process(self) -> None:
+        """When ptrace_scope == 0, attach to a live child helper, verify Call Stack & Registers, and detach cleanly."""
+        scope_raw = read_host_ptrace_scope()
+        ptrace_ok, ptrace_reason = check_ptrace_allowed(scope_raw)
+        if not ptrace_ok:
+            self.skipTest(f"Live ptrace attach skipped ({ptrace_reason})")
+
+        before_pids = _snapshot_child_pids()
+        helper_proc: subprocess.Popen[str] | None = None
+        rows: list[dict[str, Any]] = []
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="gl_live_attach_") as td:
+                root = Path(td).resolve()
+                ws_dir = root / "ws"
+                cfg_dir = root / "cfg"
+                ws_dir.mkdir(parents=True, exist_ok=True)
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+
+                cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+                if cc:
+                    src = write_attach_helper_c(ws_dir)
+                    helper_bin = ws_dir / "attach_sleep_helper"
+                    comp = subprocess.run(
+                        [cc, "-g", "-O0", str(src), "-o", str(helper_bin)],
+                        capture_output=True,
+                        text=True,
+                        shell=False,
+                        timeout=15,
+                        check=False,
+                    )
+                    self.assertEqual(comp.returncode, 0, f"Failed compiling attach helper: {comp.stderr}")
+                    helper_cmd = [str(helper_bin)]
+                else:
+                    (ws_dir / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+                    helper_cmd = ["sleep", "90"]
+
+                helper_proc = subprocess.Popen(
+                    helper_cmd,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    shell=False,
+                )
+                helper_pid = int(helper_proc.pid)
+                helper_pid_str = str(helper_pid)
+                time.sleep(0.2)
+                self.assertIsNone(helper_proc.poll(), "Attach helper exited prematurely")
+
+                with GridLockSession(
+                    gridlock_bin=self.gridlock_bin,
+                    workspace=ws_dir,
+                    extra_args=["--config-dir", str(cfg_dir)],
+                    timeout=15.0,
+                ) as session:
+                    assert session.pid is not None
+                    _assert_frame_responsive(session.frame)
+
+                    dlg, dlg_helper = _open_menu_dialog(
+                        session.app,
+                        session.frame,
+                        session.pid,
+                        "Debug",
+                        "Attach to Process...",
+                        title_contains="Attach",
+                        timeout=6.0,
+                    )
+                    dlg_children = _safe_children(dlg)
+                    btn_panel = dlg_children[-1] if dlg_children else dlg
+                    dialog_closed = False
+                    try:
+                        layered = wait_for(
+                            lambda: find_first(dlg, role="layered pane", max_depth=3),
+                            timeout=5.0,
+                            description="AttachProcessDialog tab layered pane",
+                        )
+                        pages = _safe_children(layered)
+                        self.assertGreaterEqual(len(pages), 2, "AttachProcessDialog missing Local/Remote tab pages")
+                        local_page = pages[0]
+                        local_children = _safe_children(local_page)
+                        filter_edit = next((c for c in local_children if _safe_node_role(c) == "text"), None)
+                        wait_for(
+                            lambda: find_first(local_page, name="Refresh", max_depth=2),
+                            timeout=6.0,
+                            interval=0.15,
+                            description="Attach dialog Refresh button after /proc scan",
+                        )
+                        proc_tree = next((c for c in local_children if _safe_node_role(c) in ("tree", "tree table")), None)
+                        self.assertIsNotNone(filter_edit, "Attach dialog missing Filter edit")
+                        self.assertIsNotNone(proc_tree, "Attach dialog missing process tree")
+
+                        set_text(filter_edit, helper_pid_str)
+                        time.sleep(0.3)
+
+                        def _find_pid_cell() -> Any | None:
+                            try:
+                                count = int(getattr(proc_tree, "childCount", 0))
+                                if count <= 4 or count > 80:
+                                    return None
+                                for idx in range(min(count, 40)):
+                                    ch = proc_tree[idx]
+                                    if _safe_node_role(ch) == "table cell" and helper_pid_str in _safe_node_name(ch):
+                                        return ch
+                            except Exception:
+                                pass
+                            return None
+
+                        pid_cell = wait_for(
+                            _find_pid_cell,
+                            timeout=8.0,
+                            interval=0.2,
+                            description=f"helper PID {helper_pid_str} in filtered AttachProcessDialog tree",
+                        )
+
+                        # Select the filtered row so 'Attach to Selected' (in bounded dlg[-1]) enables.
+                        attach_btn = find_first(btn_panel, name="Attach to Selected", max_depth=2)
+                        self.assertIsNotNone(attach_btn, "Attach dialog missing 'Attach to Selected' button in dlg[-1]")
+                        try:
+                            invoke_action(pid_cell)
+                        except Exception:
+                            pass
+                        if not is_enabled(attach_btn):
+                            try:
+                                proc_tree.queryComponent().grabFocus()
+                            except Exception:
+                                pass
+                            xdotool = shutil.which("xdotool")
+                            if xdotool:
+                                subprocess.run(
+                                    [xdotool, "key", "--delay", "40", "Home", "Down", "Up"],
+                                    shell=False,
+                                    check=False,
+                                    timeout=4.0,
+                                )
+                            if not is_enabled(attach_btn):
+                                try:
+                                    ti = proc_tree.queryTable()
+                                    if int(ti.nRows) > 0:
+                                        ti.addRowSelection(0)
+                                except Exception:
+                                    pass
+                        wait_for(
+                            lambda: is_enabled(attach_btn),
+                            timeout=5.0,
+                            interval=0.1,
+                            description="'Attach to Selected' button enabled after selecting helper PID",
+                        )
+                        invoke_action(attach_btn, "Press")
+                        dialog_closed = True
+                    finally:
+                        if not dialog_closed:
+                            try:
+                                cb = find_first(btn_panel, name="Cancel", max_depth=2)
+                                if cb is not None:
+                                    invoke_action(cb)
+                            except Exception:
+                                pass
+                        _finish_helper(dlg_helper)
+
+                    try:
+                        # Confirm GDB attached to our live helper PID and paused it
+                        _wait_for_stopped(session.frame, timeout=16.0)
+                        tracer_while_attached = wait_for(
+                            lambda: t if (t := read_proc_tracer_pid(helper_pid)) and t > 0 else None,
+                            timeout=8.0,
+                            interval=0.15,
+                            description=f"TracerPid > 0 on attached helper PID {helper_pid}",
+                        )
+                        rows.append(
+                            {
+                                "check": "live_attach_tracer_pid",
+                                "details": f"helper PID {helper_pid} traced by PID {tracer_while_attached} ({ptrace_reason})",
+                                "status": "PASS",
+                            }
+                        )
+
+                        # Verify Call Stack dock populates frames (sleep / nanosleep / attach_helper_wait_loop / 0x...)
+                        def _call_stack_ready() -> list[str] | None:
+                            txts = _collect_dock_texts(session.frame, "Call Stack")
+                            if any(
+                                k in t.lower()
+                                for t in txts
+                                for k in ("attach_helper", "main", "sleep", "0x")
+                            ):
+                                return txts
+                            return None
+
+                        cs_texts = wait_for(
+                            _call_stack_ready,
+                            timeout=12.0,
+                            interval=0.25,
+                            description="Call Stack dock populated with attached process frames",
+                        )
+                        rows.append(
+                            {
+                                "check": "live_attach_call_stack",
+                                "details": f"{len(cs_texts)} entries (sample: {cs_texts[:3]})",
+                                "status": "PASS",
+                            }
+                        )
+
+                        # Verify Registers dock populates live CPU registers (rip / rsp / rax / 0x...)
+                        def _registers_ready() -> list[str] | None:
+                            txts = _collect_dock_texts(session.frame, "Registers")
+                            if any(
+                                k in t.lower()
+                                for t in txts
+                                for k in ("rip", "rsp", "pc", "0x")
+                            ):
+                                return txts
+                            return None
+
+                        reg_texts = wait_for(
+                            _registers_ready,
+                            timeout=12.0,
+                            interval=0.25,
+                            description="Registers dock populated with attached process registers",
+                        )
+                        rows.append(
+                            {
+                                "check": "live_attach_registers",
+                                "details": f"{len(reg_texts)} entries (sample: {reg_texts[:4]})",
+                                "status": "PASS",
+                            }
+                        )
+                    finally:
+                        # Detach cleanly via Stop (-target-detach for attached targets)
+                        _stop_session_if_active(session.frame)
+
+                    # Assert helper process detached cleanly (TracerPid == 0) and stayed ALIVE!
+                    wait_for(
+                        lambda: read_proc_tracer_pid(helper_pid) == 0,
+                        timeout=8.0,
+                        interval=0.15,
+                        description=f"helper PID {helper_pid} detached cleanly (TracerPid == 0)",
+                    )
+                    self.assertIsNone(
+                        helper_proc.poll(),
+                        "Detaching from attached process killed the target instead of detaching cleanly!",
+                    )
+                    rows.append(
+                        {
+                            "check": "live_detach_preserves_target",
+                            "details": f"PID {helper_pid} TracerPid=0 and still running",
+                            "status": "PASS",
+                        }
+                    )
+                    _assert_frame_responsive(session.frame)
+                    _close_gridlock_cleanly(session)
+        finally:
+            _terminate_child_cleanly(helper_proc)
+
+        self.assertIsNotNone(helper_proc)
+        self.assertIsNotNone(helper_proc.poll(), "Attach helper process must be reaped in finally")
+        leaked = detect_child_orphans(before_pids, _snapshot_child_pids())
+        self.assertEqual(leaked, [], f"Leaked child processes after live attach/detach: {leaked}")
+        print("\n" + format_attach_remote_report(rows))
+
+    def test_08_remote_toml_roundtrip_and_loopback_gdbserver(self) -> None:
+        """Verify EXPORT/IMPORT REMOTE.TOML round-trip in temp dir and live 127.0.0.1 gdbserver connect when installed."""
+        demo_src_bin = REPO_ROOT / "build" / "bin" / "c17_demo"
+        if not demo_src_bin.is_file():
+            self.skipTest(f"c17_demo binary missing: {demo_src_bin}")
+
+        before_pids = _snapshot_child_pids()
+        gdbserver_proc: subprocess.Popen[str] | None = None
+        rows: list[dict[str, Any]] = []
+        gdbserver_ok, gdbserver_info = check_gdbserver_available()
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="gl_remote_gdbserver_") as td:
+                root = Path(td).resolve()
+                ws_dir = root / "ws"
+                cfg_dir = root / "cfg"
+                ws_dir.mkdir(parents=True, exist_ok=True)
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+                demo_copy = ws_dir / "c17_demo"
+                shutil.copy2(demo_src_bin, demo_copy)
+                exported_toml = root / "exported_remote.toml"
+                port = allocate_ephemeral_loopback_port()
+                loopback_ep = f"127.0.0.1:{port}"
+
+                with GridLockSession(
+                    gridlock_bin=self.gridlock_bin,
+                    workspace=ws_dir,
+                    target=demo_copy,
+                    extra_args=["--config-dir", str(cfg_dir)],
+                    timeout=15.0,
+                ) as session:
+                    assert session.pid is not None
+                    _assert_frame_responsive(session.frame)
+
+                    if gdbserver_ok:
+                        _add_function_breakpoint(session.frame, "main")
+                        gdbserver_proc = subprocess.Popen(
+                            [gdbserver_info, loopback_ep, str(demo_copy)],
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            text=True,
+                            shell=False,
+                        )
+                        time.sleep(0.5)
+                        self.assertIsNone(
+                            gdbserver_proc.poll(),
+                            f"gdbserver exited early on {loopback_ep}",
+                        )
+
+                    dlg, dlg_helper = _open_menu_dialog(
+                        session.app,
+                        session.frame,
+                        session.pid,
+                        "Debug",
+                        "Attach to Process...",
+                        title_contains="Attach",
+                        timeout=6.0,
+                    )
+                    dlg_children = _safe_children(dlg)
+                    btn_panel = dlg_children[-1] if dlg_children else dlg
+                    dialog_closed = False
+                    try:
+                        tab_list = find_first(dlg, role="page tab list", max_depth=3)
+                        remote_tab = (
+                            find_first(tab_list, role="page tab", name_regex=r"Remote\s+Target", max_depth=2)
+                            if tab_list
+                            else None
+                        )
+                        self.assertIsNotNone(remote_tab, "Attach dialog missing Remote Target tab")
+                        invoke_action(remote_tab, "Press")
+                        time.sleep(0.25)
+
+                        layered = find_first(dlg, role="layered pane", max_depth=3)
+                        pages = _safe_children(layered) if layered is not None else []
+                        self.assertGreaterEqual(len(pages), 2)
+                        remote_page = pages[1]
+                        remote_children = _safe_children(remote_page)
+
+                        endpoint_edit = next(
+                            (
+                                c
+                                for c in remote_children
+                                if _safe_node_role(c) == "text" and "Endpoint" in _safe_node_name(c)
+                            ),
+                            None,
+                        )
+                        sym_edit = next(
+                            (
+                                c
+                                for c in remote_children
+                                if _safe_node_role(c) == "text"
+                                and ("Symbol" in _safe_node_name(c) or c != endpoint_edit)
+                            ),
+                            None,
+                        )
+                        self.assertIsNotNone(endpoint_edit, "Remote Target missing Endpoint(s) edit")
+                        set_text(endpoint_edit, loopback_ep)
+                        if sym_edit is not None:
+                            set_text(sym_edit, str(demo_copy))
+
+                        # 1. Exercise EXPORT... -> verify exported_remote.toml on disk
+                        exp_helper = _click_remote_tab_button_async(session.pid, "EXPORT")
+                        try:
+                            save_dlg = wait_for(
+                                lambda: next(
+                                    (
+                                        d
+                                        for d in _find_visible_dialogs(session.app, session.frame)
+                                        if d != dlg
+                                        and (
+                                            "export" in _safe_node_name(d).lower()
+                                            or find_first(d, role="button", name="Save", max_depth=8) is not None
+                                        )
+                                    ),
+                                    None,
+                                ),
+                                timeout=6.0,
+                                interval=0.1,
+                                description="Export remote.toml Save dialog",
+                            )
+                            _complete_save_file_dialog(session, exported_toml, save_dlg)
+                        finally:
+                            _finish_helper(exp_helper)
+
+                        wait_for(
+                            lambda: exported_toml.is_file() and exported_toml.stat().st_size > 0,
+                            timeout=5.0,
+                            interval=0.1,
+                            description="exported_remote.toml written to disk",
+                        )
+                        rt_ok, rt_msg = validate_remote_toml_roundtrip(
+                            exported_toml,
+                            expected_endpoint=loopback_ep,
+                            expected_symbol_binary=str(demo_copy) if sym_edit is not None else None,
+                        )
+                        self.assertTrue(rt_ok, f"Exported remote.toml validation failed: {rt_msg}")
+                        rows.append(
+                            {
+                                "check": "remote_toml_export",
+                                "details": f"exported {loopback_ep} to {exported_toml.name}",
+                                "status": "PASS",
+                            }
+                        )
+
+                        # 2. Mutate endpoint in UI to a different port, then IMPORT REMOTE.TOML... -> verify restoration
+                        set_text(endpoint_edit, "127.0.0.1:9999")
+                        self.assertEqual(_read_text_node(endpoint_edit, 256).strip(), "127.0.0.1:9999")
+
+                        imp_helper = _click_remote_tab_button_async(session.pid, "IMPORT REMOTE.TOML")
+                        try:
+                            open_dlg = wait_for(
+                                lambda: next(
+                                    (
+                                        d
+                                        for d in _find_visible_dialogs(session.app, session.frame)
+                                        if d != dlg
+                                        and (
+                                            "import" in _safe_node_name(d).lower()
+                                            or find_first(d, role="button", name="Open", max_depth=8) is not None
+                                        )
+                                    ),
+                                    None,
+                                ),
+                                timeout=6.0,
+                                interval=0.1,
+                                description="Import remote.toml Open dialog",
+                            )
+                            _complete_open_file_dialog(session, exported_toml, open_dlg)
+                        finally:
+                            _finish_helper(imp_helper)
+
+                        wait_for(
+                            lambda: _read_text_node(endpoint_edit, 256).strip() == loopback_ep,
+                            timeout=5.0,
+                            interval=0.1,
+                            description=f"IMPORT REMOTE.TOML restored Endpoint(s) to {loopback_ep}",
+                        )
+                        rows.append(
+                            {
+                                "check": "remote_toml_import",
+                                "details": f"restored {loopback_ep} from {exported_toml.name}",
+                                "status": "PASS",
+                            }
+                        )
+
+                        if gdbserver_ok:
+                            connect_btn = find_first(btn_panel, name="Connect Remote Target", max_depth=2)
+                            self.assertIsNotNone(connect_btn, "Attach dialog missing 'Connect Remote Target' in dlg[-1]")
+                            self.assertTrue(is_enabled(connect_btn), "'Connect Remote Target' unexpectedly disabled")
+                            invoke_action(connect_btn, "Press")
+                            dialog_closed = True
+                        else:
+                            cancel_btn = find_first(btn_panel, name="Cancel", max_depth=2)
+                            self.assertIsNotNone(cancel_btn)
+                            invoke_action(cancel_btn)
+                            dialog_closed = True
+                            time.sleep(0.2)
+                    finally:
+                        if not dialog_closed:
+                            try:
+                                cb = find_first(btn_panel, name="Cancel", max_depth=2)
+                                if cb is not None:
+                                    invoke_action(cb)
+                            except Exception:
+                                pass
+                        _finish_helper(dlg_helper)
+
+                    if not gdbserver_ok:
+                        _assert_frame_responsive(session.frame)
+                        _close_gridlock_cleanly(session)
+                        rows.append(
+                            {
+                                "check": "loopback_gdbserver_connect",
+                                "details": gdbserver_info,
+                                "status": "SKIP",
+                            }
+                        )
+                        print("\n" + format_attach_remote_report(rows))
+                        self.skipTest(f"EXPORT/IMPORT REMOTE.TOML verified; live loopback gdbserver skipped ({gdbserver_info})")
+
+                    # Live loopback gdbserver verification: hit main, inspect Registers, stop cleanly
+                    try:
+                        _wait_for_stopped(session.frame, timeout=16.0)
+                        tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                        cont_btn = find_first(tb, role="button", name="Continue", max_depth=2) if tb else None
+                        if cont_btn is not None and is_enabled(cont_btn):
+                            invoke_action(cont_btn, "Press")
+                            _wait_for_stopped(session.frame, timeout=14.0)
+
+                        def _remote_registers_ready() -> list[str] | None:
+                            txts = _collect_dock_texts(session.frame, "Registers")
+                            if any(
+                                k in t.lower()
+                                for t in txts
+                                for k in ("rip", "rsp", "pc", "0x")
+                            ):
+                                return txts
+                            return None
+
+                        reg_texts = wait_for(
+                            _remote_registers_ready,
+                            timeout=12.0,
+                            interval=0.25,
+                            description="Registers dock populated from loopback gdbserver session",
+                        )
+                        rows.append(
+                            {
+                                "check": "loopback_gdbserver_connect",
+                                "details": f"connected {loopback_ep}, registers={len(reg_texts)}",
+                                "status": "PASS",
+                            }
+                        )
+                    finally:
+                        _stop_session_if_active(session.frame)
+                    _close_gridlock_cleanly(session)
+        finally:
+            _terminate_child_cleanly(gdbserver_proc)
+
+        if gdbserver_proc is not None:
+            self.assertIsNotNone(gdbserver_proc.poll(), "gdbserver process must be reaped in finally")
+        leaked = detect_child_orphans(before_pids, _snapshot_child_pids())
+        self.assertEqual(leaked, [], f"Leaked child processes after remote gdbserver test: {leaked}")
+        print("\n" + format_attach_remote_report(rows))
 
 
 if __name__ == "__main__":

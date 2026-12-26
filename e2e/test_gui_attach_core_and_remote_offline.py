@@ -20,9 +20,14 @@ if str(REPO_ROOT) not in sys.path:
 
 from e2e.test_gui_attach_core_and_remote import (  # noqa: E402
     BROKEN_C_ERROR_LINE,
+    allocate_ephemeral_loopback_port,
+    check_gdbserver_available,
     check_ptrace_allowed,
     parse_build_error_line,
+    parse_proc_tracer_pid,
+    validate_remote_toml_roundtrip,
     verify_launch_config_toml,
+    write_attach_helper_c,
     write_broken_c_fixture,
     write_workspace_source_map_toml,
 )
@@ -156,6 +161,65 @@ class AttachCoreAndRemoteOfflineTests(unittest.TestCase):
                     legacy_settings, "Legacy Profile", expected_mpi_ranks=2
                 )
             )
+
+    def test_allocate_ephemeral_loopback_port_is_valid_unprivileged_port(self) -> None:
+        port = allocate_ephemeral_loopback_port()
+        self.assertIsInstance(port, int)
+        self.assertGreaterEqual(port, 1024)
+        self.assertLessEqual(port, 65535)
+
+    def test_validate_remote_toml_roundtrip_and_reject_invalid(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_remote_toml_") as td:
+            rtoml = Path(td) / "remote.toml"
+            rtoml.write_text(
+                'version = 1\n\n'
+                '[target]\n'
+                'endpoints = "127.0.0.1:43210"\n'
+                'symbol_binary = "/tmp/demo_bin"\n'
+                'gdb_binary = "gdb"\n'
+                'protocol_mode = "remote"\n'
+                'auto_connect = false\n',
+                encoding="utf-8",
+            )
+            ok, msg = validate_remote_toml_roundtrip(
+                rtoml,
+                expected_endpoint="127.0.0.1:43210",
+                expected_symbol_binary="/tmp/demo_bin",
+            )
+            self.assertTrue(ok, msg)
+
+            bad_ep, _ = validate_remote_toml_roundtrip(rtoml, expected_endpoint="127.0.0.1:9999")
+            self.assertFalse(bad_ep)
+
+            bad_ver = Path(td) / "bad_ver.toml"
+            bad_ver.write_text('version = 2\n[target]\nendpoints = "127.0.0.1:43210"\n', encoding="utf-8")
+            ok_bad_ver, _ = validate_remote_toml_roundtrip(bad_ver, expected_endpoint="127.0.0.1:43210")
+            self.assertFalse(ok_bad_ver)
+
+            missing_ok, _ = validate_remote_toml_roundtrip(Path(td) / "missing.toml", expected_endpoint="127.0.0.1:43210")
+            self.assertFalse(missing_ok)
+
+    def test_check_gdbserver_available_and_parse_proc_tracer_pid(self) -> None:
+        ok_found, info_found = check_gdbserver_available(which_fn=lambda name: "/usr/bin/gdbserver" if name == "gdbserver" else None)
+        self.assertTrue(ok_found)
+        self.assertEqual(info_found, "/usr/bin/gdbserver")
+
+        ok_missing, info_missing = check_gdbserver_available(which_fn=lambda _name: None)
+        self.assertFalse(ok_missing)
+        self.assertIn("gdbserver", info_missing.lower())
+
+        self.assertEqual(parse_proc_tracer_pid("Name:\tfoo\nTracerPid:\t0\nUid:\t1000\n"), 0)
+        self.assertEqual(parse_proc_tracer_pid("Name:\tfoo\nTracerPid:\t42424\nUid:\t1000\n"), 42424)
+        self.assertIsNone(parse_proc_tracer_pid("Name:\tfoo\n"))
+        self.assertIsNone(parse_proc_tracer_pid(None))
+
+    def test_write_attach_helper_c_contains_wait_loop(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_attach_c_") as td:
+            src = write_attach_helper_c(Path(td))
+            self.assertTrue(src.is_file())
+            txt = src.read_text(encoding="utf-8")
+            self.assertIn("attach_helper_wait_loop", txt)
+            self.assertIn("sleep(", txt)
 
 
 if __name__ == "__main__":
