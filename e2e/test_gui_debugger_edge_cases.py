@@ -1026,30 +1026,38 @@ def _toggle_next_address_bp_via_disasm_ui(session: GridLockSession, current_pc_h
         wait_for(lambda: is_checked(dbg_btn), timeout=3.0, interval=0.05, description="DEBUG perspective active")
         time.sleep(0.2)
 
+    disasm_line_re = re.compile(
+        r"(?m)^\s*(?:=>\s*)?0x[0-9a-fA-F]{4,}\s*(?:<[^>\n]+>)?:\s*[a-zA-Z]"
+    )
+
     def _find_visible_disasm_node() -> Any | None:
-        for n in find_all(session.frame, role="text", max_depth=12):
+        for n in find_all(session.frame, role="text", max_depth=14):
             if not _is_showing(n):
                 continue
             txt = _read_text_tail(n, max_chars=24000)
-            if re.search(r"0x[0-9a-fA-F]{4,}", txt) and any(
-                kw in txt.lower() for kw in ("mov", "push", "add", "sub", "cmp", "call", "lea", "nop")
-            ):
+            if disasm_line_re.search(txt):
                 return n
         return None
 
-    lin_btn = find_first(session.frame, role="button", name="Linear (Space)", max_depth=10)
-    if lin_btn is not None and _is_showing(lin_btn):
-        invoke_action(lin_btn, "Press")
-        time.sleep(0.2)
+    def _ensure_linear_disasm_mode() -> None:
+        lin_btn = find_first(session.frame, role="button", name="Linear (Space)", max_depth=14)
+        if lin_btn is not None and _is_showing(lin_btn):
+            invoke_action(lin_btn, "Press")
+            time.sleep(0.25)
 
+    _ensure_linear_disasm_mode()
     disasm_node = _find_visible_disasm_node()
     if disasm_node is None:
-        mb = find_first(session.frame, role="menu bar", max_depth=3)
-        vm = find_first(mb, role="menu item", name="View", max_depth=2) if mb else None
-        dis_act = find_first(vm, role="menu item", name="Toggle Disassembly Split", max_depth=4) if vm else None
-        if dis_act is not None:
-            invoke_action(dis_act)
-            time.sleep(0.35)
+        cfg_btn = find_first(session.frame, role="button", name="CFG (Space)", max_depth=14)
+        disasm_already_open = cfg_btn is not None and _is_showing(cfg_btn)
+        if not disasm_already_open:
+            mb = find_first(session.frame, role="menu bar", max_depth=3)
+            vm = find_first(mb, role="menu item", name="View", max_depth=2) if mb else None
+            dis_act = find_first(vm, role="menu item", name="Toggle Disassembly Split", max_depth=4) if vm else None
+            if dis_act is not None:
+                invoke_action(dis_act)
+                time.sleep(0.35)
+        _ensure_linear_disasm_mode()
         disasm_node = wait_for(
             _find_visible_disasm_node,
             timeout=5.0,
