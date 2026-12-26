@@ -42,3 +42,13 @@ This document defines the mandatory engineering, testing, safety, and repository
 - **No Symlinks:** Do not create symlinks anywhere in the repository; synchronized root agent files (`AGENTS.md`, `agent.md`, `GEMINI.md`) must be regular files.
 - **Preserve Merge-Conflict Fixture:** Keep `c/c17/conflict_demo.c` on `main` and the diverging `test/merge-conflict` branch intact so Git Dock conflict resolution remains reproducible.
 - **Offline-Safe Posture:** Keep builds and tests 100% offline-safe with no external network downloads.
+
+## 7. Language Style Standards
+
+Follow the official Google Style Guides wherever published, and idiomatic language defaults everywhere else:
+
+- **Python (`*.py`):** Follow the Google Python Style Guide (`https://google.github.io/styleguide/pyguide.html`). Keep every module under `e2e/` at a `<= 700`-line target (`1,000`-line hard cap) with module docstrings, Google-style `Args:` / `Returns:` / `Raises:` docstrings on public helpers, grouped sorted imports, type annotations on shared/public signatures, zero bare `except:`, zero wildcard imports, and explicit rationale comments on any `except ...: pass`.
+- **C / C++ (`*.c`, `*.h`, `*.cpp`, `*.hpp`):** Follow the Google C++ Style Guide (`https://google.github.io/styleguide/cppguide.html`) for test fixtures and native helpers, while preserving intentional fixture formatting or compiler warnings when a test specifically verifies parser, formatter, or diagnostic behavior.
+- **Shell (`*.sh`):** Follow the Google Shell Style Guide (`https://google.github.io/styleguide/shellguide.html`).
+- **Other Languages with Google Style Guides:** For JS/TS, JSON, Markdown, HTML/CSS, Java, Objective-C, R, and Vimscript, follow the corresponding Google Style Guide (`https://google.github.io/styleguide/`).
+- **Languages without a Google Style Guide:** For Rust, Zig, Odin, Fortran, Assembly, Lua, TOML, and Bazel/Starlark, use best judgment: follow each language's official or idiomatic conventions (`rustfmt`, `zig fmt`, `odinfmt`, Buildifier/Starlark, etc.) and keep formatting consistent within each file.

@@ -27,6 +27,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Sequence
 
+
 QA_DIR = Path(__file__).resolve().parent
 FALLBACK_REPO_ROOT = QA_DIR.parent
 if str(FALLBACK_REPO_ROOT) not in sys.path:
@@ -40,7 +41,7 @@ STATUS_COLORS: dict[str, str] = {
     "SKIP": "#f59e0b",
 }
 
-USER_HOME_RE = re.compile(r"/" + r"home/[A-Za-z0-9._-]+")
+USER_HOME_RE = re.compile("/".join(["", "home", r"[A-Za-z0-9._-]+"]))
 ISO_TS_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b")
 HEX_ADDR_RE = re.compile(r"\b0x[0-9a-fA-F]+\b")
 PID_KV_RE = re.compile(r"\b(pid\s*[:=]\s*)\d+\b", re.IGNORECASE)
@@ -413,7 +414,14 @@ def _normalize_subtest_status(raw_status: str) -> str | None:
 
 
 def extract_subtests(stderr_text: str) -> list[dict[str, str]]:
-    """Parse Python unittest -v output lines from stderr into structured {name, status} entries."""
+    """Parse Python ``unittest -v`` stderr lines into subtest records.
+
+    Args:
+        stderr_text: Raw stderr output captured from a unittest invocation.
+
+    Returns:
+        List of ``{"name": ..., "status": ...}`` subtest dictionaries.
+    """
     raw = str(stderr_text or "")
     if not raw.strip():
         return []
@@ -438,7 +446,8 @@ def extract_subtests(stderr_text: str) -> list[dict[str, str]]:
                 subtests.append({"name": name, "status": norm})
                 pending_name = None
             else:
-                # Intervening warning/output appeared after '...' before final status line
+                # Intervening warning/output appeared after '...' before final
+                # status line
                 pending_name = name
             continue
 
@@ -454,7 +463,14 @@ def extract_subtests(stderr_text: str) -> list[dict[str, str]]:
 
 
 def get_suite_coverage_info(name: str) -> dict[str, Any]:
-    """Return structured {category, summary, assertions} for a suite name, with a safe fallback."""
+    """Return structured coverage metadata for a suite name.
+
+    Args:
+        name: Logical test suite or case name.
+
+    Returns:
+        Dictionary containing ``category``, ``summary``, and ``assertions``.
+    """
     key = str(name or "").strip()
     if ":" in key:
         _, key = key.split(":", 1)
@@ -487,7 +503,15 @@ def _xml_safe_text(text: str, *, max_chars: int = MAX_XML_LOG_CHARS) -> str:
 
 
 def normalize_error_signature(text: str) -> str:
-    """Extract and normalize the root error signature by stripping PIDs, hex addrs, and timestamps."""
+    """Extract and normalize a root error signature for failure clustering.
+
+    Args:
+        text: Combined error stdout/stderr text.
+
+    Returns:
+        Normalized error signature with PIDs, hex addresses, and timestamps
+        stripped.
+    """
     raw = str(text or "").strip()
     if not raw:
         return "(no error output)"
@@ -525,7 +549,18 @@ def build_repro_command(
     *,
     profile: str = "",
 ) -> str:
-    """Build a portable copy-pasteable shell repro command with zero user-home paths."""
+    """Build a portable copy-pasteable shell repro command.
+
+    Args:
+        suite: Suite identifier (``gui_e2e``, ``validate``, ``matrix``,
+            ``lua``).
+        case_name: Specific test case or suite filename stem.
+        gridlock_bin: GridLock binary path recorded in the run.
+        profile: Optional matrix profile name.
+
+    Returns:
+        Portable shell command string free of user-home paths.
+    """
     raw_gl = str(gridlock_bin or "").strip()
     if (
         not raw_gl
@@ -548,7 +583,8 @@ def build_repro_command(
                 from e2e.run_all_gui_tests import EXHAUSTIVE_GUI_SUITES
 
                 rel_path = dict(EXHAUSTIVE_GUI_SUITES).get(name, rel_path)
-            except Exception:
+            except ImportError:
+                # Fall back to flat path if e2e runner module is unavailable.
                 pass
             return f"CI=true GRIDLOCK_BIN={gl_ref} python3 -m unittest -v {rel_path}"
         if name == "pyatspi_smoke":
@@ -566,7 +602,15 @@ def build_repro_command(
 
 
 def extract_skip_reason(tc: dict[str, Any]) -> str:
-    """Extract a concise human-readable skip reason from a skipped test case."""
+    """Extract a concise human-readable skip reason from a skipped test case.
+
+    Args:
+        tc: Test case record dictionary with ``profile``, ``stdout``, and
+            ``stderr``.
+
+    Returns:
+        Concise human-readable skip reason string.
+    """
     prof = str(tc.get("profile") or "")
     combined = f"{tc.get('stdout') or ''}\n{tc.get('stderr') or ''}"
     if "dry-run" in prof.lower() or "dry-run" in combined.lower():
@@ -593,7 +637,15 @@ def cluster_failures(
     *,
     gridlock_bin: str = "",
 ) -> list[dict[str, Any]]:
-    """Group failing test cases sharing the same normalized error signature."""
+    """Group failing test cases sharing the same normalized error signature.
+
+    Args:
+        test_cases: Sequence of test case dictionaries for a run.
+        gridlock_bin: GridLock binary path used for repro commands.
+
+    Returns:
+        List of failure-cluster dictionaries sorted by frequency descending.
+    """
     buckets: dict[str, list[dict[str, Any]]] = {}
     for tc in test_cases:
         if str(tc.get("status", "")) != "FAIL":
@@ -654,8 +706,18 @@ def _case_key(tc: dict[str, Any]) -> str:
     return f"{suite}:{name}" if suite else name
 
 
-def compute_test_stability(history_rows: Sequence[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Compute per-test pass/fail/flip counts and flake rate across executed runs (excluding dry-runs)."""
+def compute_test_stability(
+    history_rows: Sequence[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Compute per-test stability and flake metrics across executed runs.
+
+    Args:
+        history_rows: Historical test case rows ordered chronologically.
+
+    Returns:
+        Mapping from ``(suite, name, profile)`` key string to pass/fail/flip
+        counts and flake rate.
+    """
     dry_run_ids = _identify_dry_run_ids(history_rows)
     per_key: dict[str, list[tuple[int, str, str, str]]] = {}
     for row in history_rows:
@@ -699,7 +761,16 @@ def compute_duration_deltas(
     *,
     window: int = 10,
 ) -> dict[str, dict[str, Any]]:
-    """Compare each current test case duration against its historical moving average."""
+    """Compare each current test case duration against its moving average.
+
+    Args:
+        curr_cases: Test cases from the current run.
+        history_rows: Historical test case rows across prior runs.
+        window: Maximum number of recent prior durations per case.
+
+    Returns:
+        Mapping from case key to baseline average, delta, and regression flag.
+    """
     dry_run_ids = _identify_dry_run_ids(history_rows)
     curr_run_ids = {int(tc["run_id"]) for tc in curr_cases if tc.get("run_id") is not None}
 
@@ -780,7 +851,15 @@ def collect_environment_metadata(
     repo_root: Path | None = None,
     gridlock_bin: str = "",
 ) -> dict[str, str]:
-    """Collect build and host environment metadata using shell=False."""
+    """Collect build and host environment metadata using ``shell=False``.
+
+    Args:
+        repo_root: Optional repository root directory.
+        gridlock_bin: Optional GridLock binary path for sibling SHA lookup.
+
+    Returns:
+        Dictionary of sanitized host OS, Python, Qt, and Git commit metadata.
+    """
     root = repo_root or resolve_workspace_root()
     tb_commit = _git_cmd(root, ["rev-parse", "--short", "HEAD"]) or "unknown"
     tb_branch = _git_cmd(root, ["rev-parse", "--abbrev-ref", "HEAD"]) or "unknown"
@@ -819,13 +898,20 @@ def collect_environment_metadata(
 
 
 def resolve_workspace_root() -> Path:
+    """Resolve the repository root path for report generation.
+
+    Returns:
+        Resolved workspace ``Path`` honoring ``BUILD_WORKSPACE_DIRECTORY``.
+    """
     ws = os.environ.get("BUILD_WORKSPACE_DIRECTORY", "").strip()
     if ws:
         return Path(ws).resolve()
     return FALLBACK_REPO_ROOT.resolve()
 
 
-def _as_connection(conn_or_db: sqlite3.Connection | QaDatabase) -> sqlite3.Connection:
+def _as_connection(
+    conn_or_db: sqlite3.Connection | QaDatabase,
+) -> sqlite3.Connection:
     if isinstance(conn_or_db, QaDatabase):
         conn = conn_or_db.conn
     else:
@@ -839,7 +925,9 @@ def _safe_esc(value: Any) -> str:
 
 
 def _sanitize_gnuplot_str(value: Any, max_len: int = 36) -> str:
-    """Strip control/shell-sensitive characters before writing to a gnuplot script."""
+    """Strip control/shell-sensitive characters before writing to a gnuplot
+    script.
+    """
     text = str(value if value is not None else "")
     text = re.sub(r"[\r\n\t\x00-\x1f\x7f]+", " ", text)
     for ch in ("`", '"', "'", "\\", "$", ";"):
@@ -851,7 +939,15 @@ def _sanitize_gnuplot_str(value: Any, max_len: int = 36) -> str:
 
 
 def format_short_case_label(name: str, *, max_len: int = 32) -> str:
-    """Strip redundant suite/test prefixes while preserving the unique case suffix."""
+    """Strip redundant suite/test prefixes while preserving the unique suffix.
+
+    Args:
+        name: Full test case or suite name.
+        max_len: Maximum character width of the shortened label.
+
+    Returns:
+        Shortened display label suitable for chart axes.
+    """
     text = str(name or "").strip()
     if not text:
         return "(unnamed)"
@@ -881,8 +977,12 @@ def format_short_case_label(name: str, *, max_len: int = 32) -> str:
     return text
 
 
-def _parse_pipe_tables(test_cases: Sequence[dict[str, Any]]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-    """Extract structured polyglot and dialog summary tables from test stdout when present."""
+def _parse_pipe_tables(
+    test_cases: Sequence[dict[str, Any]],
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Extract structured polyglot and dialog summary tables from test stdout when
+    present.
+    """
     polyglot_rows: list[dict[str, str]] = []
     dialog_rows: list[dict[str, str]] = []
 
@@ -931,7 +1031,16 @@ def compute_regression_diff(
     prev_cases: Sequence[dict[str, Any]],
     curr_cases: Sequence[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Compare previous and current test cases to classify regressions, fixes, and duration deltas."""
+    """Compare previous and current test cases for regressions and fixes.
+
+    Args:
+        prev_cases: Test cases from the previous comparable run.
+        curr_cases: Test cases from the current run.
+
+    Returns:
+        Dictionary classifying ``new_failures``, ``fixed``,
+        ``persistent_failures``, and ``duration_deltas``.
+    """
     prev_map: dict[tuple[str, str, str], dict[str, Any]] = {}
     for tc in prev_cases:
         key = (str(tc.get("suite", "")), str(tc.get("name", "")), str(tc.get("profile", "")))
@@ -1114,7 +1223,20 @@ def build_run_metrics(
     suite: str | None = None,
     trend_limit: int = 20,
 ) -> dict[str, Any]:
-    """Compute run metrics, historical pass-rate trend, regression diff, and parsed tables."""
+    """Compute run metrics, trend series, regression diff, and parsed tables.
+
+    Args:
+        conn: Open ``sqlite3.Connection`` or ``QaDatabase`` instance.
+        run_id: Optional target run ID (defaults to latest run).
+        suite: Optional suite filter name.
+        trend_limit: Maximum number of historical runs in trend charts.
+
+    Returns:
+        Comprehensive metrics dictionary consumed by all report renderers.
+
+    Raises:
+        LookupError: If the requested run (or any run) does not exist.
+    """
     db_conn = _as_connection(conn)
     suite_filter = (suite or "").strip() or None
     clamped_limit = max(1, min(200, int(trend_limit)))
@@ -1196,7 +1318,8 @@ def build_run_metrics(
     )
     reg_diff = compute_regression_diff(prev_cases, curr_cases)
 
-    # Annotate test cases with regression classification for table/CSV convenience
+    # Annotate test cases with regression classification for table/CSV
+    # convenience
     diff_lookup = {
         (e["suite"], e["name"], e["profile"]): e for e in reg_diff["entries"]
     }
@@ -1205,7 +1328,8 @@ def build_run_metrics(
         tc["regression_status"] = d_entry["classification"] if d_entry else "NEW"
         tc["duration_delta_ms"] = d_entry["duration_delta_ms"] if d_entry else None
 
-    # Historical trend across last N executed runs (oldest -> newest), excluding SKIP-only dry-runs
+    # Historical trend across last N executed runs (oldest -> newest),
+    # excluding SKIP-only dry-runs
     fetch_window = max(clamped_limit * 4, 80)
     if suite_filter:
         trend_rows = db_conn.execute(
@@ -1274,7 +1398,8 @@ def build_run_metrics(
     trend = list(reversed(executed_trend_desc))
     polyglot_summary, dialog_summary = _parse_pipe_tables(curr_cases)
 
-    # Fetch historical test cases for stability/flakiness & duration moving-average baselines
+    # Fetch historical test cases for stability/flakiness & duration
+    # moving-average baselines
     hist_run_ids = [int(r["run_id"]) for r in trend_rows]
     if resolved_id not in hist_run_ids:
         hist_run_ids.append(resolved_id)
@@ -1383,7 +1508,17 @@ def render_svg_donut(
     *,
     title: str = "Pass / Fail / Skip Breakdown",
 ) -> str:
-    """Render an offline inline SVG donut chart for test status counts."""
+    """Render an offline inline SVG donut chart for test status counts.
+
+    Args:
+        pass_count: Number of passing test cases.
+        fail_count: Number of failing test cases.
+        skip_count: Number of skipped test cases.
+        title: Chart title text.
+
+    Returns:
+        Inline ``<svg>...</svg>`` markup string.
+    """
     p = max(0, int(pass_count))
     f = max(0, int(fail_count))
     s = max(0, int(skip_count))
@@ -1449,7 +1584,16 @@ def render_svg_duration_bars(
     max_bars: int = 12,
     title: str = "Test Duration (seconds, slowest first)",
 ) -> str:
-    """Render an offline horizontal SVG bar chart sorted slowest-first."""
+    """Render an offline horizontal SVG duration bar chart (slowest first).
+
+    Args:
+        test_cases: Sequence of test case dictionaries with ``duration_ms``.
+        max_bars: Maximum number of slowest bars to render.
+        title: Chart title text.
+
+    Returns:
+        Inline ``<svg>...</svg>`` markup string.
+    """
     sorted_cases = sorted(
         test_cases,
         key=lambda tc: (-int(tc.get("duration_ms", 0) or 0), str(tc.get("name", ""))),
@@ -1509,7 +1653,16 @@ def render_svg_trend_line(
     title: str = "Historical Pass-Rate Trend (%)",
     excluded_dry_runs: int = 0,
 ) -> str:
-    """Render an offline inline SVG polyline chart for historical executed run pass rates."""
+    """Render an offline inline SVG polyline chart for historical pass rates.
+
+    Args:
+        trend: Sequence of historical run trend dictionaries.
+        title: Chart title text.
+        excluded_dry_runs: Count of dry-run entries excluded from the trend.
+
+    Returns:
+        Inline ``<svg>...</svg>`` markup string.
+    """
     valid_trend = [item for item in trend if item.get("pass_rate") is not None]
     dry_note = ""
     if excluded_dry_runs > 0:
@@ -1593,7 +1746,16 @@ def generate_gnuplot_script(
     output_prefix: str = "report_run_latest",
     terminal: str = "pngcairo",
 ) -> str:
-    """Build a self-contained dark-mode Gnuplot script using inline heredoc datablocks."""
+    """Build a self-contained dark-mode Gnuplot script using inline datablocks.
+
+    Args:
+        metrics: Run metrics dictionary returned by ``build_run_metrics``.
+        output_prefix: Output filename stem for generated charts.
+        terminal: Gnuplot terminal name (e.g., ``pngcairo`` or ``svg``).
+
+    Returns:
+        Complete Gnuplot script source string.
+    """
     run_id = metrics.get("run_id")
     run_label = f"Run #{run_id}" if run_id is not None else "No Runs"
     suite_label = _sanitize_gnuplot_str(metrics.get("suite_label") or "all", 36)
@@ -1807,8 +1969,14 @@ def generate_gnuplot_script(
     return "\n".join(lines)
 
 
-def _write_gnuplot_data_files(metrics: dict[str, Any], out_dir: Path, prefix: str) -> list[Path]:
-    """Write TSV .dat files alongside the .gp script for ad-hoc gnuplot exploration."""
+def _write_gnuplot_data_files(
+    metrics: dict[str, Any],
+    out_dir: Path,
+    prefix: str,
+) -> list[Path]:
+    """Write TSV .dat files alongside the .gp script for ad-hoc gnuplot
+    exploration.
+    """
     durations_path = out_dir / f"{prefix}_durations.dat"
     trend_path = out_dir / f"{prefix}_trend.dat"
 
@@ -1843,7 +2011,17 @@ def render_gnuplot_reports(
     gnuplot_bin: str | None = None,
     terminal: str = "pngcairo",
 ) -> dict[str, Any]:
-    """Write .gp script + .dat files and render PNG/SVG chart when gnuplot is available."""
+    """Write ``.gp``/``.dat`` files and render Gnuplot charts if installed.
+
+    Args:
+        metrics: Run metrics dictionary returned by ``build_run_metrics``.
+        out_dir: Destination directory for script, data, and chart files.
+        gnuplot_bin: Optional explicit path to the ``gnuplot`` executable.
+        terminal: Gnuplot terminal name (``pngcairo`` or ``svg``).
+
+    Returns:
+        Metadata dictionary describing written files and render status.
+    """
     target_dir = Path(out_dir).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
     run_id = metrics.get("run_id")
@@ -1904,7 +2082,16 @@ def render_gnuplot_png_bytes(
     *,
     gnuplot_bin: str | None = None,
 ) -> bytes | None:
-    """Render a Gnuplot multiplot PNG in a temporary directory and return raw PNG bytes."""
+    """Render a Gnuplot multiplot PNG in a temp directory and return bytes.
+
+    Args:
+        metrics: Run metrics dictionary returned by ``build_run_metrics``.
+        gnuplot_bin: Optional explicit path to the ``gnuplot`` executable.
+
+    Returns:
+        Raw PNG byte payload, or ``None`` if ``gnuplot`` is unavailable or
+        rendering fails.
+    """
     resolved_gp = gnuplot_bin if gnuplot_bin is not None else shutil.which("gnuplot")
     if not resolved_gp:
         return None
@@ -1915,7 +2102,10 @@ def render_gnuplot_png_bytes(
     return None
 
 
-def _render_summary_table_html(title: str, rows: Sequence[dict[str, str]]) -> str:
+def _render_summary_table_html(
+    title: str,
+    rows: Sequence[dict[str, str]],
+) -> str:
     if not rows:
         return ""
     cols = list(rows[0].keys())
@@ -1932,7 +2122,14 @@ def _render_summary_table_html(title: str, rows: Sequence[dict[str, str]]) -> st
 
 
 def generate_html_report(metrics: dict[str, Any]) -> str:
-    """Generate a triage-first, standalone, offline-safe dark-mode HTML report with inline SVG charts."""
+    """Generate a standalone, offline-safe dark-mode HTML QA report.
+
+    Args:
+        metrics: Run metrics dictionary returned by ``build_run_metrics``.
+
+    Returns:
+        Complete HTML document string with embedded SVG charts.
+    """
     run_id = metrics.get("run_id")
     run_info = metrics.get("run") or {}
     env_meta = metrics.get("environment") or {}
@@ -2029,7 +2226,8 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
         + "</section>"
     )
 
-    # Failing Test Cards (inline logs + repro commands, placed before passing table)
+    # Failing Test Cards (inline logs + repro commands, placed before passing
+    # table)
     fail_cards: list[str] = []
     for tc in metrics.get("test_cases") or []:
         if str(tc.get("status", "")) != "FAIL":
@@ -2082,7 +2280,8 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
         "Dialog Audit Summary", metrics.get("dialog_summary") or []
     )
 
-    # Test Coverage Breakdown section (per-suite summary, assertions, and parsed unittest sub-tests)
+    # Test Coverage Breakdown section (per-suite summary, assertions, and
+    # parsed unittest sub-tests)
     cov_rows_html: list[str] = []
     seen_categories: set[str] = set()
     for tc in metrics.get("test_cases") or []:
@@ -2354,7 +2553,14 @@ def generate_html_report(metrics: dict[str, Any]) -> str:
 
 
 def generate_markdown_report(metrics: dict[str, Any]) -> str:
-    """Generate a clean GitHub-flavored Markdown team summary for PRs, issues, or Job Summaries."""
+    """Generate a GitHub-flavored Markdown summary for PRs or job summaries.
+
+    Args:
+        metrics: Run metrics dictionary returned by ``build_run_metrics``.
+
+    Returns:
+        Formatted Markdown report string.
+    """
     run_id = metrics.get("run_id")
     run_info = metrics.get("run") or {}
     env_meta = metrics.get("environment") or {}
@@ -2510,7 +2716,14 @@ def generate_markdown_report(metrics: dict[str, Any]) -> str:
 
 
 def generate_junit_xml(metrics: dict[str, Any]) -> str:
-    """Serialize run results as standard JUnit XML via xml.etree.ElementTree."""
+    """Serialize run results as standard JUnit XML.
+
+    Args:
+        metrics: Run metrics dictionary returned by ``build_run_metrics``.
+
+    Returns:
+        UTF-8 JUnit XML document string.
+    """
     cases = list(metrics.get("test_cases") or [])
     by_suite: dict[str, list[dict[str, Any]]] = {}
     for tc in cases:
@@ -2587,12 +2800,26 @@ def generate_junit_xml(metrics: dict[str, Any]) -> str:
 
 
 def generate_json_report(metrics: dict[str, Any]) -> str:
-    """Serialize structured run metrics, regression diff, and test cases as JSON."""
+    """Serialize structured run metrics, regression diff, and cases as JSON.
+
+    Args:
+        metrics: Run metrics dictionary returned by ``build_run_metrics``.
+
+    Returns:
+        Pretty-printed JSON document string.
+    """
     return json.dumps(metrics, indent=2, sort_keys=False) + "\n"
 
 
 def generate_csv_report(metrics: dict[str, Any]) -> str:
-    """Serialize test cases for a run as a flat CSV document."""
+    """Serialize test cases for a run as a flat CSV document.
+
+    Args:
+        metrics: Run metrics dictionary returned by ``build_run_metrics``.
+
+    Returns:
+        CSV document string with header row.
+    """
     run_info = metrics.get("run") or {}
     run_id = metrics.get("run_id")
     buf = io.StringIO()
@@ -2645,7 +2872,22 @@ def export_reports(
     trend_limit: int = 20,
     gnuplot_bin: str | None = None,
 ) -> dict[str, Any]:
-    """Generate requested report formats from SQLite and write them to out_dir."""
+    """Generate requested report formats from SQLite and write them to disk.
+
+    Args:
+        db_path: Path to the SQLite results database.
+        out_dir: Output directory where reports are written.
+        run_id: Optional run ID (defaults to latest run).
+        fmt: Output format selector (``html``, ``json``, ``csv``, ``gnuplot``,
+            ``md``, ``junit``, or ``all``).
+        suite: Optional suite filter name.
+        trend_limit: Maximum historical runs included in trend series.
+        gnuplot_bin: Optional explicit path to the ``gnuplot`` binary.
+
+    Returns:
+        Export summary dictionary with ``run_id``, ``written`` paths,
+        ``gnuplot`` metadata, and computed ``metrics``.
+    """
     target_dir = Path(out_dir).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -2694,6 +2936,14 @@ def export_reports(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for exporting offline QA reports from SQLite.
+
+    Args:
+        argv: Optional CLI argument list (defaults to ``sys.argv[1:]``).
+
+    Returns:
+        Exit code ``0`` on success or ``1`` if no matching run is found.
+    """
     parser = argparse.ArgumentParser(
         description="Generate offline HTML, JSON, CSV, and Gnuplot QA reports from SQLite."
     )

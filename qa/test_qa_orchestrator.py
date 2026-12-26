@@ -1,4 +1,6 @@
-"""Behavioral TDD test suite for the zero-dependency Python QA orchestrator and Web Dashboard."""
+"""Behavioral TDD test suite for the zero-dependency Python QA orchestrator and
+Web Dashboard.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ import threading
 import unittest
 from pathlib import Path
 from urllib.parse import quote
+
 
 QA_DIR = Path(__file__).resolve().parent
 REPO_ROOT = QA_DIR.parent
@@ -45,7 +48,9 @@ def _http_request(
 
 
 class TestQaOrchestrator(unittest.TestCase):
-    """Covers SQLite persistence, CLI dry-run execution, HTTP APIs, SSE streaming, and security guards."""
+    """Covers SQLite persistence, CLI dry-run execution, HTTP APIs, SSE streaming,
+    and security guards.
+    """
 
     def test_sqlite_schema_persistence_aggregates_and_foreign_keys(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-qa-db-") as tmp:
@@ -94,7 +99,8 @@ class TestQaOrchestrator(unittest.TestCase):
                 db.insert_artifact(fail_id, "video", "run_1/session.webm")
                 db.insert_artifact(pass_id, "log", "run_1/validate.log")
 
-                # Foreign-key enforcement must reject orphan test_cases and artifacts
+                # Foreign-key enforcement must reject orphan test_cases and
+                # artifacts
                 with self.assertRaises(sqlite3.IntegrityError):
                     db.insert_test_case(
                         run_id=999999,
@@ -268,7 +274,8 @@ class TestQaOrchestrator(unittest.TestCase):
                 failed = next(tc for tc in detail["test_cases"] if tc["status"] == "FAIL")
                 self.assertEqual(failed["artifacts"][0]["file_path"], "run_1/failure.png")
 
-                # 4. GET /artifacts/<relpath> serving + traversal rejection (403)
+                # 4. GET /artifacts/<relpath> serving + traversal rejection
+                # (403)
                 status, _, body = _http_request(port, "GET", "/artifacts/run_1/failure.png")
                 self.assertEqual(status, 200)
                 self.assertEqual(body, png_bytes)
@@ -277,7 +284,8 @@ class TestQaOrchestrator(unittest.TestCase):
                     status, _, _ = _http_request(port, "GET", bad_art)
                     self.assertEqual(status, 403, f"Expected 403 for traversal {bad_art}, got {status}")
 
-                # 5. Strict suite & profile allowlist on POST /api/run and GET /api/run/stream
+                # 5. Strict suite & profile allowlist on POST /api/run and GET
+                # /api/run/stream
                 status, _, _ = _http_request(port, "POST", "/api/run", {"suite": "bad;id", "dry_run": True})
                 self.assertEqual(status, 400)
 

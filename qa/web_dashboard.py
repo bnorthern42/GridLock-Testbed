@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+
 QA_DIR = Path(__file__).resolve().parent
 FALLBACK_REPO_ROOT = QA_DIR.parent
 if str(FALLBACK_REPO_ROOT) not in sys.path:
@@ -752,7 +753,10 @@ def _validate_suite_and_profile(suite: str, profile: str) -> str | None:
     return None
 
 
-def _resolve_confined_artifact(artifacts_root: Path, raw_path: str) -> tuple[int, Path | None]:
+def _resolve_confined_artifact(
+    artifacts_root: Path,
+    raw_path: str,
+) -> tuple[int, Path | None]:
     prefix = "/artifacts/"
     if not raw_path.startswith(prefix):
         return 404, None
@@ -778,6 +782,8 @@ def _resolve_confined_artifact(artifacts_root: Path, raw_path: str) -> tuple[int
 
 
 class _DashboardServer(ThreadingHTTPServer):
+    """Threaded local HTTP server backing the offline QA dashboard."""
+
     allow_reuse_address = True
     daemon_threads = True
 
@@ -799,10 +805,12 @@ class _DashboardServer(ThreadingHTTPServer):
 
 
 class _DashboardHandler(BaseHTTPRequestHandler):
+    """HTTP request handler serving dashboard assets, JSON APIs, and SSE."""
+
     server: _DashboardServer  # type: ignore[assignment]
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Keep stdout clean for automated tests and CLI usage.
+        """Suppress default stderr HTTP access logs during automated runs."""
         return
 
     def _send_json(self, status: int, payload: Any) -> None:
@@ -824,6 +832,7 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             return False
 
     def do_GET(self) -> None:
+        """Serve the dashboard HTML, JSON query endpoints, and artifacts."""
         raw_url = self.path or "/"
         raw_path = raw_url.split("?", 1)[0]
 
@@ -1021,6 +1030,7 @@ class _DashboardHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
+        """Handle ``POST /api/run`` requests and stream live SSE progress."""
         raw_path = (self.path or "/").split("?", 1)[0]
         if raw_path != "/api/run":
             self._send_json(404, {"error": "Not found"})
@@ -1248,6 +1258,18 @@ def create_dashboard_server(
     artifacts_dir: str | Path | None = None,
     workspace_root: str | Path | None = None,
 ) -> _DashboardServer:
+    """Create a configured local QA dashboard server bound to ``host:port``.
+
+    Args:
+        host: Bind address (defaults to ``127.0.0.1`` loopback).
+        port: TCP port (``0`` allocates an ephemeral port).
+        db_path: Optional SQLite results database path.
+        artifacts_dir: Optional QA artifacts root directory.
+        workspace_root: Optional repository root directory.
+
+    Returns:
+        Bound ``_DashboardServer`` instance ready to call ``serve_forever()``.
+    """
     root = Path(workspace_root).resolve() if workspace_root else resolve_workspace_root()
     resolved_db = (root / db_path).resolve() if db_path is not None else (root / "qa_results" / "results.db")
     resolved_art = (
@@ -1268,6 +1290,14 @@ def create_dashboard_server(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint launching the local GridLock QA web dashboard.
+
+    Args:
+        argv: Optional CLI argument list (defaults to ``sys.argv[1:]``).
+
+    Returns:
+        Exit code ``0`` after clean server shutdown.
+    """
     parser = argparse.ArgumentParser(description="GridLock Local QA Web Dashboard (Python 3 stdlib)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
@@ -1290,6 +1320,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
+        # Graceful Ctrl+C shutdown.
         pass
     finally:
         server.server_close()

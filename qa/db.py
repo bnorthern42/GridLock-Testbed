@@ -1,4 +1,4 @@
-"""Zero-dependency SQLite storage layer for GridLock QA runs, test cases, and artifacts."""
+"""Zero-dependency SQLite storage layer for GridLock QA runs and artifacts."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
@@ -73,14 +74,34 @@ class QaDatabase:
         host_os: str | None = None,
         duration_ms: int = 0,
     ) -> int:
-        ts = timestamp or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        """Insert a new QA run row and return its generated ID.
+
+        Args:
+            timestamp: Optional UTC ISO-8601 timestamp (defaults to now).
+            git_commit: Short Git commit SHA for the tested repository state.
+            gridlock_bin: Path or label of the GridLock binary under test.
+            host_os: Optional host OS/architecture label.
+            duration_ms: Initial run duration in milliseconds.
+
+        Returns:
+            Primary key ``id`` of the inserted ``runs`` row.
+        """
+        ts = timestamp or datetime.now(timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
         host = host_os or f"{platform.system().lower()}-{platform.machine()}"
         cur = self.conn.execute(
             """
             INSERT INTO runs (timestamp, git_commit, gridlock_bin, host_os, duration_ms)
             VALUES (?, ?, ?, ?, ?)
             """,
-            (ts, str(git_commit), str(gridlock_bin), host, max(0, int(duration_ms))),
+            (
+                ts,
+                str(git_commit),
+                str(gridlock_bin),
+                host,
+                max(0, int(duration_ms)),
+            ),
         )
         self.conn.commit()
         assert cur.lastrowid is not None
@@ -97,6 +118,22 @@ class QaDatabase:
         stdout: str = "",
         stderr: str = "",
     ) -> int:
+        """Record a single test case result under ``run_id``.
+
+        Args:
+            run_id: Parent ``runs.id`` foreign key.
+            suite: Suite category (``validate``, ``matrix``, ``lua``,
+                ``gui_e2e``).
+            name: Test case or sub-suite name.
+            status: Result status (``PASS``, ``FAIL``, or ``SKIP``).
+            profile: Optional runtime or runner profile label.
+            duration_ms: Elapsed test case duration in milliseconds.
+            stdout: Captured standard output text.
+            stderr: Captured standard error text.
+
+        Returns:
+            Primary key ``id`` of the inserted ``test_cases`` row.
+        """
         cur = self.conn.execute(
             """
             INSERT INTO test_cases (run_id, suite, name, profile, status, duration_ms, stdout, stderr)
@@ -117,7 +154,22 @@ class QaDatabase:
         assert cur.lastrowid is not None
         return int(cur.lastrowid)
 
-    def insert_artifact(self, test_case_id: int, kind: str, file_path: str) -> int:
+    def insert_artifact(
+        self,
+        test_case_id: int,
+        kind: str,
+        file_path: str,
+    ) -> int:
+        """Attach an artifact file path to a recorded test case.
+
+        Args:
+            test_case_id: Parent ``test_cases.id`` foreign key.
+            kind: Artifact kind (``screenshot``, ``video``, or ``log``).
+            file_path: Artifact path relative to the artifacts root.
+
+        Returns:
+            Primary key ``id`` of the inserted ``artifacts`` row.
+        """
         normalized = str(file_path).replace("\\", "/").lstrip("/")
         cur = self.conn.execute(
             """
@@ -130,7 +182,20 @@ class QaDatabase:
         assert cur.lastrowid is not None
         return int(cur.lastrowid)
 
-    def finalize_run(self, run_id: int, duration_ms: int | None = None) -> dict[str, Any]:
+    def finalize_run(
+        self,
+        run_id: int,
+        duration_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Recompute run pass/fail/skip totals and optionally update duration.
+
+        Args:
+            run_id: Target ``runs.id`` to finalize.
+            duration_ms: Optional total elapsed duration in milliseconds.
+
+        Returns:
+            Finalized ``runs`` row dictionary, or ``{}`` if not found.
+        """
         rows = self.conn.execute(
             """
             SELECT status, COUNT(*) AS cnt
@@ -174,6 +239,14 @@ class QaDatabase:
         return dict(row) if row else {}
 
     def list_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        """List recent QA runs ordered newest-first.
+
+        Args:
+            limit: Maximum number of run rows to return (minimum 1).
+
+        Returns:
+            List of ``runs`` row dictionaries.
+        """
         rows = self.conn.execute(
             "SELECT * FROM runs ORDER BY id DESC LIMIT ?",
             (max(1, int(limit)),),
@@ -181,6 +254,15 @@ class QaDatabase:
         return [dict(r) for r in rows]
 
     def get_run_details(self, run_id: int) -> dict[str, Any] | None:
+        """Load a run with its ordered test cases and attached artifacts.
+
+        Args:
+            run_id: Target ``runs.id`` to query.
+
+        Returns:
+            Run dictionary with nested ``test_cases`` and ``artifacts``, or
+            ``None`` if no matching run exists.
+        """
         run_row = self.conn.execute("SELECT * FROM runs WHERE id = ?", (int(run_id),)).fetchone()
         if run_row is None:
             return None
@@ -218,6 +300,12 @@ class QaDatabase:
         return result
 
     def get_metrics(self) -> dict[str, Any]:
+        """Compute aggregate QA pass/fail/skip metrics across all stored runs.
+
+        Returns:
+            Summary dictionary with totals, ``pass_rate``, ``avg_duration_ms``,
+            per-suite breakdowns, and the 10 slowest test cases.
+        """
         agg = self.conn.execute(
             """
             SELECT
@@ -271,12 +359,26 @@ class QaDatabase:
         }
 
     def delete_run(self, run_id: int) -> None:
+        """Delete a QA run and cascade-delete its test cases and artifacts.
+
+        Args:
+            run_id: Target ``runs.id`` to delete.
+        """
         self.conn.execute("DELETE FROM runs WHERE id = ?", (int(run_id),))
         self.conn.commit()
 
     def close(self) -> None:
+        """Close the underlying SQLite connection."""
         self.conn.close()
 
 
 def open_qa_db(db_path: str | Path = "qa_results/results.db") -> QaDatabase:
+    """Open or initialize a ``QaDatabase`` instance at ``db_path``.
+
+    Args:
+        db_path: Target SQLite database file path.
+
+    Returns:
+        Initialized ``QaDatabase`` context manager.
+    """
     return QaDatabase(db_path)

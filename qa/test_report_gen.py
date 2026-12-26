@@ -1,4 +1,6 @@
-"""Offline unit and contract tests for qa/report_gen.py and dashboard report endpoints."""
+"""Offline unit and contract tests for qa/report_gen.py and dashboard report
+endpoints.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ import threading
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
 
 QA_DIR = Path(__file__).resolve().parent
 REPO_ROOT = QA_DIR.parent
@@ -62,7 +65,9 @@ def _http_get(port: int, raw_path: str) -> tuple[int, dict[str, str], bytes]:
 
 
 class TestReportGenerator(unittest.TestCase):
-    """Covers run metrics, regression diffs, SVG charts, HTML/JSON/CSV/gnuplot exports, and HTTP routes."""
+    """Covers run metrics, regression diffs, SVG charts, HTML/JSON/CSV/gnuplot
+    exports, and HTTP routes.
+    """
 
     def _seed_two_runs(self, db_path: Path) -> tuple[int, int]:
         polyglot_stdout = (
@@ -178,7 +183,8 @@ class TestReportGenerator(unittest.TestCase):
                 self.assertEqual(empty["pass_rate"], 0.0)
                 self.assertEqual(empty["total_duration_ms"], 0)
 
-                # Run with only SKIP cases (dry-run) must produce pass_rate=None and be excluded from trend
+                # Run with only SKIP cases (dry-run) must produce
+                # pass_rate=None and be excluded from trend
                 skip_only_id = db.create_run(timestamp="2026-12-24T00:00:00Z", git_commit="skip1")
                 db.insert_test_case(
                     run_id=skip_only_id,
@@ -353,7 +359,8 @@ class TestReportGenerator(unittest.TestCase):
                 self.assertTrue(png_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 
     def test_dry_run_exclusion_short_labels_and_gnuplot_readability(self) -> None:
-        # 1. format_short_case_label strips redundant prefixes without losing unique suffix
+        # 1. format_short_case_label strips redundant prefixes without losing
+        # unique suffix
         self.assertEqual(format_short_case_label("gui_e2e:test_gui_edge_cases"), "edge_cases")
         self.assertEqual(format_short_case_label("gui_e2e:test_gui_tabs_and_views"), "tabs_and_views")
         self.assertEqual(format_short_case_label("gui_e2e:test_gui_chrome_and_menus"), "chrome_and_menus")
@@ -361,7 +368,8 @@ class TestReportGenerator(unittest.TestCase):
         self.assertEqual(format_short_case_label("validate:zero-em-dashes"), "zero-em-dashes")
         self.assertEqual(format_short_case_label("gui_e2e:pyatspi_smoke"), "pyatspi_smoke")
 
-        # 2. Mixed DB with executed runs + SKIP-only dry-runs excludes dry-runs from trend
+        # 2. Mixed DB with executed runs + SKIP-only dry-runs excludes dry-runs
+        # from trend
         with tempfile.TemporaryDirectory(prefix="gridlock-rep-dryrun-") as tmp:
             db_path = Path(tmp) / "results.db"
             run1, run2 = self._seed_two_runs(db_path)
@@ -382,7 +390,8 @@ class TestReportGenerator(unittest.TestCase):
                 self.assertNotIn(dry_id, trend_ids)
                 self.assertEqual(m_run2["excluded_dry_runs"], 1)
 
-                # 3. Gnuplot script uses light foreground colors, horizontal bars with %.2fs labels, and suite metadata
+                # 3. Gnuplot script uses light foreground colors, horizontal
+                # bars with %.2fs labels, and suite metadata
                 gp_script = generate_gnuplot_script(m_run2, output_prefix=f"report_run_{run2}")
                 self.assertIn("1600,950", gp_script)
                 self.assertIn("tc rgb '#cbd5e1'", gp_script)
@@ -392,7 +401,8 @@ class TestReportGenerator(unittest.TestCase):
                 self.assertIn("dry-run", gp_script.lower())
                 self.assertIn("set border 3", gp_script)
 
-                # 4. SVG trend chart notes excluded dry-runs and never plots SKIP-only runs as 0%
+                # 4. SVG trend chart notes excluded dry-runs and never plots
+                # SKIP-only runs as 0%
                 svg_trend = render_svg_trend_line(
                     m_run2["trend"], excluded_dry_runs=m_run2["excluded_dry_runs"]
                 )
@@ -441,7 +451,8 @@ class TestReportGenerator(unittest.TestCase):
             if shutil.which("gnuplot"):
                 self.assertTrue((out_dir / f"report_run_{run2}_gnuplot.png").is_file())
 
-            # Verify dashboard HTTP endpoints /api/metrics and /api/report/<run_id>
+            # Verify dashboard HTTP endpoints /api/metrics and
+            # /api/report/<run_id>
             server = create_dashboard_server(
                 host="127.0.0.1",
                 port=0,
@@ -498,7 +509,7 @@ class TestReportGenerator(unittest.TestCase):
                 thread.join(timeout=5)
 
     def test_error_signature_normalization_and_failure_clustering(self) -> None:
-        fake_home = "/" + "home" + "/alice/project/main.c"
+        fake_home = "/".join(["", "home", "alice", "project", "main.c"])
         err_a = (
             "Traceback (most recent call last):\n"
             f'  File "{fake_home}", line 42\n'
@@ -538,7 +549,8 @@ class TestReportGenerator(unittest.TestCase):
             # Run 1 (executed)
             {"run_id": 1, "suite": "gui_e2e", "name": "flaky_one", "status": "PASS", "duration_ms": 1000},
             {"run_id": 1, "suite": "gui_e2e", "name": "steady_one", "status": "PASS", "duration_ms": 2000},
-            # Run 2 (SKIP-only dry-run: must be ignored for flakiness & baseline!)
+            # Run 2 (SKIP-only dry-run: must be ignored for flakiness &
+            # baseline!)
             {"run_id": 2, "suite": "gui_e2e", "name": "flaky_one", "status": "SKIP", "duration_ms": 5},
             {"run_id": 2, "suite": "gui_e2e", "name": "steady_one", "status": "SKIP", "duration_ms": 5},
             # Run 3 (executed: flaky_one flips to FAIL)
@@ -572,10 +584,12 @@ class TestReportGenerator(unittest.TestCase):
         self.assertFalse(deltas["gui_e2e:flaky_one"]["is_slowdown"])
 
     def test_repro_command_markdown_junit_triage_html_and_new_http_formats(self) -> None:
-        fake_user_gl = "/" + "home" + "/alice/Gridlock/bazel-bin/gridlock"
+        fake_user_gl = "/".join(
+            ["", "home", "alice", "Gridlock", "bazel-bin", "gridlock"]
+        )
         cmd = build_repro_command("gui_e2e", "test_gui_hpc_execution", fake_user_gl)
         self.assertIn("test_gui_hpc_execution.py", cmd)
-        self.assertNotIn("/" + "home" + "/", cmd)
+        self.assertNotIn("/".join(["", "home", ""]), cmd)
 
         with tempfile.TemporaryDirectory(prefix="gridlock-rep-sdet-") as tmp:
             tmp_path = Path(tmp)
@@ -584,7 +598,8 @@ class TestReportGenerator(unittest.TestCase):
             _, run2 = self._seed_two_runs(db_path)
 
             with open_qa_db(db_path) as db:
-                # Add a malicious XSS payload inside a failing case to verify triage-first escaping
+                # Add a malicious XSS payload inside a failing case to verify
+                # triage-first escaping
                 db.insert_test_case(
                     run_id=run2,
                     suite="gui_e2e",
@@ -606,7 +621,7 @@ class TestReportGenerator(unittest.TestCase):
             self.assertIn("Polyglot", md_doc)
             self.assertIn("Dialog", md_doc)
             self.assertIn("<details>", md_doc)
-            self.assertNotIn("/" + "home" + "/", md_doc)
+            self.assertNotIn("/".join(["", "home", ""]), md_doc)
 
             # 2. JUnit XML validity & counts
             xml_doc = generate_junit_xml(metrics)

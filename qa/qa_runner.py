@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+
 QA_DIR = Path(__file__).resolve().parent
 FALLBACK_REPO_ROOT = QA_DIR.parent
 if str(FALLBACK_REPO_ROOT) not in sys.path:
@@ -68,19 +69,37 @@ def _resolve_pyatspi_suite_count(repo_root: Path, mode: str) -> int:
 
 
 def resolve_workspace_root() -> Path:
+    """Resolve the gridlock-testbed repository root path.
+
+    Returns:
+        Resolved workspace ``Path``, honoring ``BUILD_WORKSPACE_DIRECTORY``,
+        current working directory markers, or ``FALLBACK_REPO_ROOT``.
+    """
     bwd = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
     if bwd:
         return Path(bwd).resolve()
     cwd = Path(os.getcwd()).resolve()
-    if (cwd / "MODULE.bazel").is_file() or (cwd / "scripts" / "validate_repo.sh").is_file():
+    if (cwd / "MODULE.bazel").is_file() or (
+        cwd / "scripts" / "validate_repo.sh"
+    ).is_file():
         return cwd
     return FALLBACK_REPO_ROOT
 
 
 def detect_sibling_gridlock_bin(workspace_root: Path | None = None) -> str:
+    """Auto-detect an executable sibling ``../Gridlock/bazel-bin/gridlock``.
+
+    Args:
+        workspace_root: Optional repository root directory.
+
+    Returns:
+        Resolved binary path string, or ``""`` when unavailable.
+    """
     root = workspace_root or resolve_workspace_root()
     for sibling_name in ("Gridlock", "GridLock"):
-        candidate = (root.parent / sibling_name / "bazel-bin" / "gridlock").resolve()
+        candidate = (
+            root.parent / sibling_name / "bazel-bin" / "gridlock"
+        ).resolve()
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
     return ""
@@ -100,7 +119,8 @@ def _detect_git_commit(repo_root: Path) -> str:
         )
         if proc.returncode == 0 and proc.stdout.strip():
             return proc.stdout.strip()
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
+        # Git metadata is optional in stripped or offline environments.
         pass
     return "unknown"
 
@@ -149,7 +169,12 @@ def _log(msg: str) -> None:
     print(msg, flush=True)
 
 
-def _run_validate_suite(db: QaDatabase, run_id: int, repo_root: Path, timeout_sec: int) -> None:
+def _run_validate_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    timeout_sec: int,
+) -> None:
     _log("[qa_runner] Running suite: validate (--fast)")
     script = str(repo_root / "scripts" / "validate_repo.sh")
     rc, stdout, stderr, dur = _exec_cmd([script, "--fast"], cwd=repo_root, timeout_sec=timeout_sec)
@@ -386,7 +411,11 @@ def _run_lua_suite(
     _log(f"[qa_runner] Suite lua finished (status={status}, exit={rc}, {dur} ms)")
 
 
-def _normalize_artifact_rel(artifacts_dir: Path, raw_path: str, run_rel_dir: str) -> str | None:
+def _normalize_artifact_rel(
+    artifacts_dir: Path,
+    raw_path: str,
+    run_rel_dir: str,
+) -> str | None:
     p = Path(raw_path)
     candidate = p.resolve() if p.is_absolute() else (artifacts_dir / run_rel_dir / p).resolve()
     art_root = artifacts_dir.resolve()
@@ -500,10 +529,13 @@ def _run_gui_suite(
                             stderr=str(entry.get("error") or "Captured failure artifact"),
                         )
                         case_by_name[test_name] = tc_id
-                    rel_path = _normalize_artifact_rel(artifacts_dir, entry["file_path"], run_rel_dir)
+                    rel_path = _normalize_artifact_rel(
+                        artifacts_dir, entry["file_path"], run_rel_dir
+                    )
                     if rel_path:
                         db.insert_artifact(tc_id, kind, rel_path)
-        except Exception:
+        except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+            # Best-effort manifest ingestion; primary test result already saved.
             pass
 
     _log(f"[qa_runner] Suite gui finished (exit={rc}, {dur} ms)")
@@ -577,7 +609,22 @@ def build_pyatspi_full_cmd(
     dry_run: bool = False,
     prompt_on_fail: bool = False,
 ) -> list[str]:
-    """Build the argv list for e2e/run_all_gui_tests.py (shell=False)."""
+    """Build the argv list for ``e2e/run_all_gui_tests.py`` (``shell=False``).
+
+    Args:
+        repo_root: Repository root path.
+        mode: Suite tier (``full`` or ``exhaustive``).
+        db_path: SQLite database path passed to the runner.
+        artifacts_dir: Artifacts output directory.
+        summary_json: Temporary JSON summary output path.
+        timeout_sec: Per-suite timeout in seconds.
+        gridlock_bin: Optional GridLock binary path.
+        dry_run: Whether to run in non-launching dry-run mode.
+        prompt_on_fail: Whether to forward interactive TTY failure prompting.
+
+    Returns:
+        Subprocess argv list ready for ``subprocess.run(..., shell=False)``.
+    """
     script = str(repo_root / "e2e" / "run_all_gui_tests.py")
     args = [
         sys.executable,
@@ -613,7 +660,9 @@ def _exec_streaming_cmd(
     timeout_sec: int,
     interactive: bool = False,
 ) -> tuple[int, str, str, int]:
-    """Execute a subprocess while streaming stdout lines live (or inheriting TTY when interactive)."""
+    """Execute a subprocess while streaming stdout lines live (or inheriting TTY
+    when interactive).
+    """
     t0 = time.monotonic()
     env = {
         **os.environ,
@@ -759,6 +808,26 @@ def run_qa_orchestrator(
     repo_root: Path | None = None,
     prompt_on_fail: bool = False,
 ) -> dict[str, Any]:
+    """Execute the requested QA suite(s) and persist results to SQLite.
+
+    Args:
+        suite: Suite selector from ``ALLOWED_SUITES``.
+        profile: Optional matrix runtime profile name.
+        db_path: Optional override path for the SQLite results database.
+        artifacts_dir: Optional override directory for run artifacts.
+        gridlock_bin: Optional path to the GridLock binary under test.
+        dry_run: Whether to run suites in non-destructive dry-run mode.
+        timeout_sec: Per-suite timeout budget in seconds.
+        repo_root: Optional repository root directory override.
+        prompt_on_fail: Whether to forward ``--prompt-on-fail`` to GUI runs.
+
+    Returns:
+        Dictionary containing the finalized ``run`` record, ``db_path``, and
+        integer ``exit_code`` (``0`` on zero failures, ``1`` otherwise).
+
+    Raises:
+        ValueError: If ``suite`` or ``profile`` fails allowlist validation.
+    """
     if suite not in ALLOWED_SUITES:
         raise ValueError(f"Invalid suite '{suite}'. Allowed: {', '.join(ALLOWED_SUITES)}")
     if profile and (not PROFILE_PATTERN.match(profile) or ".." in profile):
@@ -838,6 +907,15 @@ def run_qa_orchestrator(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for the GridLock QA orchestrator.
+
+    Args:
+        argv: Optional CLI argument list (defaults to ``sys.argv[1:]``).
+
+    Returns:
+        Exit code ``0`` on pass/skip, ``1`` on test failure, or ``2`` on
+        invalid arguments.
+    """
     parser = argparse.ArgumentParser(description="GridLock Zero-Dependency Python QA Orchestrator")
     parser.add_argument("--suite", default="all", choices=ALLOWED_SUITES)
     parser.add_argument("--profile", default="", help="Optional matrix profile name")
