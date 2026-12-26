@@ -1,0 +1,491 @@
+"""Subprocess execution and per-suite runner helpers for qa/qa_runner.py."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+QA_DIR = Path(__file__).resolve().parent
+FALLBACK_REPO_ROOT = QA_DIR.parent
+if str(FALLBACK_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(FALLBACK_REPO_ROOT))
+
+from qa.db import QaDatabase  # noqa: E402
+
+
+def _exec_cmd(
+    cmd: list[str],
+    *,
+    cwd: Path,
+    extra_env: dict[str, str] | None = None,
+    timeout_sec: int = 120,
+) -> tuple[int, str, str, int]:
+    env = {
+        **os.environ,
+        "CI": "true",
+        "GIT_PAGER": "cat",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    if extra_env:
+        env.update(extra_env)
+
+    t0 = time.monotonic()
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(cwd),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+            shell=False,
+            check=False,
+        )
+        dur = int((time.monotonic() - t0) * 1000)
+        return proc.returncode, proc.stdout or "", proc.stderr or "", dur
+    except subprocess.TimeoutExpired as exc:
+        dur = int((time.monotonic() - t0) * 1000)
+        out = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        err = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        return 124, out, f"{err}\nTimed out after {timeout_sec}s".strip(), dur
+    except OSError as exc:
+        dur = int((time.monotonic() - t0) * 1000)
+        return 127, "", str(exc), dur
+
+
+def _log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def _run_validate_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    timeout_sec: int,
+) -> None:
+    _log("[qa_runner] Running suite: validate (--fast)")
+    script = str(repo_root / "scripts" / "validate_repo.sh")
+    rc, stdout, stderr, dur = _exec_cmd([script, "--fast"], cwd=repo_root, timeout_sec=timeout_sec)
+
+    row_re = re.compile(r"^([a-z0-9-]+)\s+\|\s+(PASS|FAIL|SKIP)\s+\|\s+(.+)$")
+    parsed = 0
+    per_ms = max(1, dur // 9)
+    for line in stdout.splitlines():
+        m = row_re.match(line.strip())
+        if not m:
+            continue
+        parsed += 1
+        db.insert_test_case(
+            run_id=run_id,
+            suite="validate",
+            name=m.group(1),
+            profile="fast",
+            status=m.group(2),
+            duration_ms=per_ms,
+            stdout=f"{m.group(3).strip()}\n\n--- validate_repo.sh stdout ---\n{stdout.strip()}",
+            stderr=stderr,
+        )
+
+    if parsed == 0:
+        db.insert_test_case(
+            run_id=run_id,
+            suite="validate",
+            name="validate_repo",
+            profile="fast",
+            status="PASS" if rc == 0 else "FAIL",
+            duration_ms=dur,
+            stdout=stdout,
+            stderr=stderr,
+        )
+    _log(f"[qa_runner] Suite validate finished (exit={rc}, checks={parsed or 1}, {dur} ms)")
+
+
+def _run_matrix_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    dry_run: bool,
+    gridlock_bin: str,
+    profile: str,
+    timeout_sec: int,
+) -> None:
+    _log(f"[qa_runner] Running suite: matrix (profile={profile or 'all'}, dry_run={dry_run})")
+    script = str(repo_root / "scripts" / "run_matrix.sh")
+    args = [script, "--timeout", str(timeout_sec)]
+    if profile:
+        args.extend(["--profile", profile])
+    if dry_run:
+        args.append("--dry-run")
+    elif gridlock_bin:
+        args.extend(["--gridlock", gridlock_bin])
+
+    rc, stdout, stderr, dur = _exec_cmd(
+        args,
+        cwd=repo_root,
+        extra_env={"GRIDLOCK_BIN": gridlock_bin},
+        timeout_sec=timeout_sec * 2,
+    )
+
+    row_re = re.compile(r"^([a-z0-9-]+)\s+\|\s+([A-Za-z ]+?)\s+\|\s+(PASS|FAIL|SKIP|READY)\s+\|\s+(.+)$")
+    parsed = 0
+    per_ms = max(1, dur // 11)
+    for line in stdout.splitlines():
+        m = row_re.match(line.strip())
+        if not m:
+            continue
+        parsed += 1
+        prof_name = m.group(1)
+        category = m.group(2).strip()
+        raw_status = m.group(3)
+        note = m.group(4).strip()
+        status = "PASS" if raw_status == "READY" else raw_status
+        header = (
+            f"[dry-run READY] ({category}) {note}"
+            if raw_status == "READY"
+            else f"({category}) {note}"
+        )
+
+        profile_log = ""
+        run_log_path = repo_root / "build" / "matrix" / prof_name / "run.log"
+        if not dry_run and run_log_path.is_file():
+            try:
+                profile_log = f"\n\n--- build/matrix/{prof_name}/run.log ---\n{run_log_path.read_text(encoding='utf-8', errors='replace').strip()}"
+            except OSError:
+                profile_log = ""
+
+        db.insert_test_case(
+            run_id=run_id,
+            suite="matrix",
+            name=prof_name,
+            profile=f"{prof_name}:dry-run" if dry_run else prof_name,
+            status=status,
+            duration_ms=per_ms,
+            stdout=f"{header}{profile_log}\n\n--- run_matrix.sh stdout ---\n{stdout.strip()}",
+            stderr=stderr,
+        )
+
+    if parsed == 0:
+        db.insert_test_case(
+            run_id=run_id,
+            suite="matrix",
+            name=profile or "run_matrix",
+            profile="dry-run" if dry_run else "live",
+            status="PASS" if rc == 0 else "FAIL",
+            duration_ms=dur,
+            stdout=stdout,
+            stderr=stderr,
+        )
+    _log(f"[qa_runner] Suite matrix finished (exit={rc}, profiles={parsed or 1}, {dur} ms)")
+
+
+def _run_batch_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    dry_run: bool,
+    gridlock_bin: str,
+    timeout_sec: int,
+) -> None:
+    _log(f"[qa_runner] Running suite: batch (dry_run={dry_run})")
+    batch_test = repo_root / "e2e" / "config" / "test_cli_batch_mode.py"
+
+    if not gridlock_bin and not dry_run:
+        db.insert_test_case(
+            run_id=run_id,
+            suite="lua",
+            name="test_cli_batch_mode",
+            profile="batch:headless",
+            status="SKIP",
+            duration_ms=0,
+            stdout="Skipped: --gridlock / GRIDLOCK_BIN not set",
+            stderr="",
+        )
+        _log("[qa_runner] Suite batch skipped (GRIDLOCK_BIN not set)")
+        return
+
+    extra_env: dict[str, str] = {}
+    if dry_run:
+        extra_env["GRIDLOCK_E2E_OFFLINE"] = "1"
+    else:
+        extra_env["GRIDLOCK_BIN"] = gridlock_bin
+
+    rc, stdout, stderr, dur = _exec_cmd(
+        [sys.executable, "-m", "unittest", "-v", str(batch_test)],
+        cwd=repo_root,
+        extra_env=extra_env,
+        timeout_sec=max(timeout_sec, 90),
+    )
+    status = "PASS" if rc == 0 else "FAIL"
+
+    db.insert_test_case(
+        run_id=run_id,
+        suite="lua",
+        name="test_cli_batch_mode",
+        profile="batch:dry-run" if dry_run else "batch:headless",
+        status=status,
+        duration_ms=dur,
+        stdout=stdout,
+        stderr=stderr,
+    )
+    _log(f"[qa_runner] Suite batch finished (status={status}, exit={rc}, {dur} ms)")
+
+
+def _run_lua_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    dry_run: bool,
+    gridlock_bin: str,
+    timeout_sec: int,
+) -> None:
+    _log(f"[qa_runner] Running suite: lua (dry_run={dry_run})")
+    lua_script = repo_root / ".gridlock" / "batch_smoke.lua"
+
+    if not gridlock_bin:
+        db.insert_test_case(
+            run_id=run_id,
+            suite="lua",
+            name="batch_smoke.lua",
+            profile="dry-run" if dry_run else "headless",
+            status="SKIP",
+            duration_ms=0,
+            stdout="Skipped: --gridlock / GRIDLOCK_BIN not set",
+            stderr="",
+        )
+        _log("[qa_runner] Suite lua skipped (GRIDLOCK_BIN not set)")
+        return
+
+    if dry_run:
+        t0 = time.monotonic()
+        can_exec = Path(gridlock_bin).is_file() and os.access(gridlock_bin, os.X_OK)
+        ok = can_exec and lua_script.is_file()
+        dur = int((time.monotonic() - t0) * 1000)
+        db.insert_test_case(
+            run_id=run_id,
+            suite="lua",
+            name="batch_smoke.lua",
+            profile="dry-run",
+            status="PASS" if ok else "FAIL",
+            duration_ms=dur,
+            stdout=f"[dry-run] Verified executable {gridlock_bin} and {lua_script}" if ok else "",
+            stderr="" if ok else f"GridLock binary not executable or missing script: {gridlock_bin}",
+        )
+        _log(f"[qa_runner] Suite lua dry-run finished (ok={ok})")
+        return
+
+    rc, stdout, stderr, dur = _exec_cmd(
+        [gridlock_bin, "--batch-script", str(lua_script)],
+        cwd=repo_root,
+        timeout_sec=timeout_sec,
+    )
+    combined = f"{stdout}\n{stderr}"
+    if rc == 0 and re.search(r"BATCH_SMOKE_RESULT:\s*PASS", combined):
+        status = "PASS"
+    elif "GRIDLOCK_HAS_LUA=0" in combined:
+        status = "SKIP"
+    else:
+        status = "FAIL"
+
+    db.insert_test_case(
+        run_id=run_id,
+        suite="lua",
+        name="batch_smoke.lua",
+        profile="headless",
+        status=status,
+        duration_ms=dur,
+        stdout=stdout,
+        stderr=stderr,
+    )
+    _log(f"[qa_runner] Suite lua finished (status={status}, exit={rc}, {dur} ms)")
+
+
+def _normalize_artifact_rel(
+    artifacts_dir: Path,
+    raw_path: str,
+    run_rel_dir: str,
+) -> str | None:
+    p = Path(raw_path)
+    candidate = p.resolve() if p.is_absolute() else (artifacts_dir / run_rel_dir / p).resolve()
+    art_root = artifacts_dir.resolve()
+    try:
+        rel = candidate.relative_to(art_root).as_posix()
+        return rel
+    except ValueError:
+        return None
+
+
+def _run_gui_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    dry_run: bool,
+    gridlock_bin: str,
+    artifacts_dir: Path,
+    timeout_sec: int,
+) -> None:
+    _log(f"[qa_runner] Running suite: gui (dry_run={dry_run})")
+    script = str(repo_root / "scripts" / "run_gui_e2e.sh")
+    run_rel_dir = f"run_{run_id}"
+    run_art_dir = artifacts_dir / run_rel_dir
+    run_art_dir.mkdir(parents=True, exist_ok=True)
+
+    args = [script, "--timeout", str(timeout_sec)]
+    if dry_run:
+        args.append("--dry-run")
+    if gridlock_bin:
+        args.extend(["--gridlock", gridlock_bin])
+
+    rc, stdout, stderr, dur = _exec_cmd(
+        args,
+        cwd=repo_root,
+        extra_env={"GRIDLOCK_ARTIFACT_DIR": str(run_art_dir)},
+        timeout_sec=timeout_sec + 15,
+    )
+
+    log_rel = f"{run_rel_dir}/gui_e2e.log"
+    (artifacts_dir / log_rel).write_text(
+        f"--- STDOUT ---\n{stdout}\n--- STDERR ---\n{stderr}\n",
+        encoding="utf-8",
+    )
+
+    case_by_name: dict[str, int] = {}
+    if rc == 0 and (dry_run or "SKIP live Selenium AT-SPI GUI tests" in stdout):
+        cid = db.insert_test_case(
+            run_id=run_id,
+            suite="gui_e2e",
+            name="offline-contract-tests",
+            profile="dry-run" if dry_run else "offline",
+            status="PASS",
+            duration_ms=dur,
+            stdout=stdout,
+            stderr=stderr,
+        )
+        db.insert_artifact(cid, "log", log_rel)
+        case_by_name["offline-contract-tests"] = cid
+
+        db.insert_test_case(
+            run_id=run_id,
+            suite="gui_e2e",
+            name="live-atspi-smoke",
+            profile="dry-run" if dry_run else "atspi",
+            status="SKIP",
+            duration_ms=0,
+            stdout=(
+                "Dry-run mode: live Wayland/AT-SPI session skipped"
+                if dry_run
+                else "Skipped: missing live AT-SPI prerequisites"
+            ),
+            stderr="",
+        )
+    else:
+        status = "PASS" if rc == 0 else "FAIL"
+        sid = db.insert_test_case(
+            run_id=run_id,
+            suite="gui_e2e",
+            name="selenium-atspi-smoke",
+            profile="atspi",
+            status=status,
+            duration_ms=dur,
+            stdout=stdout,
+            stderr=stderr,
+        )
+        db.insert_artifact(sid, "log", log_rel)
+        case_by_name["selenium-atspi-smoke"] = sid
+
+    manifest_path = run_art_dir / "manifest.json"
+    if manifest_path.is_file():
+        try:
+            entries = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(entries, list):
+                for entry in entries:
+                    if not isinstance(entry, dict) or not isinstance(entry.get("file_path"), str):
+                        continue
+                    kind = entry.get("kind")
+                    if kind not in ("screenshot", "video", "log"):
+                        kind = "screenshot"
+                    test_name = str(entry.get("test_name") or "selenium-atspi-smoke")
+                    tc_id = case_by_name.get(test_name)
+                    if tc_id is None:
+                        tc_id = db.insert_test_case(
+                            run_id=run_id,
+                            suite="gui_e2e",
+                            name=test_name,
+                            profile="atspi",
+                            status="FAIL",
+                            duration_ms=0,
+                            stdout="",
+                            stderr=str(entry.get("error") or "Captured failure artifact"),
+                        )
+                        case_by_name[test_name] = tc_id
+                    rel_path = _normalize_artifact_rel(
+                        artifacts_dir, entry["file_path"], run_rel_dir
+                    )
+                    if rel_path:
+                        db.insert_artifact(tc_id, kind, rel_path)
+        except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+            # Best-effort manifest ingestion; primary test result already saved.
+            pass
+
+    _log(f"[qa_runner] Suite gui finished (exit={rc}, {dur} ms)")
+
+
+def _run_pyatspi_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    dry_run: bool,
+    gridlock_bin: str,
+    artifacts_dir: Path,
+    timeout_sec: int,
+) -> None:
+    _log(f"[qa_runner] Running suite: pyatspi (dry_run={dry_run})")
+    script = str(repo_root / "e2e" / "pyatspi_smoke.py")
+    run_rel_dir = f"run_{run_id}"
+    run_art_dir = artifacts_dir / run_rel_dir
+    run_art_dir.mkdir(parents=True, exist_ok=True)
+
+    args = [
+        sys.executable,
+        script,
+        "--workspace",
+        str(repo_root),
+        "--artifacts-dir",
+        str(run_art_dir),
+        "--timeout",
+        str(min(timeout_sec, 30)),
+        "--no-db",
+    ]
+    if gridlock_bin:
+        args.extend(["--gridlock", gridlock_bin])
+    if dry_run:
+        args.append("--dry-run")
+
+    rc, stdout, stderr, dur = _exec_cmd(args, cwd=repo_root, timeout_sec=timeout_sec + 10)
+    status_match = re.search(r"^status:\s*(PASS|FAIL|SKIP)\s*$", stdout, re.MULTILINE)
+    if status_match:
+        status = status_match.group(1)
+    else:
+        status = "PASS" if rc == 0 else "FAIL"
+
+    tc_id = db.insert_test_case(
+        run_id=run_id,
+        suite="gui_e2e",
+        name="pyatspi-smoke",
+        profile="pyatspi",
+        status=status,
+        duration_ms=dur,
+        stdout=stdout,
+        stderr=stderr,
+    )
+
+    tree_json = run_art_dir / "latest" / "pyatspi_tree.json"
+    if tree_json.is_file():
+        db.insert_artifact(tc_id, "log", f"{run_rel_dir}/latest/pyatspi_tree.json")
+
+    _log(f"[qa_runner] Suite pyatspi finished (status={status}, exit={rc}, {dur} ms)")
