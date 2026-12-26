@@ -1,6 +1,30 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (34 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (42 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+
+## Directory Layout (`e2e/` Subpackages)
+
+All suites are organized into category packages (each `.py` module is kept `<= 1,000` lines; large suites split reusable helpers into `*_helpers.py` / `*_fixtures.py` and extra live test mixins into `*_extra_cases.py` / `*_visualizer_cases.py`):
+
+| Path | Contents |
+| --- | --- |
+| `e2e/pyatspi_smoke.py`, `e2e/run_all_gui_tests.py` | Top-level smoke and sequential multi-suite GUI test runners |
+| `e2e/common/` | Shared AT-SPI2 driver (`pyatspi_harness.py`) and offline smoke/harness unit tests |
+| `e2e/chrome/` | Main toolbar, docks, bottom tabs/views, dialogs, multi-resolution/OCR/Terminal, themes, Wayland/HiDPI/a11y/CLI |
+| `e2e/editor/` | Modal/multi-cursor, Tree-sitter polyglot, Explorer CRUD & editor safety, C/C++/polyglot refactoring, Search/Palette, Search Everywhere, LSP/clangd |
+| `e2e/build/` | GNU Make & Autotools, Meson/CMake/single-file builds, Build Profiles, ProjectWizard & Launch Options popover |
+| `e2e/debugger/` | Edge cases, HPC OpenMP/MPI execution, polyglot serial/parallel matrices, GDB vs LLDB-DAP parity, HPC tools/patching, ECC, catchpoints/timepoints, attach/core/remote, PMPI diagnostics, pthread/OpenMP locks |
+| `e2e/plugins/` | Plugins/snippets, ABI v2.1/lockfile/Lua sandbox, pure-C99 ABI v2.1 host vtables, Lua `gl.*` 14-namespace API, workspace trust, MCP server |
+| `e2e/vcs/` | Split Git dock layout/hygiene and mutating Git workflows on disposable repos |
+| `e2e/profiler/` | Caliper flamegraph/timeline/compare reports, Docs/Tutorials/Theme Importer |
+| `e2e/config/` | Config autoreload, sessions/resilience, XDG isolation & cache pruning, headless CLI `--batch` SARIF/JUnit/JSON suite |
+| `e2e/selenium_atspi/` | Legacy WebDriver/Appium headless Wayland scaffold |
+
+Run all offline unit tests recursively (no display required):
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 CI=true python3 -m unittest discover -s e2e -p '*_offline.py' -v
+```
 
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
@@ -8,7 +32,7 @@ Uses system `python3-pyatspi` directly with `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`
 
 ```bash
 # Offline unit tests (mocked AT-SPI tree, no display required)
-CI=true python3 -m unittest e2e/test_pyatspi_smoke.py
+CI=true python3 -m unittest e2e/common/test_pyatspi_smoke.py
 
 # Dry-run prerequisite & binary check (records to qa_results/results.db)
 CI=true ./e2e/pyatspi_smoke.py --dry-run
@@ -23,32 +47,32 @@ bazel run //qa:web_dashboard
 
 Dumps the accessible widget hierarchy to `qa_results/artifacts/<run_id>/pyatspi_tree.json`, reports `total_nodes` and `unnamed_nodes`, and always terminates the spawned `GridLock` process in `finally`.
 
-## 2. Reusable Native `pyatspi` Driver Harness (`e2e/pyatspi_harness.py`)
+## 2. Reusable Native `pyatspi` Driver Harness (`e2e/common/pyatspi_harness.py`)
 
 Provides `GridLockSession` (PID-matched AT-SPI2 launch/teardown with failure tree + log capture), node lookup/polling (`find_first`, `find_all`, `wait_for`), and safe AT-SPI2 interaction/state helpers (`invoke_action`, `set_text`, `set_spin_value`, `get_state_names`, `is_enabled`, `is_checked`):
 
 ```bash
 # Offline unit tests for the driver harness (mocked AT-SPI nodes, no display required)
-CI=true python3 -m unittest -v e2e/test_pyatspi_harness.py
+CI=true python3 -m unittest -v e2e/common/test_pyatspi_harness.py
 
 # Core 4-suite runner (chrome, docks, tabs, edge cases)
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 34-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 42-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 34-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 42-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/34] Running ..."]
+    B --> C["Emit live progress: [i/42] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 34 Sequential GUI Test Suites"]
+    D --> E["Execute 42 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -57,7 +81,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (34 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (42 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -67,8 +91,8 @@ Click any suite dropdown below to inspect what it tests step by step.
 <summary><strong>1. <code>test_gui_chrome_and_menus.py</code> - Main Toolbar, Address Space Bar, Chrome &amp; Menu Bar</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_chrome_and_menus_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_chrome_and_menus.py
+CI=true python3 -m unittest -v e2e/chrome/test_gui_chrome_and_menus_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/chrome/test_gui_chrome_and_menus.py
 ```
 
 ```mermaid
@@ -87,8 +111,8 @@ flowchart TD
 <summary><strong>2. <code>test_gui_docks.py</code> - Project/Files, Variables, Watch, Breakpoints &amp; Call Stack Docks</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_docks_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_docks.py
+CI=true python3 -m unittest -v e2e/chrome/test_gui_docks_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/chrome/test_gui_docks.py
 ```
 
 ```mermaid
@@ -108,8 +132,8 @@ flowchart TD
 <summary><strong>3. <code>test_gui_tabs_and_views.py</code> - Bottom Category Rail, 15 Bottom Tabs, DISASM &amp; Status Bar</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_tabs_and_views_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_tabs_and_views.py
+CI=true python3 -m unittest -v e2e/chrome/test_gui_tabs_and_views_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/chrome/test_gui_tabs_and_views.py
 ```
 
 ```mermaid
@@ -128,8 +152,8 @@ flowchart TD
 <summary><strong>4. <code>test_gui_edge_cases.py</code> - Invalid Inputs, Rapid Switching &amp; Dual-Window PID Isolation</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_edge_cases_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_edge_cases.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_edge_cases_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_edge_cases.py
 ```
 
 ```mermaid
@@ -150,8 +174,8 @@ flowchart TD
 <summary><strong>5. <code>test_gui_hpc_execution.py</code> - Live OpenMP &amp; 2-Rank MPI Breakpoints, Stepping, DISASM &amp; Registers</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_hpc_execution_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_hpc_execution.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_hpc_execution_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_hpc_execution.py
 ```
 
 ```mermaid
@@ -171,8 +195,8 @@ flowchart TD
 <summary><strong>6. <code>test_gui_polyglot_matrix.py</code> - 7-Language Debug Matrix (C, C++, Fortran, ASM, Odin, Zig, Rust)</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_polyglot_matrix_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_polyglot_matrix.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_polyglot_matrix_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_polyglot_matrix.py
 ```
 
 ```mermaid
@@ -191,8 +215,8 @@ flowchart TD
 <summary><strong>7. <code>test_gui_backend_and_matrix.py</code> - Runtime Matrix (<code>build/matrix/</code>) &amp; GDB/MI vs LLDB-DAP Parity</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_backend_and_matrix_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_backend_and_matrix.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_backend_and_matrix_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_backend_and_matrix.py
 ```
 
 ```mermaid
@@ -212,8 +236,8 @@ flowchart TD
 <summary><strong>8. <code>test_gui_hpc_tools_and_patching.py</code> - Memory View, Evaluator, Rank Diff, Patch Safety &amp; MI Trace Export</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_hpc_tools_and_patching_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_hpc_tools_and_patching.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_hpc_tools_and_patching_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_hpc_tools_and_patching.py
 ```
 
 ```mermaid
@@ -232,8 +256,8 @@ flowchart TD
 <summary><strong>9. <code>test_gui_execution_center.py</code> - Deep Walkthrough of Execution Control Center (15 Sections + Paused MPI)</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_execution_center_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_execution_center.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_execution_center_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_execution_center.py
 ```
 
 ```mermaid
@@ -254,8 +278,8 @@ flowchart TD
 <summary><strong>10. <code>test_gui_catchpoints_and_timepoints.py</code> - Signals &amp; Catchpoints, Process Checkpoints &amp; ECC Timepoints</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_catchpoints_and_timepoints_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_catchpoints_and_timepoints.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_catchpoints_and_timepoints_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_catchpoints_and_timepoints.py
 ```
 
 ```mermaid
@@ -278,8 +302,8 @@ flowchart TD
 <summary><strong>11. <code>test_gui_search_and_palette.py</code> - Find in Files (Literal/Regex/No-Match) &amp; Command Palette Coverage</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_search_and_palette_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_search_and_palette.py
+CI=true python3 -m unittest -v e2e/editor/test_gui_search_and_palette_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/editor/test_gui_search_and_palette.py
 ```
 
 ```mermaid
@@ -300,8 +324,8 @@ flowchart TD
 <summary><strong>12. <code>test_gui_lsp_and_editor.py</code> - clangd LSP Diagnostics, Editor Navigation, Formatting &amp; View Toggles</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_lsp_and_editor_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_lsp_and_editor.py
+CI=true python3 -m unittest -v e2e/editor/test_gui_lsp_and_editor_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/editor/test_gui_lsp_and_editor.py
 ```
 
 ```mermaid
@@ -319,8 +343,8 @@ flowchart TD
 <summary><strong>13. <code>test_gui_plugins_and_snippets.py</code> - Isolated Lua <code>init.lua</code> Reload, Malformed Lua Resilience &amp; Snippets UI</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_plugins_and_snippets_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_plugins_and_snippets.py
+CI=true python3 -m unittest -v e2e/plugins/test_gui_plugins_and_snippets_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/plugins/test_gui_plugins_and_snippets.py
 ```
 
 ```mermaid
@@ -339,8 +363,8 @@ flowchart TD
 <summary><strong>14. <code>test_gui_git_vcs.py</code> - Disposable Temp Git Repo, Git Dock Sub-Views &amp; Safe VCS Dialogs</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_git_vcs_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_git_vcs.py
+CI=true python3 -m unittest -v e2e/vcs/test_gui_git_vcs_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/vcs/test_gui_git_vcs.py
 ```
 
 ```mermaid
@@ -357,8 +381,8 @@ flowchart TD
 <summary><strong>15. <code>test_gui_all_dialogs.py</code> - Full 17-Dialog Menu Audit &amp; Per-Dialog Control Check</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_all_dialogs_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_all_dialogs.py
+CI=true python3 -m unittest -v e2e/chrome/test_gui_all_dialogs_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/chrome/test_gui_all_dialogs.py
 ```
 
 ```mermaid
@@ -376,8 +400,8 @@ flowchart TD
 <summary><strong>16. <code>test_gui_sessions_and_resilience.py</code> - Session Snapshots, Layout Recovery &amp; Negative Error Paths</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_sessions_and_resilience_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_sessions_and_resilience.py
+CI=true python3 -m unittest -v e2e/config/test_gui_sessions_and_resilience_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/config/test_gui_sessions_and_resilience.py
 ```
 
 ```mermaid
@@ -398,8 +422,8 @@ flowchart TD
 <summary><strong>17. <code>test_gui_resolutions_and_ocr.py</code> - Multi-Resolution Geometry, Per-Dock Matrix &amp; Multi-Tab OCR Sweep</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_resolutions_and_ocr_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_resolutions_and_ocr.py
+CI=true python3 -m unittest -v e2e/chrome/test_gui_resolutions_and_ocr_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/chrome/test_gui_resolutions_and_ocr.py
 ```
 
 ```mermaid
@@ -418,8 +442,8 @@ flowchart TD
 <summary><strong>18. <code>test_gui_themes.py</code> - 21-Theme Sweep with QSS Verification, Contrast Stats &amp; OCR Legibility</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_themes_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_themes.py
+CI=true python3 -m unittest -v e2e/chrome/test_gui_themes_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/chrome/test_gui_themes.py
 ```
 
 ```mermaid
@@ -438,8 +462,8 @@ flowchart TD
 <summary><strong>19. <code>test_gui_caliper_reports.py</code> - Caliper Table, Flamegraph/Icicle, Swimlane Timeline, Run Compare &amp; Resilience</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_caliper_reports_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_caliper_reports.py
+CI=true python3 -m unittest -v e2e/profiler/test_gui_caliper_reports_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/profiler/test_gui_caliper_reports.py
 ```
 
 ```mermaid
@@ -460,8 +484,8 @@ flowchart TD
 <summary><strong>20. <code>test_gui_config_autoreload.py</code> - Global/Workspace Config Launch, Seeding &amp; TOML Autoreload</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_config_autoreload_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_config_autoreload.py
+CI=true python3 -m unittest -v e2e/config/test_gui_config_autoreload_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/config/test_gui_config_autoreload.py
 ```
 
 ```mermaid
@@ -480,8 +504,8 @@ flowchart TD
 <summary><strong>21. <code>test_gui_modal_and_multicursor.py</code> - Vim Modal, Which-Key, Emacs Chords &amp; Multi-Cursor Atomic Undo</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_modal_and_multicursor_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_modal_and_multicursor.py
+CI=true python3 -m unittest -v e2e/editor/test_gui_modal_and_multicursor_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/editor/test_gui_modal_and_multicursor.py
 ```
 
 ```mermaid
@@ -499,8 +523,8 @@ flowchart TD
 <summary><strong>22. <code>test_gui_treesitter_polyglot.py</code> - Tree-sitter Polyglot Highlighting, AST Outline, Folding &amp; Live Config Toggles</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_treesitter_polyglot_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_treesitter_polyglot.py
+CI=true python3 -m unittest -v e2e/editor/test_gui_treesitter_polyglot_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/editor/test_gui_treesitter_polyglot.py
 ```
 
 ```mermaid
@@ -519,8 +543,8 @@ flowchart TD
 <summary><strong>23. <code>test_gui_explorer_and_editor_safety.py</code> - Explorer CRUD, Dirty-Tab Safety, Splits &amp; PieceTable 100k-Line File</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_explorer_and_editor_safety_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_explorer_and_editor_safety.py
+CI=true python3 -m unittest -v e2e/editor/test_gui_explorer_and_editor_safety_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/editor/test_gui_explorer_and_editor_safety.py
 ```
 
 ```mermaid
@@ -538,8 +562,8 @@ flowchart TD
 <summary><strong>24. <code>test_gui_search_everywhere.py</code> - Toolbar Search Everywhere (Files, Symbols, Actions &amp; Size Presets)</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_search_everywhere_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_search_everywhere.py
+CI=true python3 -m unittest -v e2e/editor/test_gui_search_everywhere_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/editor/test_gui_search_everywhere.py
 ```
 
 ```mermaid
@@ -557,8 +581,8 @@ flowchart TD
 <summary><strong>25. <code>test_gui_lsp_full.py</code> - Full LSP Suite (Completion, Hover, Rename, References, Format-on-Save &amp; Crash Recovery)</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_lsp_full_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_lsp_full.py
+CI=true python3 -m unittest -v e2e/editor/test_gui_lsp_full_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/editor/test_gui_lsp_full.py
 ```
 
 ```mermaid
@@ -576,8 +600,8 @@ flowchart TD
 <summary><strong>26. <code>test_gui_workspace_trust.py</code> - Workspace Plugin SHA-256 Trust Gate &amp; Config-Dir Precedence</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_workspace_trust_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_workspace_trust.py
+CI=true python3 -m unittest -v e2e/plugins/test_gui_workspace_trust_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/plugins/test_gui_workspace_trust.py
 ```
 
 ```mermaid
@@ -594,8 +618,8 @@ flowchart TD
 <summary><strong>27. <code>test_gui_polyglot_parallel.py</code> - Odin, Zig &amp; Rust Multi-Threading + Top-Toolbar <code>np</code> MPI Linkage</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_polyglot_parallel_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_polyglot_parallel.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_polyglot_parallel_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_polyglot_parallel.py
 ```
 
 ```mermaid
@@ -613,8 +637,8 @@ flowchart TD
 <summary><strong>28. <code>test_gui_plugin_abi_and_lockfile.py</code> - Native Plugin ABI v2.0, Lua Sandbox/Watchdog &amp; Lockfile Lifecycle</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_plugin_abi_and_lockfile_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_plugin_abi_and_lockfile.py
+CI=true python3 -m unittest -v e2e/plugins/test_gui_plugin_abi_and_lockfile_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/plugins/test_gui_plugin_abi_and_lockfile.py
 ```
 
 ```mermaid
@@ -631,8 +655,8 @@ flowchart TD
 <summary><strong>29. <code>test_gui_git_workflows.py</code> - Mutating Git/VCS Workflows on Disposable Temp Repos</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_git_workflows_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_git_workflows.py
+CI=true python3 -m unittest -v e2e/vcs/test_gui_git_workflows_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/vcs/test_gui_git_workflows.py
 ```
 
 ```mermaid
@@ -652,8 +676,8 @@ flowchart TD
 <summary><strong>30. <code>test_gui_attach_core_and_remote.py</code> - Attach PID, Core Dump, Sidecar Dir, Remote Launch Configs &amp; Build Output Jump</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_attach_core_and_remote_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_attach_core_and_remote.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_attach_core_and_remote_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_attach_core_and_remote.py
 ```
 
 ```mermaid
@@ -671,8 +695,8 @@ flowchart TD
 <summary><strong>31. <code>test_gui_debugger_edge_cases.py</code> - Conditional BP, Hardware Watchpoints, DifferentialGrid, Reverse Step, Bulk BP &amp; GDB Crash Recovery</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_debugger_edge_cases_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_debugger_edge_cases.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_debugger_edge_cases_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_debugger_edge_cases.py
 ```
 
 ```mermaid
@@ -691,8 +715,8 @@ flowchart TD
 <summary><strong>32. <code>test_gui_docs_tutorial_and_theme_import.py</code> - Docs/Docsets, Interactive Tutorials, About Metadata &amp; Custom Theme Import</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_docs_tutorial_and_theme_import_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_docs_tutorial_and_theme_import.py
+CI=true python3 -m unittest -v e2e/profiler/test_gui_docs_tutorial_and_theme_import_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/profiler/test_gui_docs_tutorial_and_theme_import.py
 ```
 
 ```mermaid
@@ -709,8 +733,8 @@ flowchart TD
 <summary><strong>33. <code>test_gui_a11y_wayland_and_cli.py</code> - Keyboard/A11y Unnamed-Node Gate, Wayland/HiDPI, <code>reduced_motion</code> &amp; CLI Matrix</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_a11y_wayland_and_cli_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_a11y_wayland_and_cli.py
+CI=true python3 -m unittest -v e2e/chrome/test_gui_a11y_wayland_and_cli_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/chrome/test_gui_a11y_wayland_and_cli.py
 ```
 
 ```mermaid
@@ -728,8 +752,8 @@ flowchart TD
 <summary><strong>34. <code>test_gui_xdg_and_cache_pruning.py</code> - XDG State/Cache Separation, Stale Cache Pruning &amp; Zero <code>~/.config</code> Leaks</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_xdg_and_cache_pruning_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_xdg_and_cache_pruning.py
+CI=true python3 -m unittest -v e2e/config/test_gui_xdg_and_cache_pruning_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/config/test_gui_xdg_and_cache_pruning.py
 ```
 
 ```mermaid
@@ -747,8 +771,8 @@ flowchart TD
 <summary><strong>35. <code>test_gui_mcp_server.py</code> - Headless <code>--mcp-stdio</code> JSON-RPC 2.0 &amp; Loopback SSE Anti-DNS-Rebinding</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_mcp_server_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_mcp_server.py
+CI=true python3 -m unittest -v e2e/plugins/test_gui_mcp_server_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/plugins/test_gui_mcp_server.py
 ```
 
 ```mermaid
@@ -768,8 +792,8 @@ flowchart TD
 <summary><strong>36. <code>test_gui_c99_plugin_abi_v21.py</code> - Pure-C99 ABI v2.1 Host Vtables, <code>libsparse_matrix_viz.so</code> &amp; C++23 PluginInstaller</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_c99_plugin_abi_v21_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_c99_plugin_abi_v21.py
+CI=true python3 -m unittest -v e2e/plugins/test_gui_c99_plugin_abi_v21_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/plugins/test_gui_c99_plugin_abi_v21.py
 ```
 
 ```mermaid
@@ -787,8 +811,8 @@ flowchart TD
 <summary><strong>37. <code>test_gui_lua_gl_api.py</code> - Lua <code>gl.*</code> 14-Namespace API, Discovery, <code>require()</code> &amp; Reload Cleanup</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_lua_gl_api_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_lua_gl_api.py
+CI=true python3 -m unittest -v e2e/plugins/test_gui_lua_gl_api_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/plugins/test_gui_lua_gl_api.py
 ```
 
 ```mermaid
@@ -805,8 +829,8 @@ flowchart TD
 <summary><strong>38. <code>test_gui_make_autotools.py</code> - GNU Make &amp; Autotools Static Parse, Recursive Build Jump &amp; Persistence</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_make_autotools_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_make_autotools.py
+CI=true python3 -m unittest -v e2e/build/test_gui_make_autotools_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/build/test_gui_make_autotools.py
 ```
 
 ```mermaid
@@ -823,8 +847,8 @@ flowchart TD
 <summary><strong>39. <code>test_gui_build_systems_and_wizard.py</code> - Meson, CMake, Single-File C/ASM, Build Profiles, ProjectWizard &amp; Launch Options Popover</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_build_systems_and_wizard_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_build_systems_and_wizard.py
+CI=true python3 -m unittest -v e2e/build/test_gui_build_systems_and_wizard_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/build/test_gui_build_systems_and_wizard.py
 ```
 
 ```mermaid
@@ -843,8 +867,8 @@ flowchart TD
 <summary><strong>40. <code>test_gui_mpi_diagnostics.py</code> - PMPI Sidecar, 6 MpiDiagnosticsWidget Subviews, DifferentialGrid &amp; ServerRackView/Cartesian Topology</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_mpi_diagnostics_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_mpi_diagnostics.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_mpi_diagnostics_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_mpi_diagnostics.py
 ```
 
 ```mermaid
@@ -861,8 +885,8 @@ flowchart TD
 <summary><strong>41. <code>test_gui_threading_and_locks.py</code> - OpenMP Inspector (.omp_data_* Unpacking &amp; Affinity) + <code>libgridlock_pthread.so</code> AB-BA Lock Tracing</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_threading_and_locks_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_threading_and_locks.py
+CI=true python3 -m unittest -v e2e/debugger/test_gui_threading_and_locks_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_threading_and_locks.py
 ```
 
 ```mermaid
@@ -880,8 +904,8 @@ flowchart TD
 <summary><strong>42. <code>test_gui_refactoring.py</code> - C/C++ Refactoring Engines (Extract, Constructor, Rule of 5, Comparison, Move Header/Source) &amp; Polyglot Comment/Refusal Checks</strong></summary>
 
 ```bash
-CI=true python3 -m unittest -v e2e/test_gui_refactoring_offline.py
-CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_refactoring.py
+CI=true python3 -m unittest -v e2e/editor/test_gui_refactoring_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/editor/test_gui_refactoring.py
 ```
 
 ```mermaid

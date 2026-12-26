@@ -543,7 +543,14 @@ def build_repro_command(
 
     if s == "gui_e2e":
         if re.fullmatch(r"test_gui_[A-Za-z0-9_]+", name):
-            return f"CI=true GRIDLOCK_BIN={gl_ref} python3 -m unittest -v e2e/{name}.py"
+            rel_path = f"e2e/{name}.py"
+            try:
+                from e2e.run_all_gui_tests import EXHAUSTIVE_GUI_SUITES
+
+                rel_path = dict(EXHAUSTIVE_GUI_SUITES).get(name, rel_path)
+            except Exception:
+                pass
+            return f"CI=true GRIDLOCK_BIN={gl_ref} python3 -m unittest -v {rel_path}"
         if name == "pyatspi_smoke":
             return f"CI=true GRIDLOCK_BIN={gl_ref} ./e2e/pyatspi_smoke.py"
         return f"CI=true GRIDLOCK_BIN={gl_ref} ./scripts/run_gui_e2e.sh"

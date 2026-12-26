@@ -181,17 +181,17 @@ fi
 if command -v python3 >/dev/null 2>&1; then
     py_fail=0
     py_total=0
-    for py_file in "$ROOT_DIR"/e2e/*.py "$ROOT_DIR"/e2e/selenium_atspi/*.py "$ROOT_DIR"/qa/*.py; do
+    while IFS= read -r py_file; do
         [[ -f "$py_file" ]] || continue
         py_total=$((py_total + 1))
         if ! PYTHONDONTWRITEBYTECODE=1 python3 -c "import os, py_compile, sys, tempfile; fd, p = tempfile.mkstemp(suffix='.pyc'); os.close(fd); py_compile.compile(sys.argv[1], cfile=p, doraise=True); os.unlink(p)" "$py_file" 2>/dev/null; then
             py_fail=$((py_fail + 1))
         fi
-    done
+    done < <(find "$ROOT_DIR/e2e" "$ROOT_DIR/qa" -type f -name '*.py' ! -path '*/__pycache__/*' | sort)
     if [[ "$py_fail" -eq 0 && "$py_total" -gt 0 ]]; then
-        record_check "python-harness-syntax" "PASS" "$py_total/$py_total e2e/*.py, e2e/selenium_atspi/*.py, and qa/*.py passed py_compile"
+        record_check "python-harness-syntax" "PASS" "$py_total/$py_total e2e/**/*.py and qa/**/*.py passed py_compile"
     else
-        record_check "python-harness-syntax" "FAIL" "$py_fail/$py_total e2e/*.py, e2e/selenium_atspi/*.py, and qa/*.py failed py_compile"
+        record_check "python-harness-syntax" "FAIL" "$py_fail/$py_total e2e/**/*.py and qa/**/*.py failed py_compile"
     fi
 else
     record_check "python-harness-syntax" "SKIP" "python3 unavailable"

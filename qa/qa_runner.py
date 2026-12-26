@@ -274,7 +274,7 @@ def _run_batch_suite(
     timeout_sec: int,
 ) -> None:
     _log(f"[qa_runner] Running suite: batch (dry_run={dry_run})")
-    batch_test = repo_root / "e2e" / "test_cli_batch_mode.py"
+    batch_test = repo_root / "e2e" / "config" / "test_cli_batch_mode.py"
 
     if not gridlock_bin and not dry_run:
         db.insert_test_case(
