@@ -7,16 +7,16 @@ Standalone prioritized backlog derived strictly from `audit.md` (auditing `../Gr
 | Priority Bucket | Open `- [ ]` Items | Done `- [x]` Items | Focus |
 | :--- | :---: | :---: | :--- |
 | **`P0` - Broken / Stale Tests, Security & Core Gaps** | `0` | `17` | Immediate hard failures, v0 config/path drift, silent false-greens, security boundaries, MCP server, QA runner drift |
-| **`P1` - Missing Core Feature Suites & Deep Upgrades** | `21` | `0` | Make/Autotools, C99 ABI v2.1 & v2.2 hooks, `gridlock-org`, all 99 Lua `gl.*` APIs, PMPI/pthread sidecars, Refactoring, Fortran LSP, Meson/Wizard, deep Git/LSP/ECC/Editor |
+| **`P1` - Missing Core Feature Suites & Deep Upgrades** | `22` | `0` | Make/Autotools, C99 ABI v2.1 & v2.2 hooks, `gridlock-org`, all 99 Lua `gl.*` APIs, PMPI/pthread sidecars, C/C++ & Polyglot Refactoring, Fortran LSP, Meson/Wizard, deep Git/LSP/ECC/Editor |
 | **`P2` - Conditional, Dual-Build, Wayland, HiDPI & Packaging** | `11` | `0` | Dual CMake/Meson/Bazel builds (`HAVE_QTERMWIDGET6`, `CAPSTONE`, `LIBDW`, `LUA`, `HWLOC`, `PLAYGROUND`), live Caliper, Docsets/Man, MPI matrix, Wayland/HiDPI, `.deb`/AppImage/Nix, full CLI, GPU/SLURM |
 | **`P3` - Long-Tail Menus, Palette, Config Keys & Polish** | `8` | `0` | `Window` menu (37 actions), Vim/Emacs/Keybindings depth, remaining Command Palette & `config.toml` keys, Status Bar telemetry, offline runner integration |
-| **Total Actionable TODO Items** | **`40`** | **`17`** | Covers `143 / 143` (`100%`) actionable `F-xxx` rows + Appendix A-G rollups + ABI v2.2 / `gridlock-org` (`57` total) |
+| **Total Actionable TODO Items** | **`41`** | **`17`** | Covers `143 / 143` (`100%`) actionable `F-xxx` rows + Appendix A-G rollups + ABI v2.2 / `gridlock-org` + polyglot refactoring (`58` total) |
 
 | Mode Tag | Open `- [ ]` Tagged Items (items may carry multiple tags) | Total Tagged |
 | :--- | :---: | :---: |
 | **`[Fix-Stale]`** | `0` | `15` |
-| **`[E2E]`** | `38` | `53` |
-| **`[Headless]`** | `13` | `18` |
+| **`[E2E]`** | `39` | `54` |
+| **`[Headless]`** | `14` | `19` |
 | **`[Batch]`** | `4` | `7` |
 | **`[CI-Env]`** | `8` | `9` |
 | **`[Security]`** | `1` | `1` |
@@ -228,6 +228,12 @@ Standalone prioritized backlog derived strictly from `audit.md` (auditing `../Gr
   - **Acceptance Criteria:** Unpinned/untrusted workspace plugin `.so` is blocked prior to `dlopen()` and cannot register highlight, injection, fold, or outline providers.
   - **Prerequisites:** Temp workspace with untrusted `.so` manifest.
 
+- [ ] **[T-058]** `[E2E]` `[Headless]` **Extend Refactoring E2E coverage to Assembly (ARM/x86), Odin, Rust, Zig, and Fortran**
+  - **Ref:** Batch 8 extension of `[T-028]`
+  - **Target:** `e2e/test_gui_refactoring.py`, `e2e/test_gui_refactoring_offline.py`
+  - **Acceptance Criteria:** Against disposable temp copies for x86_64 `.s`/`.asm`, ARM/AArch64 `.s`, Odin `.odin`, Rust `.rs`, Zig `.zig`, and Fortran `.f90`: verify `Edit -> Toggle Comment` uses each language's exact comment syntax (`//`, `!`, `#` / `;` as supported); verify applicable `Refactor` menu actions (e.g., Extract Function/Routine, Rename, or safe unsupported-language refusal without corrupting source/crashing); verify `Cancel` leaves disk unchanged and `Apply` preserves compilable/valid syntax when the language toolchain is installed (explicitly `SKIP` missing cross-assemblers or optional compilers).
+  - **Prerequisites:** `xdotool`, `pyatspi`, `GRIDLOCK_BIN`, optional `gfortran`/`rustc`/`zig`/`odin`/`aarch64-linux-gnu-as`.
+
 ---
 
 ## P2 - Conditional, Dual-Build, Flag-Gated, Wayland, HiDPI & Packaging Coverage
@@ -365,7 +371,7 @@ Execute these 9 cohesive batches sequentially (each 3-5 items, low blast radius,
    - Closes the entire Build Systems blind spot (PlainMake, Autotools, `bear`/`compiledb`, Meson, Single-File, Build Profiles, `ProjectWizard`, Launch Options popover).
 7. **Batch 7 (HPC Sidecars & Deep Debugger Flows):** `[T-022]`, `[T-023]`, `[T-024]`, `[T-025]`, `[T-026]`, `[T-027]`
    - Deepens `libgridlock_pmpi.so` + 6 MPI subviews, `libgridlock_pthread.so` + OpenMP Inspector, live attach & `gdbserver`, UI BP/Signal/Step dialogs, ECC live GDB sync, and Binary/HPC visualizers (MemView, Array Plotter, Pointer Graph, Struct Layout, SIMD).
-8. **Batch 8 (Native Refactoring, Deep LSP & Fortran HPC/LSP):** `[T-028]`, `[T-029]`, `[T-030]`
+8. **Batch 8 (Native Refactoring, Deep LSP & Fortran HPC/LSP):** `[T-028]`, `[T-058]`, `[T-029]`, `[T-030]`
    - Adds all 5 C/C++ Refactoring engines, deep `clangd` Hover/SigHelp/Definition/CodeActions/Hierarchy, and `FortlsLspClient` + Fortran HPC debugging.
 9. **Batch 9 (Deep Git Workflows, Editor Engine Safety & Polyglot Syntax):** `[T-032]`, `[T-033]`, `[T-034]`
    - Completes all 8 Git tabs + 4 dialogs + Editor Git Gutter, `CsvTablePreviewWidget` + crash recovery + folding + `InlineFindBar` + multi-tabstop snippets, and real chromatic syntax / `[treesitter]` visual toggle verification.
