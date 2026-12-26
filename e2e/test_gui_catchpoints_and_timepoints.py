@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -120,6 +121,127 @@ def detect_catchpoint_stop_reason(text: str, expected_tokens: Sequence[str]) -> 
     """Return True when any expected catchpoint/signal stop token appears case-insensitively."""
     low = str(text or "").lower()
     return any(str(tok).strip().lower() in low for tok in expected_tokens if str(tok).strip())
+
+
+def parse_gdb_info_handle_flags(gdb_output: str, signal_name: str) -> dict[str, bool] | None:
+    """Parse GDB `info handle <SIGNAL>` row into {'stop': bool, 'print': bool, 'pass': bool}."""
+    pat = re.compile(
+        rf"^\s*{re.escape(signal_name)}\s+(Yes|No)\s+(Yes|No)\s+(Yes|No)\b",
+        re.IGNORECASE | re.MULTILINE,
+    )
+    matches = list(pat.finditer(str(gdb_output or "")))
+    if not matches:
+        return None
+    m = matches[-1]
+    return {
+        "stop": m.group(1).lower() == "yes",
+        "print": m.group(2).lower() == "yes",
+        "pass": m.group(3).lower() == "yes",
+    }
+
+
+def _toggle_table_cell_checkbox(cell: Any, desired: bool) -> None:
+    """Toggle a Qt::ItemIsUserCheckable QTableWidgetItem cell via AT-SPI action or relative cell extents."""
+    import pyatspi  # type: ignore[import-not-found]
+
+    if ("checked" in get_state_names(cell)) == desired:
+        return
+    for act in ("Toggle", "Press", "Click", "Activate"):
+        try:
+            invoke_action(cell, act)
+            if ("checked" in get_state_names(cell)) == desired:
+                return
+        except Exception:
+            continue
+    # Fallback: click the exact AT-SPI cell center relative to the cell's own bounding box
+    if shutil.which("xdotool"):
+        ext = cell.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+        if ext.width > 0 and ext.height > 0:
+            # Qt draws the check indicator near the left/center of the compact column cell
+            cx = int(ext.x + max(8, min(14, ext.width // 2)))
+            cy = int(ext.y + ext.height // 2)
+            subprocess.run(["xdotool", "mousemove", str(cx), str(cy), "click", "1"], check=False)
+            time.sleep(0.15)
+            if ("checked" in get_state_names(cell)) == desired:
+                return
+            cx_mid = int(ext.x + ext.width // 2)
+            subprocess.run(["xdotool", "mousemove", str(cx_mid), str(cy), "click", "1"], check=False)
+            time.sleep(0.15)
+    wait_for(
+        lambda: ("checked" in get_state_names(cell)) == desired,
+        timeout=2.5,
+        interval=0.05,
+        description=f"table cell checked state == {desired}",
+    )
+
+
+def _set_signal_disposition_via_ui(
+    session: GridLockSession,
+    sig_name: str,
+    *,
+    stop: bool,
+    print_sig: bool,
+    pass_to_app: bool,
+) -> None:
+    """Open Signals & Catchpoints -> Signal Disposition Matrix, filter sig_name, and toggle Stop/Print/Pass."""
+    sig_dlg, sig_h = _open_menu_dialog(
+        session.app,
+        session.frame,
+        session.pid,
+        "Debug",
+        "Signals & Catchpoints...",
+        title_contains="Signal",
+        timeout=6.0,
+        retries=2,
+    )
+    try:
+        mat_tab = find_first(sig_dlg, role="page tab", name="Signal Disposition Matrix", max_depth=12)
+        if mat_tab is None:
+            raise AssertionError("Signal Disposition Matrix tab missing in Signals & Catchpoints dialog")
+        invoke_action(mat_tab, "Press")
+        time.sleep(0.15)
+
+        filt_edit = wait_for(
+            lambda: find_first(sig_dlg, role="text", max_depth=12),
+            timeout=4.0,
+            interval=0.08,
+            description="Signal Disposition filter input",
+        )
+        set_text(filt_edit, sig_name)
+        time.sleep(0.2)
+
+        sig_tbl = wait_for(
+            lambda: next(
+                (
+                    t
+                    for t in find_all(sig_dlg, role="table", max_depth=12)
+                    if "showing" in get_state_names(t)
+                ),
+                None,
+            ),
+            timeout=4.0,
+            interval=0.08,
+            description="Signal Disposition Matrix table",
+        )
+        ti = sig_tbl.queryTable()
+        target_row = -1
+        for r in range(int(ti.nRows)):
+            c0 = ti.getAccessibleAt(r, 0)
+            if c0 is not None and _safe_node_name(c0).strip().upper() == sig_name.upper():
+                target_row = r
+                break
+        if target_row < 0:
+            raise AssertionError(f"Signal {sig_name!r} row not found in Signal Disposition Matrix table")
+
+        for col_idx, desired in ((1, stop), (2, print_sig), (3, pass_to_app)):
+            cell = ti.getAccessibleAt(target_row, col_idx)
+            if cell is None:
+                raise AssertionError(f"Signal {sig_name!r} row {target_row} col {col_idx} cell missing")
+            _toggle_table_cell_checkbox(cell, desired)
+        time.sleep(0.25)
+        _dismiss_dialogs(session.app, session.frame)
+    finally:
+        _finish_helper(sig_h)
 
 
 def format_catchpoint_timepoint_report(rows: Sequence[dict[str, Any]]) -> str:
@@ -540,134 +662,165 @@ int main() {
     return (got_usr1 && cp_state >= 112) ? 0 : 1;
 }
 """
-        with tempfile.TemporaryDirectory(prefix="gridlock-catch-live-") as tmp:
-            root = Path(tmp).resolve()
-            ws = root / "ws"
-            cfg = root / "cfg"
-            ws.mkdir()
-            cfg.mkdir()
-            src = ws / "catch_helper.cpp"
-            src.write_text(helper_cpp, encoding="utf-8")
-            bin_path = ws / "catch_helper"
-            comp = subprocess.run([cxx, "-g", "-O0", str(src), "-o", str(bin_path)], capture_output=True, text=True)
-            self.assertEqual(comp.returncode, 0, f"Compile failed: {comp.stderr}")
+        saved_qpa = os.environ.get("QT_QPA_PLATFORM")
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+        try:
+            with tempfile.TemporaryDirectory(prefix="gridlock-catch-live-") as tmp:
+                root = Path(tmp).resolve()
+                ws = root / "ws"
+                cfg = root / "cfg"
+                ws.mkdir()
+                cfg.mkdir()
+                src = ws / "catch_helper.cpp"
+                src.write_text(helper_cpp, encoding="utf-8")
+                bin_path = ws / "catch_helper"
+                comp = subprocess.run([cxx, "-g", "-O0", str(src), "-o", str(bin_path)], capture_output=True, text=True)
+                self.assertEqual(comp.returncode, 0, f"Compile failed: {comp.stderr}")
 
-            with GridLockSession(
-                gridlock_bin=gridlock_bin,
-                workspace=ws,
-                target=bin_path,
-                extra_args=["--config-dir", str(cfg)],
-                timeout=15.0,
-                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
-            ) as session:
-                try:
-                    tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
-                    self.assertIsNotNone(tb)
-                    spin = find_first(tb, role="spin button", name="MPI Rank Count", max_depth=2)
-                    if spin is not None:
-                        set_spin_value(spin, 1)
-
-                    _add_function_breakpoint(session.frame, "main")
-                    run_btn = find_first(tb, role="button", name="Run", max_depth=2)
-                    cont_btn = find_first(tb, role="button", name="Continue", max_depth=2)
-                    self.assertIsNotNone(run_btn)
-                    self.assertIsNotNone(cont_btn)
-                    invoke_action(run_btn)
-                    _wait_for_stopped(session.frame, timeout=15.0)
-
-                    # 1. Arm mmap syscall catchpoint via Signals & Catchpoints dialog
-                    sig_dlg, sig_h = _open_menu_dialog(
-                        session.app,
-                        session.frame,
-                        session.pid,
-                        "Debug",
-                        "Signals & Catchpoints...",
-                        title_contains="Signal",
-                        timeout=6.0,
-                        retries=2,
-                    )
+                with GridLockSession(
+                    gridlock_bin=gridlock_bin,
+                    workspace=ws,
+                    target=bin_path,
+                    extra_args=["--config-dir", str(cfg)],
+                    timeout=15.0,
+                    artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                ) as session:
                     try:
-                        cp_tab = find_first(sig_dlg, role="page tab", name="Catchpoints", max_depth=12)
-                        self.assertIsNotNone(cp_tab)
-                        invoke_action(cp_tab, "Press")
-                        mmap_chk = wait_for(
-                            lambda: find_first(sig_dlg, role="check box", name="mmap", max_depth=12),
-                            timeout=4.0,
-                            interval=0.1,
-                            description="mmap catchpoint checkbox",
+                        tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                        self.assertIsNotNone(tb)
+                        spin = find_first(tb, role="spin button", name="MPI Rank Count", max_depth=2)
+                        if spin is not None:
+                            set_spin_value(spin, 1)
+
+                        _add_function_breakpoint(session.frame, "main")
+                        run_btn = find_first(tb, role="button", name="Run", max_depth=2)
+                        cont_btn = find_first(tb, role="button", name="Continue", max_depth=2)
+                        self.assertIsNotNone(run_btn)
+                        self.assertIsNotNone(cont_btn)
+                        invoke_action(run_btn)
+                        _wait_for_stopped(session.frame, timeout=15.0)
+
+                        # 1. Arm mmap syscall catchpoint via Signals & Catchpoints dialog
+                        sig_dlg, sig_h = _open_menu_dialog(
+                            session.app,
+                            session.frame,
+                            session.pid,
+                            "Debug",
+                            "Signals & Catchpoints...",
+                            title_contains="Signal",
+                            timeout=6.0,
+                            retries=2,
                         )
-                        if not is_checked(mmap_chk):
-                            invoke_action(mmap_chk, "Press")
-                            wait_for(lambda: is_checked(mmap_chk), timeout=2.0, interval=0.05, description="mmap checked")
-                        add_sys = find_first(sig_dlg, role="button", name="Add Syscall Catchpoint", max_depth=12)
-                        self.assertIsNotNone(add_sys, "Add Syscall Catchpoint button missing")
-                        invoke_action(add_sys, "Press")
-                        time.sleep(0.25)
-                        _dismiss_dialogs(session.app, session.frame)
-                    finally:
-                        _finish_helper(sig_h)
+                        try:
+                            cp_tab = find_first(sig_dlg, role="page tab", name="Catchpoints", max_depth=12)
+                            self.assertIsNotNone(cp_tab)
+                            invoke_action(cp_tab, "Press")
+                            mmap_chk = wait_for(
+                                lambda: find_first(sig_dlg, role="check box", name="mmap", max_depth=12),
+                                timeout=4.0,
+                                interval=0.1,
+                                description="mmap catchpoint checkbox",
+                            )
+                            if not is_checked(mmap_chk):
+                                invoke_action(mmap_chk, "Press")
+                                wait_for(lambda: is_checked(mmap_chk), timeout=2.0, interval=0.05, description="mmap checked")
+                            add_sys = find_first(sig_dlg, role="button", name="Add Syscall Catchpoint", max_depth=12)
+                            self.assertIsNotNone(add_sys, "Add Syscall Catchpoint button missing")
+                            invoke_action(add_sys, "Press")
+                            time.sleep(0.25)
+                            _dismiss_dialogs(session.app, session.frame)
+                        finally:
+                            _finish_helper(sig_h)
 
-                    # 2. Continue -> hit real mmap syscall catchpoint
-                    invoke_action(cont_btn, "Press")
-                    time.sleep(0.4)
-                    _wait_for_stopped(session.frame, timeout=12.0)
-                    mmap_out = _send_gdb_cmd(session.frame, "bt 4", wait_s=0.35)
-                    self.assertTrue(
-                        detect_catchpoint_stop_reason(mmap_out, ("mmap", "stage_mmap", "syscall")),
-                        f"Expected live mmap catchpoint stop, got: {mmap_out[-400:]!r}",
-                    )
-
-                    # Clear mmap catchpoint and ensure SIGUSR1 stops the inferior
-                    _send_gdb_cmd(session.frame, "delete 2", wait_s=0.25)
-                    _send_gdb_cmd(session.frame, "handle SIGUSR1 stop print pass", wait_s=0.25)
-
-                    # 3. Continue -> hit real SIGUSR1 signal stop
-                    invoke_action(cont_btn, "Press")
-                    time.sleep(0.4)
-                    _wait_for_stopped(session.frame, timeout=12.0)
-                    sig_out = _send_gdb_cmd(session.frame, "bt 4", wait_s=0.35)
-                    self.assertTrue(
-                        detect_catchpoint_stop_reason(sig_out, ("sigusr1", "raise", "stage_sigusr1")),
-                        f"Expected live SIGUSR1 stop, got: {sig_out[-400:]!r}",
-                    )
-
-                    # 4. Arm C++ throw catchpoint via Signals & Catchpoints dialog and Continue -> hit __cxa_throw
-                    sig_dlg2, sig_h2 = _open_menu_dialog(
-                        session.app,
-                        session.frame,
-                        session.pid,
-                        "Debug",
-                        "Signals & Catchpoints...",
-                        title_contains="Signal",
-                        timeout=6.0,
-                        retries=2,
-                    )
-                    try:
-                        cp_tab2 = find_first(sig_dlg2, role="page tab", name="Catchpoints", max_depth=12)
-                        self.assertIsNotNone(cp_tab2)
-                        invoke_action(cp_tab2, "Press")
-                        add_cpp = wait_for(
-                            lambda: find_first(sig_dlg2, role="button", name="Add C++ Catchpoint", max_depth=12),
-                            timeout=4.0,
-                            interval=0.1,
-                            description="Add C++ Catchpoint button",
+                        # 2. Continue -> hit real mmap syscall catchpoint
+                        invoke_action(cont_btn, "Press")
+                        time.sleep(0.4)
+                        _wait_for_stopped(session.frame, timeout=12.0)
+                        mmap_out = _send_gdb_cmd(session.frame, "bt 4", wait_s=0.35)
+                        self.assertTrue(
+                            detect_catchpoint_stop_reason(mmap_out, ("mmap", "stage_mmap", "syscall")),
+                            f"Expected live mmap catchpoint stop, got: {mmap_out[-400:]!r}",
                         )
-                        invoke_action(add_cpp, "Press")
-                        time.sleep(0.25)
-                        _dismiss_dialogs(session.app, session.frame)
-                    finally:
-                        _finish_helper(sig_h2)
 
-                    invoke_action(cont_btn, "Press")
-                    time.sleep(0.4)
-                    _wait_for_stopped(session.frame, timeout=12.0)
-                    throw_out = _send_gdb_cmd(session.frame, "bt 4", wait_s=0.35)
-                    self.assertTrue(
-                        detect_catchpoint_stop_reason(throw_out, ("__cxa_throw", "throw", "stage_throw")),
-                        f"Expected live C++ throw catchpoint stop, got: {throw_out[-400:]!r}",
-                    )
-                finally:
-                    _stop_session_if_active(session.frame)
+                        # Clear mmap catchpoint, then toggle SIGUSR1 Stop/Print/Pass directly in Signal Disposition UI
+                        _send_gdb_cmd(session.frame, "delete 2", wait_s=0.25)
+
+                        _set_signal_disposition_via_ui(
+                            session, "SIGUSR1", stop=True, print_sig=True, pass_to_app=False
+                        )
+                        h_nopass = parse_gdb_info_handle_flags(
+                            _send_gdb_cmd(session.frame, "info handle SIGUSR1", wait_s=0.35), "SIGUSR1"
+                        )
+                        self.assertEqual(
+                            h_nopass,
+                            {"stop": True, "print": True, "pass": False},
+                            f"Expected SIGUSR1 Stop=Yes/Print=Yes/Pass=No after UI toggle, got {h_nopass!r}",
+                        )
+
+                        _set_signal_disposition_via_ui(
+                            session, "SIGUSR1", stop=True, print_sig=True, pass_to_app=True
+                        )
+                        h_pass = parse_gdb_info_handle_flags(
+                            _send_gdb_cmd(session.frame, "info handle SIGUSR1", wait_s=0.35), "SIGUSR1"
+                        )
+                        self.assertEqual(
+                            h_pass,
+                            {"stop": True, "print": True, "pass": True},
+                            f"Expected SIGUSR1 Stop=Yes/Print=Yes/Pass=Yes after UI toggle, got {h_pass!r}",
+                        )
+
+                        # 3. Continue -> hit real SIGUSR1 signal stop configured via UI matrix
+                        invoke_action(cont_btn, "Press")
+                        time.sleep(0.4)
+                        _wait_for_stopped(session.frame, timeout=12.0)
+                        sig_out = _send_gdb_cmd(session.frame, "bt 4", wait_s=0.35)
+                        self.assertTrue(
+                            detect_catchpoint_stop_reason(sig_out, ("sigusr1", "raise", "stage_sigusr1")),
+                            f"Expected live SIGUSR1 stop, got: {sig_out[-400:]!r}",
+                        )
+
+                        # 4. Arm C++ throw catchpoint via Signals & Catchpoints dialog and Continue -> hit __cxa_throw
+                        sig_dlg2, sig_h2 = _open_menu_dialog(
+                            session.app,
+                            session.frame,
+                            session.pid,
+                            "Debug",
+                            "Signals & Catchpoints...",
+                            title_contains="Signal",
+                            timeout=6.0,
+                            retries=2,
+                        )
+                        try:
+                            cp_tab2 = find_first(sig_dlg2, role="page tab", name="Catchpoints", max_depth=12)
+                            self.assertIsNotNone(cp_tab2)
+                            invoke_action(cp_tab2, "Press")
+                            add_cpp = wait_for(
+                                lambda: find_first(sig_dlg2, role="button", name="Add C++ Catchpoint", max_depth=12),
+                                timeout=4.0,
+                                interval=0.1,
+                                description="Add C++ Catchpoint button",
+                            )
+                            invoke_action(add_cpp, "Press")
+                            time.sleep(0.25)
+                            _dismiss_dialogs(session.app, session.frame)
+                        finally:
+                            _finish_helper(sig_h2)
+
+                        invoke_action(cont_btn, "Press")
+                        time.sleep(0.4)
+                        _wait_for_stopped(session.frame, timeout=12.0)
+                        throw_out = _send_gdb_cmd(session.frame, "bt 4", wait_s=0.35)
+                        self.assertTrue(
+                            detect_catchpoint_stop_reason(throw_out, ("__cxa_throw", "throw", "stage_throw")),
+                            f"Expected live C++ throw catchpoint stop, got: {throw_out[-400:]!r}",
+                        )
+                    finally:
+                        _stop_session_if_active(session.frame)
+        finally:
+            if saved_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = saved_qpa
 
         leaked = detect_child_orphans(before_pids, _snapshot_child_pids())
         self.assertEqual(leaked, [], f"Leaked child processes detected: {leaked}")
@@ -761,11 +914,11 @@ int main() {
                                 chk_dlg, role="button", name="Create CoW Checkpoint (Ctrl+Shift+K)", max_depth=12
                             )
                             self.assertIsNotNone(create_btn)
-                            cbb = create_btn.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                            subprocess.run(
-                                ["xdotool", "mousemove", str(int(cbb.x + cbb.width // 2)), str(int(cbb.y + cbb.height // 2)), "click", "1"],
-                                check=False,
+                            # Invoke asynchronously via AT-SPI2 so modal Safety Confirmation does not block
+                            create_thr = threading.Thread(
+                                target=lambda: invoke_action(create_btn, "Press"), daemon=True
                             )
+                            create_thr.start()
 
                             def _cp_created_or_confirm() -> bool:
                                 for d in _find_visible_dialogs(session.app, session.frame):
@@ -783,12 +936,13 @@ int main() {
                                 interval=0.15,
                                 description="CoW checkpoint row populated in CheckpointDialog table",
                             )
+                            create_thr.join(timeout=2.0)
                             _dismiss_dialogs(session.app, session.frame)
                         finally:
                             _finish_helper(chk_h)
 
                         # 2. Advance past stage_mutate() -> cp_state becomes 999
-                        _send_gdb_cmd(session.frame, "break stage_after_mutate", wait_s=0.35)
+                        _add_function_breakpoint(session.frame, "stage_after_mutate")
                         invoke_action(cont_btn, "Press")
                         time.sleep(0.35)
                         _wait_for_stopped(session.frame, timeout=12.0)
@@ -798,13 +952,56 @@ int main() {
                         def _click_cp_table_action(dlg_node: Any, col_header: str, confirm_title: str) -> None:
                             tbl = find_first(dlg_node, role="table", max_depth=10)
                             self.assertIsNotNone(tbl, "Checkpoint table not found")
-                            hdr = find_first(tbl, role="table column header", name=col_header, max_depth=4)
-                            self.assertIsNotNone(hdr, f"Checkpoint column header '{col_header}' not found")
-                            hbb = hdr.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                            tbb = tbl.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                            cx = int(hbb.x + hbb.width // 2)
-                            cy = int(max(hbb.y + hbb.height + 14, tbb.y + 38))
-                            subprocess.run(["xdotool", "mousemove", str(cx), str(cy), "click", "1"], check=False)
+
+                            # Identify the saved CoW snapshot row (checkpoint ID > 0; row 0 is active checkpoint #0)
+                            ti = tbl.queryTable()
+                            target_row = -1
+                            for r in range(int(ti.nRows)):
+                                id_cell = ti.getAccessibleAt(r, 0)
+                                id_txt = _safe_node_name(id_cell).strip() if id_cell is not None else ""
+                                if id_txt.isdigit() and int(id_txt) > 0:
+                                    target_row = r
+                                    break
+                            if target_row < 0:
+                                target_row = max(0, int(ti.nRows) - 1)
+
+                            # Prefer direct AT-SPI button widget on target_row (zero screen offsets)
+                            action_thr: threading.Thread | None = None
+                            col_btns = find_all(tbl, role="button", name=col_header, max_depth=6)
+                            cell_btn = col_btns[target_row] if target_row < len(col_btns) else None
+                            if cell_btn is not None and is_enabled(cell_btn):
+                                action_thr = threading.Thread(
+                                    target=lambda b=cell_btn: invoke_action(b, "Press"), daemon=True
+                                )
+                                action_thr.start()
+                            else:
+                                # Fallback: resolve the exact target_row cell via AT-SPI Table interface and use its own extents
+                                col_idx = -1
+                                for c in range(int(ti.nColumns)):
+                                    if col_header.lower() in str(ti.getColumnDescription(c) or "").lower():
+                                        col_idx = c
+                                        break
+                                if col_idx < 0:
+                                    hdrs = find_all(tbl, role="table column header", max_depth=4)
+                                    for idx, hdr in enumerate(hdrs):
+                                        if _safe_node_name(hdr).strip().lower() == col_header.lower():
+                                            col_idx = idx
+                                            break
+                                self.assertGreaterEqual(
+                                    col_idx, 0, f"Checkpoint column '{col_header}' not found in table"
+                                )
+                                cell = ti.getAccessibleAt(target_row, col_idx)
+                                self.assertIsNotNone(
+                                    cell,
+                                    f"Checkpoint table row {target_row} col {col_idx} ('{col_header}') cell missing",
+                                )
+                                cbb = cell.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                                self.assertGreater(cbb.width, 0, f"Cell '{col_header}' has zero width")
+                                self.assertGreater(cbb.height, 0, f"Cell '{col_header}' has zero height")
+                                cx = int(cbb.x + cbb.width // 2)
+                                cy = int(cbb.y + cbb.height // 2)
+                                subprocess.run(["xdotool", "mousemove", str(cx), str(cy), "click", "1"], check=False)
+
                             confirm = wait_for(
                                 lambda: next(
                                     (
@@ -830,6 +1027,8 @@ int main() {
                                 interval=0.1,
                                 description=f"'{confirm_title}' dismissed",
                             )
+                            if action_thr is not None:
+                                action_thr.join(timeout=2.0)
 
                         # 3. Restore (roll back) the CoW checkpoint and verify cp_state reverts 999 -> 111
                         chk_dlg2, chk_h2 = _open_menu_dialog(
@@ -861,7 +1060,7 @@ int main() {
                         )
                         self.assertEqual(val_reverted, 111)
 
-                        # 4. Delete the CoW checkpoint and confirm table empties
+                        # 4. Delete the saved CoW checkpoint (id > 0) and confirm its row is removed from the table
                         chk_dlg3, chk_h3 = _open_menu_dialog(
                             session.app,
                             session.frame,
@@ -873,12 +1072,34 @@ int main() {
                             retries=2,
                         )
                         try:
+                            tbl3 = find_first(chk_dlg3, role="table", max_depth=10)
+                            self.assertIsNotNone(tbl3, "Checkpoint table not found before Delete")
+
+                            def _cp_id_list(t_node: Any) -> list[str]:
+                                ti_cur = t_node.queryTable()
+                                ids: list[str] = []
+                                for rr in range(int(ti_cur.nRows)):
+                                    c0 = ti_cur.getAccessibleAt(rr, 0)
+                                    ids.append(_safe_node_name(c0).strip() if c0 is not None else "")
+                                return ids
+
+                            ids_before_del = _cp_id_list(tbl3)
+                            deleted_ids = [cid for cid in ids_before_del if cid.isdigit() and int(cid) > 0]
+                            self.assertTrue(
+                                deleted_ids,
+                                f"Expected a saved checkpoint (id > 0) before Delete, saw IDs={ids_before_del!r}",
+                            )
+                            target_del_id = deleted_ids[0]
                             _click_cp_table_action(chk_dlg3, "Delete", "Delete Process Checkpoint")
                             wait_for(
-                                lambda: len(find_all(find_first(chk_dlg3, role="table", max_depth=10), role="table cell", max_depth=3)) == 0,
+                                lambda: (
+                                    (t_now := find_first(chk_dlg3, role="table", max_depth=10)) is not None
+                                    and target_del_id not in (cur_ids := _cp_id_list(t_now))
+                                    and len(cur_ids) < len(ids_before_del)
+                                ),
                                 timeout=5.0,
                                 interval=0.15,
-                                description="CoW checkpoint row removed after Delete",
+                                description=f"CoW checkpoint #{target_del_id} row removed after Delete",
                             )
                             _dismiss_dialogs(session.app, session.frame)
                         finally:

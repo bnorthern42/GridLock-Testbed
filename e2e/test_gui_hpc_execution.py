@@ -331,19 +331,51 @@ class TestGuiHpcExecutionLive(unittest.TestCase):
                         description=f"{toggle_name} restored",
                     )
 
-                # Exercise Step Over, Step Instruction (stepi), and Step Over Instruction (nexti)
+                # Exercise Step Over, Step Instruction (stepi), and Step Over Instruction (nexti) with live $pc checks
+                from e2e.test_gui_debugger_edge_cases import _read_live_pc_hex, verify_ip_changed
+
+                pc_before_over = _read_live_pc_hex(session.frame)
+                self.assertRegex(pc_before_over, HEX_ADDR_RE)
+
                 invoke_action(step_over)
-                time.sleep(0.3)
+                time.sleep(0.35)
+                wait_for(
+                    lambda: is_enabled(step_over),
+                    timeout=8.0,
+                    interval=0.1,
+                    description="Step Over completed (paused)",
+                )
+                pc_after_over = _read_live_pc_hex(session.frame)
+                verify_ip_changed(pc_before_over, pc_after_over)
+
                 stepi = find_first(step_into, role="menu item", name="Step Instruction (stepi)", max_depth=4)
                 nexti = find_first(
                     step_into, role="menu item", name_regex=r"^Step Over Instruction \(nexti\)", max_depth=4
                 )
                 self.assertIsNotNone(stepi)
                 self.assertIsNotNone(nexti)
+
                 invoke_action(stepi)
-                time.sleep(0.3)
+                time.sleep(0.35)
+                wait_for(
+                    lambda: is_enabled(step_over),
+                    timeout=8.0,
+                    interval=0.1,
+                    description="stepi completed (paused)",
+                )
+                pc_after_stepi = _read_live_pc_hex(session.frame)
+                verify_ip_changed(pc_after_over, pc_after_stepi)
+
                 invoke_action(nexti)
-                time.sleep(0.3)
+                time.sleep(0.35)
+                wait_for(
+                    lambda: is_enabled(step_over),
+                    timeout=8.0,
+                    interval=0.1,
+                    description="nexti completed (paused)",
+                )
+                pc_after_nexti = _read_live_pc_hex(session.frame)
+                verify_ip_changed(pc_after_stepi, pc_after_nexti)
             finally:
                 _stop_session_if_active(session.frame)
 
