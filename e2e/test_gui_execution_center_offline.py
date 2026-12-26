@@ -17,6 +17,8 @@ from e2e.test_gui_execution_center import (  # noqa: E402
     format_ecc_coverage_report,
     parse_gdb_breakpoint_enabled,
     parse_gdb_signal_disposition,
+    parse_per_rank_pc,
+    parse_timepoint_elapsed_metrics,
 )
 
 
@@ -181,6 +183,58 @@ class TestGuiExecutionCenterOffline(unittest.TestCase):
         self.assertIs(parse_gdb_breakpoint_enabled(bp_on, "main"), True)
         self.assertIs(parse_gdb_breakpoint_enabled(bp_off, "main"), False)
         self.assertIsNone(parse_gdb_breakpoint_enabled("No breakpoints.", "main"))
+
+        # Multi-rank prefixed GDB console output (latest entry wins)
+        prefixed_sig = (
+            "[Rank 0] Signal        Stop\tPrint\tPass to program\tDescription\n"
+            "[Rank 0] SIGUSR1       Yes\tYes\tNo\t\tUser defined signal 1\n"
+        )
+        self.assertEqual(
+            parse_gdb_signal_disposition(prefixed_sig, "SIGUSR1"),
+            {"stop": True, "print": True, "pass": False},
+        )
+        prefixed_bp = (
+            "[Rank 0] 1       breakpoint     keep y   0x0000000000401200 in main at mpi_halo.c:31\n"
+            "[Rank 0] 1       breakpoint     keep n   0x0000000000401200 in main at mpi_halo.c:31\n"
+        )
+        self.assertIs(parse_gdb_breakpoint_enabled(prefixed_bp, "main"), False)
+
+    def test_parse_timepoint_elapsed_metrics_and_per_rank_pc(self) -> None:
+        summary = "Samples: 2 \u00b7 Avg: 1.45 ms \u00b7 Min: 1.10 ms \u00b7 Max: 1.80 ms \u00b7 Skew: 24.1%"
+        cells = ["0", "1.10", "1.10", "1.10", "1.10", "1", "0.42 ms", "185 us", "0.002 s"]
+        parsed = parse_timepoint_elapsed_metrics(summary, cells)
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        self.assertEqual(parsed["samples"], 2)
+        self.assertAlmostEqual(parsed["avg_ms"], 1.45, places=3)
+        self.assertAlmostEqual(parsed["min_ms"], 1.10, places=3)
+        self.assertAlmostEqual(parsed["max_ms"], 1.80, places=3)
+        self.assertAlmostEqual(parsed["skew_pct"], 24.1, places=2)
+        self.assertEqual(len(parsed["cell_durations_ms"]), 3)
+        self.assertAlmostEqual(parsed["cell_durations_ms"][0], 0.42, places=3)
+        self.assertAlmostEqual(parsed["cell_durations_ms"][1], 0.185, places=4)
+        self.assertAlmostEqual(parsed["cell_durations_ms"][2], 2.0, places=3)
+
+        # Cell-only fallback when summary label has not refreshed yet
+        cell_only = parse_timepoint_elapsed_metrics("No timing samples recorded yet.", ["12:00:01.000", "0", "T0 -> T1", "3.50 ms"])
+        self.assertIsNotNone(cell_only)
+        assert cell_only is not None
+        self.assertGreaterEqual(cell_only["samples"], 1)
+        self.assertAlmostEqual(cell_only["avg_ms"], 3.50, places=3)
+
+        # Empty / zero samples must return None
+        self.assertIsNone(parse_timepoint_elapsed_metrics("No timing samples recorded yet.", []))
+        self.assertIsNone(parse_timepoint_elapsed_metrics("", ["Rank", "Last (ms)", "LOG"]))
+
+        # Per-rank $pc parser returns latest hex PC for each MPI rank
+        gdb_pcs = (
+            "[Rank 0] $1 = 0x401200\n"
+            "[Rank 1] $1 = 0x401200\n"
+            "[Rank 0] $2 = 0x401218\n"
+            "[Rank 1] $2 = 0x401200\n"
+        )
+        self.assertEqual(parse_per_rank_pc(gdb_pcs), {0: "0x401218", 1: "0x401200"})
+        self.assertEqual(parse_per_rank_pc("no rank pc output"), {})
 
 
 if __name__ == "__main__":
