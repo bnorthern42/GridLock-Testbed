@@ -857,6 +857,25 @@ flowchart TD
 
 </details>
 
+<details>
+<summary><strong>41. <code>test_gui_threading_and_locks.py</code> - OpenMP Inspector (.omp_data_* Unpacking &amp; Affinity) + <code>libgridlock_pthread.so</code> AB-BA Lock Tracing</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_threading_and_locks_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_threading_and_locks.py
+```
+
+```mermaid
+flowchart TD
+    O["Pause temp copy of hpc_c_omp_parallel (OMP_NUM_THREADS=4) inside #pragma omp parallel"] --> OI["OpenMP Inspector: assert active region, >=2 worker threads & CPU/NUMA affinity table"]
+    OI --> OV["Variables dock: assert shared/private OpenMP variables unpacked (not hidden in opaque .omp_data_*)"]
+    OV --> H["Pause 2-rank x 4-thread hpc_c_hybrid_stencil inside #pragma omp parallel for -> assert region, affinity & unpacked vars"]
+    H --> P["Discover libgridlock_pthread.so -> compile disposable AB-BA C pthread helper -> toggle LD_PRELOAD tracing via Command Palette"]
+    P --> L["Pause at pthread_abba_checkpoint -> verify OS Threads & Locks live threads, >=2 Mutex rows & AB-BA Lock-Order Inversion banner"]
+```
+
+</details>
+
 ## 4. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
 
 Full WebDriver/Appium headless Wayland E2E scaffold for `selenium-webdriver-at-spi` and `kwin_wayland`. See [selenium_atspi/README.md](selenium_atspi/README.md).
