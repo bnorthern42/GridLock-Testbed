@@ -13,6 +13,7 @@ from pathlib import Path
 HARNESS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = HARNESS_DIR.parents[1]
 
+
 _SPEC = importlib.util.spec_from_file_location(
     "gridlock_atspi_selectors", HARNESS_DIR / "selectors.py"
 )
@@ -25,7 +26,9 @@ resolve_fixture_path = _SELECTORS_MOD.resolve_fixture_path
 
 
 class TestHarnessContract(unittest.TestCase):
-    """Validates selector invariants, upstream GridLock objectName alignment, and fixture paths."""
+    """Validates selector invariants, upstream GridLock objectName alignment, and
+    fixture paths.
+    """
 
     def test_all_selectors_are_valid_object_names(self) -> None:
         ident_re = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -49,7 +52,9 @@ class TestHarnessContract(unittest.TestCase):
                 seen_ids[object_name] = qualified
 
     def test_all_selectors_exist_in_sibling_gridlock_ui_source(self) -> None:
-        """Cross-check every registered objectName against sibling ../Gridlock/src/ui/ to prevent selector drift."""
+        """Cross-check every registered objectName against sibling
+        ../Gridlock/src/ui/ to prevent selector drift.
+        """
         sibling_ui: Path | None = None
         for sibling_name in ("Gridlock", "GridLock"):
             cand = (REPO_ROOT.parent / sibling_name / "src" / "ui").resolve()
@@ -92,7 +97,9 @@ class TestHarnessContract(unittest.TestCase):
         )
 
     def test_smoke_gui_selector_lookups_match_registry_keys(self) -> None:
-        """Ensure every GROUP['key'] reference in test_smoke_gui.py resolves in selectors.py."""
+        """Ensure every GROUP['key'] reference in test_smoke_gui.py resolves in
+        selectors.py.
+        """
         smoke_src = (HARNESS_DIR / "test_smoke_gui.py").read_text(encoding="utf-8")
         group_map = {
             "MAIN_WINDOW": _SELECTORS_MOD.MAIN_WINDOW,

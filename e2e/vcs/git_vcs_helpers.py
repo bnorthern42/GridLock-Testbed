@@ -30,6 +30,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     resolve_gridlock_bin,
 )
 
+
 DIALOG_ROLES: tuple[str, ...] = ("dialog", "alert", "frame", "window")
 
 EXPECTED_GIT_TABS: tuple[str, ...] = (
@@ -81,6 +82,7 @@ MULTI_HUNK_BASE_C = (
     "}\n"
 )
 
+
 def _run_git(repo: Path, args: list[str]) -> str:
     env = {**os.environ, "GIT_PAGER": "cat", "CI": "true"}
     proc = subprocess.run(
@@ -94,8 +96,11 @@ def _run_git(repo: Path, args: list[str]) -> str:
     )
     return proc.stdout.strip()
 
+
 def create_temp_git_repo(tmp_dir: str | Path) -> dict[str, Any]:
-    """Create a disposable Git repo on 'main' with 3+ commits, unstaged/staged/untracked files, and 1 stash."""
+    """Create a disposable Git repo on 'main' with 3+ commits,
+    unstaged/staged/untracked files, and 1 stash.
+    """
     root = Path(tmp_dir).resolve()
     repo = root / "temp_repo"
     repo.mkdir(parents=True, exist_ok=True)
@@ -131,7 +136,8 @@ def create_temp_git_repo(tmp_dir: str | Path) -> dict[str, Any]:
     staged_sample.write_text("int staged_val(void) { return 777; }\n", encoding="utf-8")
     _run_git(repo, ["add", "staged_sample.c"])
 
-    # Seed 2 unstaged modifications ( M README.md,  M multi_hunk.c with 2 separated hunks)
+    # Seed 2 unstaged modifications ( M README.md,  M multi_hunk.c with 2
+    # separated hunks)
     readme.write_text("# Temp Repo\n\nInitial line.\nUnstaged change for E2E.\n", encoding="utf-8")
     multi_hunk.write_text(
         MULTI_HUNK_BASE_C.replace("return a + 1;", "return a + 101;").replace("return b * 2;", "return b * 202;"),
@@ -153,8 +159,14 @@ def create_temp_git_repo(tmp_dir: str | Path) -> dict[str, Any]:
         "untracked": untracked,
     }
 
-def verify_git_status_label(status_bar: Any, expected_branch: str = "main") -> str:
-    """Verify the status bar displays 'GIT: <expected_branch>' (allowing dirty marker '*')."""
+
+def verify_git_status_label(
+    status_bar: Any,
+    expected_branch: str = "main",
+) -> str:
+    """Verify the status bar displays 'GIT: <expected_branch>' (allowing dirty
+    marker '*').
+    """
     if status_bar is None:
         raise AssertionError("Status bar node is None")
     pattern = re.compile(rf"^GIT:\s*{re.escape(expected_branch)}(\b|\*|$)")
@@ -166,8 +178,15 @@ def verify_git_status_label(status_bar: Any, expected_branch: str = "main") -> s
         f"Status bar missing 'GIT: {expected_branch}' label (seen: {[t for t in labels if t]})"
     )
 
-def validate_git_split_tabs(tab_names: Sequence[str], *, allow_maintenance: bool = True) -> dict[str, Any]:
-    """Validate that the Git dock exposes the focused split tabs and no legacy combined tabs."""
+
+def validate_git_split_tabs(
+    tab_names: Sequence[str],
+    *,
+    allow_maintenance: bool = True,
+) -> dict[str, Any]:
+    """Validate that the Git dock exposes the focused split tabs and no legacy
+    combined tabs.
+    """
     cleaned = [str(t or "").strip() for t in tab_names if str(t or "").strip()]
     lower_set = {t.lower() for t in cleaned}
 
@@ -188,8 +207,11 @@ def validate_git_split_tabs(tab_names: Sequence[str], *, allow_maintenance: bool
         "has_maintenance_tab": has_maint,
     }
 
+
 def verify_no_corner_wide_buttons(tab_bar_region: Any) -> None:
-    """Assert Patches & Email... and Plumbing... are not pinned directly as showing buttons in the tab corner."""
+    """Assert Patches & Email... and Plumbing... are not pinned directly as
+    showing buttons in the tab corner.
+    """
     if tab_bar_region is None:
         raise AssertionError("Tab bar region node is None")
     for node in find_all(tab_bar_region, max_depth=4):
@@ -205,8 +227,11 @@ def verify_no_corner_wide_buttons(tab_bar_region: Any) -> None:
                 f"Wide action button {nm!r} must not be pinned directly in the Git tab-bar corner"
             )
 
+
 def verify_bisect_inactive_not_in_graph(graph_panel: Any) -> None:
-    """Assert Bisect control bar is not showing inside Graph when bisect is inactive."""
+    """Assert Bisect control bar is not showing inside Graph when bisect is
+    inactive.
+    """
     if graph_panel is None:
         raise AssertionError("Graph panel node is None")
     for node in find_all(graph_panel, max_depth=12):
@@ -222,13 +247,16 @@ def verify_bisect_inactive_not_in_graph(graph_panel: Any) -> None:
                 f"Bisect control {nm!r} ({role}) must not be showing inside Graph when bisect is inactive"
             )
 
+
 def verify_refresh_preserves_selection_and_diff(
     before_path: str,
     after_path: str,
     diff_text: str,
     expected_diff_token: str,
 ) -> None:
-    """Verify selected filePath and populated diff text survive Changes table refresh intact."""
+    """Verify selected filePath and populated diff text survive Changes table
+    refresh intact.
+    """
     before = str(before_path or "").strip()
     after = str(after_path or "").strip()
     if not before:
@@ -244,6 +272,7 @@ def verify_refresh_preserves_selection_and_diff(
             f"Diff preview after refresh missing expected token {expected_diff_token!r} "
             f"(sample: {diff_text[:160]!r})"
         )
+
 
 def format_git_layout_matrix_table(rows: Sequence[Mapping[str, Any]]) -> str:
     """Render a compact docked Git layout matrix table for test logs and reports."""
@@ -267,6 +296,7 @@ def format_git_layout_matrix_table(rows: Sequence[Mapping[str, Any]]) -> str:
         lines.append(" | ".join(f"{str(r.get(key_map[c], '-')):<{widths[c]}}" for c in cols))
     return "\n".join(lines)
 
+
 def _read_text_node(node: Any, max_chars: int = 8000) -> str:
     try:
         ti = node.queryText()
@@ -277,8 +307,11 @@ def _read_text_node(node: Any, max_chars: int = 8000) -> str:
     except Exception:
         return ""
 
+
 def verify_plumbing_output(container: Any, expected_token: str) -> str:
-    """Verify expected_token appears in the Git plumbing command output text or cells."""
+    """Verify expected_token appears in the Git plumbing command output text or
+    cells.
+    """
     if container is None:
         raise AssertionError("Plumbing container is None")
 
@@ -298,7 +331,11 @@ def verify_plumbing_output(container: Any, expected_token: str) -> str:
         f"Expected token '{expected_token}' not found in Git plumbing output (samples: {[s[:80] for s in seen[:3]]})"
     )
 
-def _trigger_vcs_menu_subprocess(target_pid: int, item_name: str) -> subprocess.Popen[str]:
+
+def _trigger_vcs_menu_subprocess(
+    target_pid: int,
+    item_name: str,
+) -> subprocess.Popen[str]:
     snippet = (
         "import sys, pyatspi; "
         "from e2e.pyatspi_smoke import _poll_gridlock_app; "
@@ -318,7 +355,13 @@ def _trigger_vcs_menu_subprocess(target_pid: int, item_name: str) -> subprocess.
         shell=False,
     )
 
-def _wait_dialog(app_node: Any, main_frame: Any, title_substring: str, timeout: float = 6.0) -> Any:
+
+def _wait_dialog(
+    app_node: Any,
+    main_frame: Any,
+    title_substring: str,
+    timeout: float = 6.0,
+) -> Any:
     return wait_for(
         lambda: next(
             (
@@ -335,7 +378,13 @@ def _wait_dialog(app_node: Any, main_frame: Any, title_substring: str, timeout: 
         description=f"dialog matching '{title_substring}'",
     )
 
-def _wait_dialog_gone(app_node: Any, main_frame: Any, title_substring: str, timeout: float = 4.0) -> None:
+
+def _wait_dialog_gone(
+    app_node: Any,
+    main_frame: Any,
+    title_substring: str,
+    timeout: float = 4.0,
+) -> None:
     wait_for(
         lambda: all(
             title_substring.lower() not in _safe_node_name(w).lower()
@@ -347,6 +396,7 @@ def _wait_dialog_gone(app_node: Any, main_frame: Any, title_substring: str, time
         description=f"dialog '{title_substring}' closed",
     )
 
+
 def _finish_helper(proc: subprocess.Popen[str]) -> None:
     try:
         proc.wait(timeout=3.0)
@@ -354,9 +404,11 @@ def _finish_helper(proc: subprocess.Popen[str]) -> None:
         proc.kill()
         proc.wait(timeout=2.0)
 
+
 def _is_showing(node: Any) -> bool:
     states = get_state_names(node)
     return "visible" in states and "showing" in states
+
 
 def _find_git_tab_list(frame: Any) -> Any:
     """Locate the QTabWidget/page tab list hosting the split Git workflow tabs."""
@@ -372,8 +424,11 @@ def _find_git_tab_list(frame: Any) -> Any:
 
     return wait_for(_probe, timeout=6.0, interval=0.15, description="Git workflow tabs page tab list")
 
+
 def _select_git_tab(frame: Any, tab_name: str) -> Any:
-    """Select one of the split Git tabs and return its active showing page panel inside QTabWidget."""
+    """Select one of the split Git tabs and return its active showing page panel
+    inside QTabWidget.
+    """
     tab_list = _find_git_tab_list(frame)
     tab = find_first(tab_list, role="page tab", name=tab_name, max_depth=2)
     if tab is None:
@@ -386,6 +441,7 @@ def _select_git_tab(frame: Any, tab_name: str) -> Any:
             try:
                 invoke_action(tab)
             except Exception:
+                # Best-effort AT-SPI2/UI probe; continue on transient error.
                 pass
         states = get_state_names(tab)
         if "selected" in states:
@@ -396,13 +452,15 @@ def _select_git_tab(frame: Any, tab_name: str) -> Any:
             if sel is not None and idx >= 0:
                 sel.selectChild(idx)
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
         return "selected" in get_state_names(tab)
 
     wait_for(_activate_and_check, timeout=5.0, interval=0.15, description=f"Git tab {tab_name!r} selected")
     time.sleep(0.25)
 
-    # QTabWidget exposes pages under a sibling 'layered pane' (QStackedWidget) where only the active page is showing.
+    # QTabWidget exposes pages under a sibling 'layered pane' (QStackedWidget)
+    # where only the active page is showing.
     dock_container = _find_git_dock_container(tab_list)
     layered = find_first(dock_container, role="layered pane", max_depth=2)
     if layered is not None:
@@ -415,16 +473,23 @@ def _select_git_tab(frame: Any, tab_name: str) -> Any:
             if 0 <= idx < len(pages):
                 return pages[idx]
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     return dock_container
 
+
 def _find_git_dock_container(tab_list: Any) -> Any:
-    """Return the QTabWidget / GitDockWidget container enclosing the Git workflow tab list."""
+    """Return the QTabWidget / GitDockWidget container enclosing the Git workflow
+    tab list.
+    """
     parent = getattr(tab_list, "parent", None)
     return parent if parent is not None else tab_list
 
+
 def _get_selected_changes_filepath(table_node: Any) -> str:
-    """Return the file path text of the currently selected row in 'Git changed files table'."""
+    """Return the file path text of the currently selected row in 'Git changed
+    files table'.
+    """
     try:
         ti = table_node.queryTable()
         sel_rows = list(ti.getSelectedRows())
@@ -434,6 +499,7 @@ def _get_selected_changes_filepath(table_node: Any) -> str:
             if cell is not None:
                 return _safe_node_name(cell).strip() or _read_text_node(cell, max_chars=256).strip()
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     # Fallback: check cell states for selected/focused
     cells = find_all(table_node, role="table cell", max_depth=3)
@@ -444,8 +510,11 @@ def _get_selected_changes_filepath(table_node: Any) -> str:
                 return _safe_node_name(cells[row_start + 2]).strip()
     return ""
 
+
 def _click_changes_row(table_node: Any, filename: str) -> int:
-    """Select and click the row for filename inside 'Git changed files table', returning row index."""
+    """Select and click the row for filename inside 'Git changed files table',
+    returning row index.
+    """
     ti = table_node.queryTable()
     target_row = -1
     for r in range(int(ti.nRows)):
@@ -461,6 +530,7 @@ def _click_changes_row(table_node: Any, filename: str) -> int:
             ti.removeRowSelection(sr)
         ti.addRowSelection(target_row)
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
 
     xdotool = shutil.which("xdotool")
@@ -474,6 +544,7 @@ def _click_changes_row(table_node: Any, filename: str) -> int:
             subprocess.run([xdotool, "mousemove", str(cx), str(cy), "click", "1"], check=False, timeout=5)
     time.sleep(0.35)
     return target_row
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

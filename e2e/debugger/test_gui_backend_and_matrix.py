@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for build/matrix/ runtime binaries and GDB/MI vs LLDB-DAP parity."""
+"""Live pyatspi GUI tests for build/matrix/ runtime binaries and GDB/MI vs
+LLDB-DAP parity.
+"""
 
 from __future__ import annotations
 
@@ -19,9 +21,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -29,60 +31,63 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
+from e2e.debugger.backend_matrix_helpers import (  # noqa: E402, F401
+    _call_stack_non_empty,
+    _count_new_orphans,
+    _count_register_hex_cells,
+    _dismiss_dialog,
+    _find_app_dialogs,
+    _find_debugger_engine_combo,
+    _find_disasm_hex,
+    _finish_helper,
+    _is_executable_file,
+    _is_mpi_matrix_target,
+    _live_prereqs,
+    _read_call_stack_thread_labels,
+    _read_current_pc,
+    _read_register_cells,
+    _read_variable_cells,
+    _safe_role_name,
+    _select_preferences_category,
+    _snapshot_debugger_pids,
+    _stop_if_active,
+    _trigger_menu_subprocess,
+    ALL_DEBUGGER_COMMS,
+    assert_expected_debugger_backend,
+    assert_pc_changed,
+    build_parity_targets,
+    count_live_threads_from_labels,
+    detect_lldb_dap,
+    discover_matrix_targets,
+    EXPECTED_BACKEND_COMMS,
+    EXPECTED_MATRIX_PROFILES,
+    extract_pc_from_register_cells,
+    find_descendant_process_comms,
+    format_matrix_parity_table,
+    HEX_ADDR_RE,
+    NON_EXECUTABLE_SUFFIXES,
+    ORPHAN_COMM_NAMES,
+    PC_REGISTER_NAMES,
+    resolve_required_lldb_dap,
+    should_require_lldb_dap,
+    THREAD_ID_RE,
+    verify_cpp23_stl_inspection,
+    write_backend_config,
+)
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
 )
 
-from e2e.debugger.backend_matrix_helpers import (  # noqa: E402, F401
-    _safe_role_name,
-    HEX_ADDR_RE,
-    EXPECTED_MATRIX_PROFILES,
-    ORPHAN_COMM_NAMES,
-    EXPECTED_BACKEND_COMMS,
-    ALL_DEBUGGER_COMMS,
-    PC_REGISTER_NAMES,
-    THREAD_ID_RE,
-    NON_EXECUTABLE_SUFFIXES,
-    _is_executable_file,
-    _is_mpi_matrix_target,
-    discover_matrix_targets,
-    detect_lldb_dap,
-    should_require_lldb_dap,
-    resolve_required_lldb_dap,
-    build_parity_targets,
-    write_backend_config,
-    find_descendant_process_comms,
-    assert_expected_debugger_backend,
-    extract_pc_from_register_cells,
-    assert_pc_changed,
-    count_live_threads_from_labels,
-    verify_cpp23_stl_inspection,
-    format_matrix_parity_table,
-    _snapshot_debugger_pids,
-    _count_new_orphans,
-    _find_disasm_hex,
-    _read_register_cells,
-    _count_register_hex_cells,
-    _read_current_pc,
-    _read_call_stack_thread_labels,
-    _read_variable_cells,
-    _select_preferences_category,
-    _find_debugger_engine_combo,
-    _call_stack_non_empty,
-    _stop_if_active,
-    _trigger_menu_subprocess,
-    _finish_helper,
-    _find_app_dialogs,
-    _dismiss_dialog,
-    _live_prereqs,
-)
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiBackendAndMatrixLive(unittest.TestCase):
-    """Live AT-SPI2 tests for build/matrix/ runtime profiles and GDB/MI vs LLDB-DAP parity."""
+    """Live AT-SPI2 tests for build/matrix/ runtime profiles and GDB/MI vs
+    LLDB-DAP parity.
+    """
 
     def _run_debug_smoke_pass(
         self,
@@ -159,7 +164,8 @@ class TestGuiBackendAndMatrixLive(unittest.TestCase):
                 self.assertIsNotNone(step_over)
                 invoke_action(run_btn)
 
-                # Observe /proc descendants of session.proc.pid and strictly assert the active debugger binary.
+                # Observe /proc descendants of session.proc.pid and strictly
+                # assert the active debugger binary.
                 def _poll_debugger_descendants() -> list[tuple[int, str]] | None:
                     descs = find_descendant_process_comms(session.pid)
                     if any(comm.strip().lower() in ALL_DEBUGGER_COMMS for _, comm in descs):
@@ -183,7 +189,8 @@ class TestGuiBackendAndMatrixLive(unittest.TestCase):
                 )
                 row["stopped"] = True
 
-                # Re-verify /proc debugger binary while actively paused (guards against backend respawn).
+                # Re-verify /proc debugger binary while actively paused (guards
+                # against backend respawn).
                 paused_descs = find_descendant_process_comms(session.pid)
                 matched_paused = assert_expected_debugger_backend(paused_descs, backend)
                 row["proc"] = ",".join(sorted({comm for _, comm in matched_paused}))
@@ -228,8 +235,10 @@ class TestGuiBackendAndMatrixLive(unittest.TestCase):
                         2,
                         f"Expected >=2 live threads for {label} ({backend}), saw: {thread_labels}",
                     )
-                    # Lock sibling OpenMP threads during Step Over under GDB so another worker
-                    # thread does not immediately re-hit the shared entry breakpoint at the same PC.
+                    # Lock sibling OpenMP threads during Step Over under GDB so
+                    # another worker
+                    # thread does not immediately re-hit the shared entry
+                    # breakpoint at the same PC.
                     if do_step_over and backend == "gdb":
                         from e2e.debugger.test_gui_debugger_edge_cases import _send_gdb_cmd
 
@@ -390,7 +399,8 @@ class TestGuiBackendAndMatrixLive(unittest.TestCase):
         primary_bin = parity_targets[0]["path"]
 
         with tempfile.TemporaryDirectory(prefix="gridlock-parity-e2e-") as tmp:
-            # 1. Verify Edit -> Preferences... -> Debugger engine selector reflects canonical schema v1 config
+            # 1. Verify Edit -> Preferences... -> Debugger engine selector
+            # reflects canonical schema v1 config
             pref_cfg = Path(tmp) / "cfg_prefs"
             pref_ws = Path(tmp) / "ws_prefs"
             pref_ws.mkdir(parents=True, exist_ok=True)
@@ -460,12 +470,14 @@ class TestGuiBackendAndMatrixLive(unittest.TestCase):
                 else:
                     os.environ["QT_QPA_PLATFORM"] = prev_qpa
 
-            # 2. Run GDB/MI vs LLDB-DAP parity across c17_demo, cpp23_demo (STL/templates), and multi-threaded OpenMP
+            # 2. Run GDB/MI vs LLDB-DAP parity across c17_demo, cpp23_demo
+            # (STL/templates), and multi-threaded OpenMP
             for idx, spec in enumerate(parity_targets):
                 target_bin = spec["path"]
                 target_label = f"build/bin/{spec['name']}"
 
-                # GDB/MI pass (Breakpoints list commit + /proc gdb + Step Over $pc + threads/STL + zero orphans)
+                # GDB/MI pass (Breakpoints list commit + /proc gdb + Step Over
+                # $pc + threads/STL + zero orphans)
                 cfg_gdb = Path(tmp) / f"cfg_gdb_{idx}"
                 ws_gdb = Path(tmp) / f"ws_gdb_{idx}"
                 ws_gdb.mkdir(parents=True, exist_ok=True)
@@ -546,6 +558,7 @@ class TestGuiBackendAndMatrixLive(unittest.TestCase):
                 self.assertEqual(r["orphans"], 0, f"Orphan processes detected: {r}")
         if failures:
             self.fail("Backend parity failures:\n  - " + "\n  - ".join(failures))
+
 
 if __name__ == "__main__":
     unittest.main()

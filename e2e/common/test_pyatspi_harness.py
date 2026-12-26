@@ -1,4 +1,4 @@
-"""Offline behavioral unit tests for e2e/pyatspi_harness.py (no live display required)."""
+"""Offline behavioral unit tests for e2e/common/pyatspi_harness.py."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 E2E_DIR = Path(__file__).resolve().parents[1]
@@ -15,10 +16,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -152,7 +153,12 @@ class _MockNode:
 
 
 class _MockPopen:
-    def __init__(self, pid: int = 4242, stdout_text: str = "started\n", stderr_text: str = "") -> None:
+    def __init__(
+        self,
+        pid: int = 4242,
+        stdout_text: str = "started\n",
+        stderr_text: str = "",
+    ) -> None:
         self.pid = pid
         self._returncode: int | None = None
         self._stdout_text = stdout_text
@@ -181,7 +187,9 @@ class _MockPopen:
 
 
 class TestPyatspiHarness(unittest.TestCase):
-    """Validates lookup, waiting, AT-SPI2 interaction, state helpers, and GridLockSession lifecycle."""
+    """Validates lookup, waiting, AT-SPI2 interaction, state helpers, and
+    GridLockSession lifecycle.
+    """
 
     def _build_sample_tree(self) -> _MockNode:
         deep_item = _MockNode("Deep Leaf", "label")
@@ -214,7 +222,8 @@ class TestPyatspiHarness(unittest.TestCase):
         assert regex_match is not None
         self.assertEqual(regex_match.getRoleName(), "text")
 
-        # Deep Leaf sits at depth 3 (frame=0 -> Nested=1 -> Inner=2 -> Deep Leaf=3)
+        # Deep Leaf sits at depth 3 (frame=0 -> Nested=1 -> Inner=2 -> Deep
+        # Leaf=3)
         self.assertIsNone(find_first(frame, name="Deep Leaf", max_depth=2))
         self.assertIsNotNone(find_first(frame, name="Deep Leaf", max_depth=3))
 
@@ -222,7 +231,7 @@ class TestPyatspiHarness(unittest.TestCase):
         attempts = {"count": 0}
         target = _MockNode("Breakpoints", "panel")
 
-        def _probe():
+        def _probe() -> _MockNode | None:
             attempts["count"] += 1
             return target if attempts["count"] >= 3 else None
 
@@ -273,7 +282,12 @@ class TestPyatspiHarness(unittest.TestCase):
 
     def test_state_helpers_handle_gi_enum_value_nick_and_value_name(self) -> None:
         class _GiStateEnum:
-            def __init__(self, numeric: str, value_nick: str | None = None, value_name: str | None = None) -> None:
+            def __init__(
+                self,
+                numeric: str,
+                value_nick: str | None = None,
+                value_name: str | None = None,
+            ) -> None:
                 self._numeric = numeric
                 if value_nick is not None:
                     self.value_nick = value_nick
@@ -317,7 +331,7 @@ class TestPyatspiHarness(unittest.TestCase):
 
         class _Registry:
             @staticmethod
-            def getDesktop(_idx: int):
+            def getDesktop(_idx: int) -> _MockNode:
                 return desktop
 
         class _MockPyatspi:
@@ -326,7 +340,7 @@ class TestPyatspiHarness(unittest.TestCase):
         fake_proc = _MockPopen(pid=4242, stdout_text="gridlock stdout\n", stderr_text="gridlock stderr\n")
         captured_popen_kwargs: dict[str, object] = {}
 
-        def _fake_popen(cmd, **kwargs):
+        def _fake_popen(cmd: list[str], **kwargs: Any) -> _MockPopen:
             captured_popen_kwargs["cmd"] = cmd
             captured_popen_kwargs["env"] = kwargs.get("env", {})
             captured_popen_kwargs["shell"] = kwargs.get("shell")
@@ -384,7 +398,7 @@ class TestPyatspiHarness(unittest.TestCase):
 
         class _Registry:
             @staticmethod
-            def getDesktop(_idx: int):
+            def getDesktop(_idx: int) -> _MockNode:
                 return desktop
 
         class _MockPyatspi:
@@ -393,7 +407,7 @@ class TestPyatspiHarness(unittest.TestCase):
         fake_proc = _MockPopen(pid=5151)
         captured: dict[str, object] = {}
 
-        def _fake_popen(cmd, **kwargs):
+        def _fake_popen(cmd: list[str], **kwargs: Any) -> _MockPopen:
             captured["cmd"] = cmd
             captured["cwd"] = kwargs.get("cwd")
             return fake_proc

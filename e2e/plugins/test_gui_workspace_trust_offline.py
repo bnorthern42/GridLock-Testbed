@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_workspace_trust.py (no display or GridLock binary required)."""
+"""Offline unit tests for e2e/test_gui_workspace_trust.py (no display or GridLock
+binary required).
+"""
 
 from __future__ import annotations
 
@@ -19,7 +21,9 @@ from e2e.plugins.test_gui_workspace_trust import (
 
 
 class TestGuiWorkspaceTrustOffline(unittest.TestCase):
-    """Verify precedence env builder, untrusted sentinel checker, trust TOML writer, and summary report."""
+    """Verify precedence env builder, untrusted sentinel checker, trust TOML
+    writer, and summary report.
+    """
 
     def test_build_precedence_env_sets_and_clears_config_vars_cleanly(self) -> None:
         base = {
@@ -111,7 +115,8 @@ class TestGuiWorkspaceTrustOffline(unittest.TestCase):
             self.assertTrue(clean_res["clean"], f"Expected clean global config: {clean_res}")
             self.assertEqual(clean_res["violations"], [])
 
-            # Injecting a forbidden programArgs key or sentinel must fail the audit.
+            # Injecting a forbidden programArgs key or sentinel must fail the
+            # audit.
             (cfg / "config.toml").write_text(
                 'schema_version = 1\n\n[project]\nprogramArgs = "--arg=NO_GLOBAL_LEAK_74"\n',
                 encoding="utf-8",

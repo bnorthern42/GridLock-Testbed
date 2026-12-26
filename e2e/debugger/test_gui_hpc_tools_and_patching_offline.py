@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_hpc_tools_and_patching.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_hpc_tools_and_patching.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -23,7 +25,9 @@ from e2e.debugger.test_gui_hpc_tools_and_patching import (  # noqa: E402
 
 
 class TestGuiHpcToolsAndPatchingOffline(unittest.TestCase):
-    """Covers Caliper fixture discovery, trace sanitization checks, and evaluator token verification."""
+    """Covers Caliper fixture discovery, trace sanitization checks, and evaluator
+    token verification.
+    """
 
     def test_find_caliper_fixtures_empty_and_populated(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-cali-disc-") as tmp:
@@ -41,7 +45,7 @@ class TestGuiHpcToolsAndPatchingOffline(unittest.TestCase):
             self.assertEqual(rels, ["hpc/caliper/matmul.cali", "top_level.cali"])
 
     def test_check_trace_sanitized_flags_user_home_and_accepts_redacted_trace(self) -> None:
-        leaked_path = "/" + "home" + "/alice/Projects/secret/main.c"
+        leaked_path = "/".join(["", "home", "alice", "Projects", "secret", "main.c"])
         dirty_trace = f'~"#0 main () at {leaked_path}:12\\n"\n'
         ok_dirty, leaks = check_trace_sanitized(dirty_trace)
         self.assertFalse(ok_dirty)

@@ -21,23 +21,27 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    _safe_node_role,
-    resolve_gridlock_bin,
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
 )
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+    _collect_container_item_texts,
+    _snapshot_child_pids,
+    detect_child_orphans,
+)
 from e2e.debugger.test_gui_mpi_diagnostics import (  # noqa: E402
     _add_breakpoint_via_dock,
     _clean_exit_session,
@@ -48,14 +52,15 @@ from e2e.editor.test_gui_search_and_palette import (  # noqa: E402
     _activate_search_everywhere_window,
     _find_showing_secondary_dialog,
 )
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _assert_frame_responsive,
-    _collect_container_item_texts,
-    _snapshot_child_pids,
-    detect_child_orphans,
+from e2e.plugins.test_gui_workspace_trust import (  # noqa: E402
+    write_trust_config,
 )
-from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
-from e2e.plugins.test_gui_workspace_trust import write_trust_config  # noqa: E402
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    _safe_node_role,
+    resolve_gridlock_bin,
+)
+
 
 STANDARD_PTHREAD_SYSTEM_PATHS: tuple[str, ...] = (
     "/usr/local/lib/gridlock/libgridlock_pthread.so",
@@ -89,7 +94,9 @@ def discover_pthread_library(
     env: Mapping[str, str] | None = None,
     gridlock_root: Path | None = None,
 ) -> Path | None:
-    """Locate a built libgridlock_pthread.so via GRIDLOCK_PTHREAD_SO or sibling GridLock build dirs."""
+    """Locate a built libgridlock_pthread.so via GRIDLOCK_PTHREAD_SO or sibling
+    GridLock build dirs.
+    """
     active_env = os.environ if env is None else env
     env_so = str(active_env.get("GRIDLOCK_PTHREAD_SO", "")).strip()
     if env_so:
@@ -209,7 +216,9 @@ def parse_openmp_inspector_state(
     tree_texts: Sequence[str],
     affinity_texts: Sequence[str],
 ) -> dict[str, Any]:
-    """Evaluate OpenMP Inspector region, worker thread, and CPU/NUMA affinity texts."""
+    """Evaluate OpenMP Inspector region, worker thread, and CPU/NUMA affinity
+    texts.
+    """
     cleaned_tree = [str(t).strip() for t in tree_texts if str(t).strip()]
     cleaned_aff = [str(t).strip() for t in affinity_texts if str(t).strip()]
 
@@ -334,7 +343,10 @@ def _compile_pthread_fixture(src_path: Path) -> Path:
     return bin_path
 
 
-def _assert_zero_thread_orphans(before_pids: dict[int, str], label: str) -> None:
+def _assert_zero_thread_orphans(
+    before_pids: dict[int, str],
+    label: str,
+) -> None:
     def _remaining() -> list[tuple[int, str]]:
         return [
             (pid, comm)
@@ -383,7 +395,9 @@ def _collect_showing_texts(root: Any, *, max_depth: int = 16) -> list[str]:
 
 
 def _find_openmp_inspector_root(frame: Any) -> Any:
-    """Locate the OpenMpInspectorWidget container via its unique 'Jump to Straggler Thread' button."""
+    """Locate the OpenMpInspectorWidget container via its unique 'Jump to
+    Straggler Thread' button.
+    """
     btn = wait_for(
         lambda: next(
             (
@@ -406,7 +420,9 @@ def _find_openmp_inspector_root(frame: Any) -> Any:
 
 
 def _find_os_threads_root(frame: Any) -> Any:
-    """Locate the OsThreadsView container via its unique 'Toggle pthread contention tracing' button."""
+    """Locate the OsThreadsView container via its unique 'Toggle pthread
+    contention tracing' button.
+    """
     btn = wait_for(
         lambda: next(
             (
@@ -457,8 +473,15 @@ def _select_inner_tab(container: Any, pattern: str, *, description: str) -> Any:
     return tab
 
 
-def _execute_palette_command(app: Any, frame: Any, pid: int, command_name: str) -> None:
-    """Open View -> Command Palette..., filter for exact command_name, and execute via Return."""
+def _execute_palette_command(
+    app: Any,
+    frame: Any,
+    pid: int,
+    command_name: str,
+) -> None:
+    """Open View -> Command Palette..., filter for exact command_name, and execute
+    via Return.
+    """
     xdotool = shutil.which("xdotool")
     if not xdotool:
         raise RuntimeError("xdotool is required to execute Command Palette action via Return")
@@ -576,7 +599,8 @@ class TestGuiThreadingAndLocksLive(unittest.TestCase):
                         _invoke_menu_item(session.frame, "Debug", "Run Target")
                         _wait_paused(session.frame, timeout=28.0)
 
-                        # 1. Inspect OpenMP Inspector: Teams & Barriers (region + worker threads)
+                        # 1. Inspect OpenMP Inspector: Teams & Barriers (region
+                        # + worker threads)
                         select_bottom_tab(session.frame, "OpenMP Inspector", timeout=6.0)
                         omp_root = _find_openmp_inspector_root(session.frame)
                         _select_inner_tab(omp_root, r"Teams.*Barriers", description="OpenMP Teams & Barriers tab")
@@ -595,7 +619,8 @@ class TestGuiThreadingAndLocksLive(unittest.TestCase):
                             description=f"OpenMP Inspector populated active region + >=2 threads for {label}",
                         )
 
-                        # 2. Inspect Variables dock and verify unpacked OpenMP region variables
+                        # 2. Inspect Variables dock and verify unpacked OpenMP
+                        # region variables
                         vars_tab = find_first(session.frame, role="page tab", name="Variables", max_depth=6)
                         if vars_tab is not None and "selected" not in get_state_names(vars_tab):
                             invoke_action(vars_tab)
@@ -623,7 +648,8 @@ class TestGuiThreadingAndLocksLive(unittest.TestCase):
                         self.assertTrue(var_parsed["all_expected_found"])
                         self.assertFalse(var_parsed["only_opaque_omp_data"])
 
-                        # 3. Switch to CPU & NUMA tab and assert live /proc affinity & CPU info
+                        # 3. Switch to CPU & NUMA tab and assert live /proc
+                        # affinity & CPU info
                         select_bottom_tab(session.frame, "OpenMP Inspector", timeout=6.0)
                         omp_root = _find_openmp_inspector_root(session.frame)
                         _select_inner_tab(omp_root, r"CPU.*NUMA", description="OpenMP CPU & NUMA tab")
@@ -664,7 +690,9 @@ class TestGuiThreadingAndLocksLive(unittest.TestCase):
             _assert_zero_thread_orphans(before_pids, label)
 
     def test_01_openmp_inspector_unpack_and_affinity_omp_parallel(self) -> None:
-        """Pause hpc_c_omp_parallel inside #pragma omp parallel; verify OpenMP Inspector, affinity, and unpacked vars."""
+        """Pause hpc_c_omp_parallel inside #pragma omp parallel; verify OpenMP
+        Inspector, affinity, and unpacked vars.
+        """
         omp_bin = REPO_ROOT / "build" / "bin" / "hpc_c_omp_parallel"
         if not omp_bin.is_file():
             self.skipTest(f"OpenMP fixture binary missing: {omp_bin}")
@@ -678,7 +706,9 @@ class TestGuiThreadingAndLocksLive(unittest.TestCase):
         )
 
     def test_02_openmp_inspector_hybrid_mpi_stencil(self) -> None:
-        """Pause hpc_c_hybrid_stencil (2 MPI ranks x 4 OMP threads) inside #pragma omp parallel for."""
+        """Pause hpc_c_hybrid_stencil (2 MPI ranks x 4 OMP threads) inside #pragma
+        omp parallel for.
+        """
         hybrid_bin = REPO_ROOT / "build" / "bin" / "hpc_c_hybrid_stencil"
         if not hybrid_bin.is_file():
             self.skipTest(f"Hybrid MPI+OpenMP fixture binary missing: {hybrid_bin}")
@@ -733,7 +763,8 @@ class TestGuiThreadingAndLocksLive(unittest.TestCase):
                     try:
                         _assert_frame_responsive(session.frame)
 
-                        # 1. Enable pthread LD_PRELOAD tracing via Command Palette action
+                        # 1. Enable pthread LD_PRELOAD tracing via Command
+                        # Palette action
                         _execute_palette_command(
                             session.app,
                             session.frame,
@@ -749,7 +780,8 @@ class TestGuiThreadingAndLocksLive(unittest.TestCase):
                             description="settings.toml updated with enablePthreadTracing = true",
                         )
 
-                        # Verify OS Threads & Locks toggle button reflects enabled state (Qt strips '&' -> 'OS Threads Locks')
+                        # Verify OS Threads & Locks toggle button reflects
+                        # enabled state (Qt strips '&' -> 'OS Threads Locks')
                         select_bottom_tab(session.frame, "OS Threads Locks", timeout=6.0)
                         os_root = _find_os_threads_root(session.frame)
                         toggle_btn = wait_for(
@@ -775,12 +807,14 @@ class TestGuiThreadingAndLocksLive(unittest.TestCase):
                             f"Expected Trace Pthreads button checked after palette toggle, states={get_state_names(toggle_btn)}",
                         )
 
-                        # 2. Break at pthread_abba_checkpoint after AB, contend, and BA workers complete
+                        # 2. Break at pthread_abba_checkpoint after AB,
+                        # contend, and BA workers complete
                         _add_breakpoint_via_dock(session.frame, "pthread_abba_checkpoint")
                         _invoke_menu_item(session.frame, "Debug", "Run Target")
                         _wait_paused(session.frame, timeout=24.0)
 
-                        # 3. Inspect OS Threads & Locks: live/traced threads, mutex rows, and AB-BA warning
+                        # 3. Inspect OS Threads & Locks: live/traced threads,
+                        # mutex rows, and AB-BA warning
                         select_bottom_tab(session.frame, "OS Threads Locks", timeout=6.0)
                         os_root = _find_os_threads_root(session.frame)
                         refresh_btn = next(
@@ -801,6 +835,8 @@ class TestGuiThreadingAndLocksLive(unittest.TestCase):
                                 try:
                                     invoke_action(refresh_btn)
                                 except Exception:
+                                    # Best-effort AT-SPI2/UI probe; continue on
+                                    # transient error.
                                     pass
                             lbls = [
                                 _safe_node_name(n).strip()
@@ -833,7 +869,8 @@ class TestGuiThreadingAndLocksLive(unittest.TestCase):
                             description="OS Threads & Locks populated threads, locks, and AB-BA warning banner",
                         )
 
-                        # Switch to Mutexes & Condvars inner tab and assert Mutex rows populate
+                        # Switch to Mutexes & Condvars inner tab and assert
+                        # Mutex rows populate
                         _select_inner_tab(os_root, r"Mutexes.*Condvars", description="OS Threads Mutexes & Condvars tab")
 
                         def _locks_table_ready() -> list[str] | None:

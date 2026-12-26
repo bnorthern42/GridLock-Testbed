@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for GridLock Tree-sitter polyglot editing, AST outline, folding, and config toggles."""
+"""Live pyatspi GUI tests for GridLock Tree-sitter polyglot editing, AST outline,
+folding, and config toggles.
+"""
 
 from __future__ import annotations
 
@@ -17,26 +19,22 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
+    _find_x11_window_id,
+    _resize_x11_window,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_children,
-    _safe_node_name,
-    _safe_node_role,
-    resolve_gridlock_bin,
-)
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
-    _find_x11_window_id,
-    _resize_x11_window,
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
 )
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
@@ -44,6 +42,13 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
     _open_menu_dialog,
 )
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_children,
+    _safe_node_name,
+    _safe_node_role,
+    resolve_gridlock_bin,
+)
+
 
 REQUIRED_LANGUAGES: tuple[str, ...] = (
     "c",
@@ -120,7 +125,9 @@ def write_treesitter_config(
     injections: bool = True,
     folds: bool = True,
 ) -> Path:
-    """Atomically emit a canonical schema_version = 1 GridLock config.toml with [treesitter] sections."""
+    """Atomically emit a canonical schema_version = 1 GridLock config.toml with
+    [treesitter] sections.
+    """
     p = Path(path).resolve()
     target = p if p.suffix.lower() == ".toml" else (p / "config.toml")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -166,7 +173,9 @@ def generate_oversized_source(
     *,
     filename: str = "oversized_stress.c",
 ) -> Path:
-    """Generate a syntactically valid C source file strictly larger than size_kb kilobytes."""
+    """Generate a syntactically valid C source file strictly larger than size_kb
+    kilobytes.
+    """
     out_dir = Path(tmp_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     target_bytes = max(1, int(size_kb)) * 1024 + 4096
@@ -198,7 +207,9 @@ def analyze_editor_color_diversity(
     png_path: Path,
     crop_box: tuple[int, int, int, int] | None = None,
 ) -> dict[str, Any] | None:
-    """Measure quantized foreground RGB color diversity inside a captured editor PNG."""
+    """Measure quantized foreground RGB color diversity inside a captured editor
+    PNG.
+    """
     if not png_path.is_file():
         return None
     try:
@@ -220,14 +231,16 @@ def analyze_editor_color_diversity(
             w, h = img.size
             if w <= 0 or h <= 0:
                 return None
-            # Use Pillow's C-accelerated getcolors() to inspect every pixel without missing 1px glyphs
+            # Use Pillow's C-accelerated getcolors() to inspect every pixel
+            # without missing 1px glyphs
             raw_colors = img.getcolors(maxcolors=max(65536, w * h + 1))
             if not raw_colors:
                 return None
             counts: dict[tuple[int, int, int], int] = {}
             total = 0
             for pix_count, (r, g, b) in raw_colors:
-                # 24-step quantization collapses anti-aliasing while preserving distinct syntax token hues
+                # 24-step quantization collapses anti-aliasing while preserving
+                # distinct syntax token hues
                 bucket = (r // 24, g // 24, b // 24)
                 counts[bucket] = counts.get(bucket, 0) + int(pix_count)
                 total += int(pix_count)
@@ -292,8 +305,13 @@ def _capture_x11_window(wid: str | None, out_png: Path) -> bool:
     return proc.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 0
 
 
-def _editor_crop_box_for_tab(frame: Any, tab_filename: str) -> tuple[int, int, int, int] | None:
-    """Compute window-relative crop rectangle for the active source editor viewport below its tab."""
+def _editor_crop_box_for_tab(
+    frame: Any,
+    tab_filename: str,
+) -> tuple[int, int, int, int] | None:
+    """Compute window-relative crop rectangle for the active source editor
+    viewport below its tab.
+    """
     try:
         fext = frame.queryComponent().getExtents(0)
     except Exception:
@@ -319,12 +337,18 @@ def _editor_crop_box_for_tab(frame: Any, tab_filename: str) -> tuple[int, int, i
             y1 = min(int(fext.height), max(y0 + 180, (int(tw_ext.y) + int(tw_ext.height)) - int(fext.y) - 16))
             return (x0, y0, min(x1, x0 + 620), min(y1, y0 + 380))
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     # Fallback to central editor region in standard 1440x900 layout
     return (360, 170, 960, 520)
 
 
-def _open_file_in_editor(session: GridLockSession, file_path: Path, *, timeout: float = 6.0) -> None:
+def _open_file_in_editor(
+    session: GridLockSession,
+    file_path: Path,
+    *,
+    timeout: float = 6.0,
+) -> None:
     dlg, helper = _open_menu_dialog(
         session.app,
         session.frame,
@@ -371,7 +395,9 @@ def _open_file_in_editor(session: GridLockSession, file_path: Path, *, timeout: 
     )
 
 
-def _open_command_palette(session: GridLockSession) -> tuple[Any, Any, Any, Any]:
+def _open_command_palette(
+    session: GridLockSession,
+) -> tuple[Any, Any, Any, Any]:
     mb = find_first(session.frame, role="menu bar", max_depth=3)
     if mb is None:
         raise AssertionError("Menu bar not found")
@@ -414,6 +440,7 @@ def _close_command_palette(session: GridLockSession, esc_btn: Any) -> None:
         ):
             invoke_action(esc_btn)
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     wait_for(
         lambda: all(
@@ -485,7 +512,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiTreesitterPolyglotLive(unittest.TestCase):
-    """Live AT-SPI2 tests for polyglot Tree-sitter editing, AST outline, folding, and TOML config toggles."""
+    """Live AT-SPI2 tests for polyglot Tree-sitter editing, AST outline, folding,
+    and TOML config toggles.
+    """
 
     _prev_qpa: str | None = None
     _rows: list[dict[str, Any]] = []
@@ -507,7 +536,9 @@ class TestGuiTreesitterPolyglotLive(unittest.TestCase):
             print(f"\n[treesitter_polyglot] Coverage Summary:\n{format_treesitter_report(cls._rows)}\n", flush=True)
 
     def test_01_polyglot_sources_highlight_ast_outline_folding_and_injections(self) -> None:
-        """Open C/C++/Fortran/ASM/Odin/Zig/Rust/data_doc + Markdown injection and verify highlight/AST/folding."""
+        """Open C/C++/Fortran/ASM/Odin/Zig/Rust/data_doc + Markdown injection and
+        verify highlight/AST/folding.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         discovered = discover_polyglot_source_files(REPO_ROOT)
@@ -528,14 +559,16 @@ class TestGuiTreesitterPolyglotLive(unittest.TestCase):
                 max_file_size_kb=1024,
             )
 
-            # Copy each representative file into the isolated temp workspace with a unique tab filename
+            # Copy each representative file into the isolated temp workspace
+            # with a unique tab filename
             copied: dict[str, Path] = {}
             for lang, src in discovered.items():
                 dst = ws_dir / f"{lang}_{src.name}"
                 shutil.copy2(src, dst)
                 copied[lang] = dst
 
-            # Synthetic Markdown file with fenced C injection + nested rainbow brackets
+            # Synthetic Markdown file with fenced C injection + nested rainbow
+            # brackets
             inj_md = ws_dir / "injections_rainbow.md"
             inj_md.write_text(
                 "# Injection & Rainbow Bracket Probe\n\n"
@@ -564,7 +597,8 @@ class TestGuiTreesitterPolyglotLive(unittest.TestCase):
                     _open_file_in_editor(sess, target_file)
                     time.sleep(0.25)
 
-                    # 1. Syntax highlighting color diversity check (when screenshot + PIL available)
+                    # 1. Syntax highlighting color diversity check (when
+                    # screenshot + PIL available)
                     shot_path = shot_dir / f"lang_{lang}.png"
                     if wid and _capture_x11_window(wid, shot_path):
                         cstats = analyze_editor_color_diversity(
@@ -587,7 +621,8 @@ class TestGuiTreesitterPolyglotLive(unittest.TestCase):
                         )
                     ast_label = f"{len(ast_syms)} syms"
 
-                    # 3. Code folding toggle (Fold All -> Unfold All) on foldable languages
+                    # 3. Code folding toggle (Fold All -> Unfold All) on
+                    # foldable languages
                     fold_label = "n/a"
                     if lang in _FOLDABLE_LANGUAGES:
                         self.assertTrue(_run_palette_command(sess, ">Editor: Fold All"))
@@ -633,7 +668,9 @@ class TestGuiTreesitterPolyglotLive(unittest.TestCase):
                 )
 
     def test_02_treesitter_live_toml_toggles_and_oversized_threshold(self) -> None:
-        """Verify live [treesitter] per-language disable, on_missing_grammar plain/fallback, and max_file_size_kb."""
+        """Verify live [treesitter] per-language disable, on_missing_grammar
+        plain/fallback, and max_file_size_kb.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         discovered = discover_polyglot_source_files(REPO_ROOT)
@@ -666,7 +703,8 @@ class TestGuiTreesitterPolyglotLive(unittest.TestCase):
                 _open_file_in_editor(sess, c_copy)
                 time.sleep(0.25)
 
-                # 1. Disable C grammar via [treesitter.languages.c] atomic TOML write
+                # 1. Disable C grammar via [treesitter.languages.c] atomic TOML
+                # write
                 write_treesitter_config(
                     cfg_file,
                     enabled=True,
@@ -682,7 +720,8 @@ class TestGuiTreesitterPolyglotLive(unittest.TestCase):
                 )
                 _assert_frame_responsive(sess.frame)
 
-                # 2. Toggle global treesitter disabled with on_missing_grammar = "fallback"
+                # 2. Toggle global treesitter disabled with on_missing_grammar
+                # = "fallback"
                 write_treesitter_config(
                     cfg_file,
                     enabled=False,
@@ -704,7 +743,8 @@ class TestGuiTreesitterPolyglotLive(unittest.TestCase):
                 time.sleep(0.5)
                 _assert_frame_responsive(sess.frame)
 
-                # 4. Re-enable Tree-sitter with low max_file_size_kb = 16 and open 36 KB synthetic C file
+                # 4. Re-enable Tree-sitter with low max_file_size_kb = 16 and
+                # open 36 KB synthetic C file
                 write_treesitter_config(
                     cfg_file,
                     enabled=True,

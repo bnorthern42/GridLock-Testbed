@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for XDG state/cache separation, stale cache pruning, and zero real ~/.config leaks."""
+"""Live pyatspi GUI tests for XDG state/cache separation, stale cache pruning, and
+zero real ~/.config leaks.
+"""
 
 from __future__ import annotations
 
@@ -17,15 +19,21 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_first,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_spin_value,
     wait_for,
 )
-from e2e.pyatspi_smoke import resolve_gridlock_bin  # noqa: E402
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+    _finish_helper,
+    _trigger_menu_subprocess,
+    find_visible_dialog,
+)
 from e2e.debugger.test_gui_debugger_edge_cases import (  # noqa: E402
     _send_gdb_cmd,
     _wait_for_stopped,
@@ -34,24 +42,24 @@ from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
     _add_function_breakpoint,
     _stop_session_if_active,
 )
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _assert_frame_responsive,
-    _finish_helper,
-    _trigger_menu_subprocess,
-    find_visible_dialog,
+from e2e.editor.test_gui_treesitter_polyglot import (  # noqa: E402
+    _open_file_in_editor,
 )
-from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
-from e2e.editor.test_gui_treesitter_polyglot import _open_file_in_editor  # noqa: E402
+from e2e.pyatspi_smoke import resolve_gridlock_bin  # noqa: E402
 
 
 def build_xdg_theme_config_toml(theme: str = "dark_teal") -> str:
-    """Build canonical schema_version = 1 config.toml content setting [appearance].theme."""
+    """Build canonical schema_version = 1 config.toml content setting
+    [appearance].theme.
+    """
     safe_theme = str(theme).strip() or "dark_teal"
     return f'schema_version = 1\n\n[appearance]\ntheme = "{safe_theme}"\n'
 
 
 def seed_stale_cache_artifacts(cache_dir: str | Path) -> dict[str, list[Path]]:
-    """Seed stale versioned .qss files and duplicate .colorscheme hash files under cache_dir."""
+    """Seed stale versioned .qss files and duplicate .colorscheme hash files under
+    cache_dir.
+    """
     root = Path(cache_dir).resolve()
     acss_dir = root / "acss"
     term_dir = root / "terminal_themes"
@@ -78,8 +86,13 @@ def seed_stale_cache_artifacts(cache_dir: str | Path) -> dict[str, list[Path]]:
     }
 
 
-def audit_xdg_layout(state_dir: str | Path, cache_dir: str | Path) -> dict[str, Any]:
-    """Audit GridLock's XDG state and cache directories for all expected runtime files and subdirs."""
+def audit_xdg_layout(
+    state_dir: str | Path,
+    cache_dir: str | Path,
+) -> dict[str, Any]:
+    """Audit GridLock's XDG state and cache directories for all expected runtime
+    files and subdirs.
+    """
     sdir = Path(state_dir)
     cdir = Path(cache_dir)
 
@@ -126,7 +139,9 @@ def verify_cache_pruning(
     seeded: Mapping[str, Sequence[Path]],
     cache_dir: str | Path,
 ) -> dict[str, Any]:
-    """Verify stale .qss files are pruned and duplicate .colorscheme hashes are pruned when generated."""
+    """Verify stale .qss files are pruned and duplicate .colorscheme hashes are
+    pruned when generated.
+    """
     cdir = Path(cache_dir)
     term_dir = cdir / "terminal_themes"
 
@@ -163,14 +178,20 @@ def detect_real_config_leaks(
     before_names: Iterable[str],
     after_names: Iterable[str],
 ) -> list[str]:
-    """Return sorted list of any top-level entries newly created in real ~/.config/."""
+    """Return sorted list of any top-level entries newly created in real
+    ~/.config/.
+    """
     before_set = {str(n) for n in before_names}
     after_set = {str(n) for n in after_names}
     return sorted(after_set - before_set)
 
 
-def snapshot_real_config_state(config_root: str | Path | None = None) -> dict[str, Any]:
-    """Read-only snapshot of ~/.config top-level names plus nested ~/.config/gridlock/ file list and mtimes."""
+def snapshot_real_config_state(
+    config_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Read-only snapshot of ~/.config top-level names plus nested
+    ~/.config/gridlock/ file list and mtimes.
+    """
     root = Path(config_root) if config_root is not None else (Path.home() / ".config")
     top_level_names: list[str] = []
     workstation_conf_paths: set[str] = set()
@@ -197,6 +218,7 @@ def snapshot_real_config_state(config_root: str | Path | None = None) -> dict[st
                 "size": 0,
             }
         except OSError:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
 
         for dirpath, dirnames, filenames in os.walk(gl_dir, followlinks=False):
@@ -232,7 +254,9 @@ def diff_real_config_snapshots(
     before: Mapping[str, Any],
     after: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Compare before/after snapshots of ~/.config and nested ~/.config/gridlock/ for writes or leaks."""
+    """Compare before/after snapshots of ~/.config and nested ~/.config/gridlock/
+    for writes or leaks.
+    """
     new_top_level = detect_real_config_leaks(
         before.get("top_level_names", ()),
         after.get("top_level_names", ()),
@@ -272,7 +296,9 @@ def diff_real_config_snapshots(
 
 
 def find_workstation_conf_files(*roots: str | Path) -> list[str]:
-    """Return sorted paths of any legacy workstation.conf files under the given directories."""
+    """Return sorted paths of any legacy workstation.conf files under the given
+    directories.
+    """
     found: list[str] = []
     for root_raw in roots:
         root = Path(root_raw)
@@ -287,7 +313,9 @@ def find_workstation_conf_files(*roots: str | Path) -> list[str]:
 
 
 def _compile_valid_xdg_probe_plugin(plugins_dir: Path, build_dir: Path) -> Path:
-    """Compile a minimal ABI v2.1 C99 plugin .so into plugins_dir so PluginManager writes plugin_cache.json."""
+    """Compile a minimal ABI v2.1 C99 plugin .so into plugins_dir so PluginManager
+    writes plugin_cache.json.
+    """
     cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
     if not cc:
         raise RuntimeError("No C compiler (cc/gcc/clang) found to compile ABI v2 XDG plugin cache probe")
@@ -344,7 +372,9 @@ def _compile_valid_xdg_probe_plugin(plugins_dir: Path, build_dir: Path) -> Path:
 
 
 def format_xdg_report(rows: Sequence[Mapping[str, Any]]) -> str:
-    """Render a compact summary table for XDG separation, pruning, and zero-leak checks."""
+    """Render a compact summary table for XDG separation, pruning, and zero-leak
+    checks.
+    """
     cols = ("check", "details", "status")
     widths = {c: max(len(c), *(len(str(r.get(c, "-"))) for r in rows)) if rows else len(c) for c in cols}
     header = " | ".join(f"{c:<{widths[c]}}" for c in cols)
@@ -356,7 +386,9 @@ def format_xdg_report(rows: Sequence[Mapping[str, Any]]) -> str:
 
 
 class XdgAndCachePruningLiveTests(unittest.TestCase):
-    """Live pyatspi GUI E2E test verifying XDG state/cache separation, stale cache pruning, and zero ~/.config leaks."""
+    """Live pyatspi GUI E2E test verifying XDG state/cache separation, stale cache
+    pruning, and zero ~/.config leaks.
+    """
 
     gridlock_bin: str = ""
 
@@ -374,7 +406,9 @@ class XdgAndCachePruningLiveTests(unittest.TestCase):
         cls.gridlock_bin = str(resolved)
 
     def test_01_xdg_separation_cache_pruning_and_zero_config_leaks(self) -> None:
-        """Launch GridLock under isolated XDG_*_HOME, run debug + File->Exit, audit XDG dirs, pruning, and ~/.config."""
+        """Launch GridLock under isolated XDG_*_HOME, run debug + File->Exit,
+        audit XDG dirs, pruning, and ~/.config.
+        """
         before_real_snap = snapshot_real_config_state()
         rows: list[dict[str, Any]] = []
 
@@ -404,7 +438,8 @@ class XdgAndCachePruningLiveTests(unittest.TestCase):
                 if target_bin is not None:
                     shutil.copy2(c17_src, target_bin)
 
-                # Stage a harmless ABI v2 user-global plugin so PluginManager populates plugin_cache.json
+                # Stage a harmless ABI v2 user-global plugin so PluginManager
+                # populates plugin_cache.json
                 cfg_gridlock = xdg_cfg / "gridlock"
                 cfg_gridlock.mkdir(parents=True, exist_ok=True)
                 _compile_valid_xdg_probe_plugin(cfg_gridlock / "plugins", root / "plugin_probe_src")
@@ -413,7 +448,8 @@ class XdgAndCachePruningLiveTests(unittest.TestCase):
                 cache_gridlock = xdg_cache / "gridlock"
                 seeded = seed_stale_cache_artifacts(cache_gridlock)
 
-                # Isolate XDG environment (and clear explicit config overrides so XDG paths are exercised)
+                # Isolate XDG environment (and clear explicit config overrides
+                # so XDG paths are exercised)
                 os.environ["XDG_CONFIG_HOME"] = str(xdg_cfg)
                 os.environ["XDG_STATE_HOME"] = str(xdg_state)
                 os.environ["XDG_CACHE_HOME"] = str(xdg_cache)
@@ -428,7 +464,8 @@ class XdgAndCachePruningLiveTests(unittest.TestCase):
                 ) as session:
                     _assert_frame_responsive(session.frame)
 
-                    # Open a source file in the editor so clangd initializes $XDG_CACHE_HOME/gridlock/clangd_xdg
+                    # Open a source file in the editor so clangd initializes
+                    # $XDG_CACHE_HOME/gridlock/clangd_xdg
                     _open_file_in_editor(session, main_c, timeout=8.0)
                     wait_for(
                         lambda: (cache_gridlock / "clangd_xdg").is_dir(),
@@ -437,19 +474,24 @@ class XdgAndCachePruningLiveTests(unittest.TestCase):
                         description="$XDG_CACHE_HOME/gridlock/clangd_xdg creation",
                     )
 
-                    # Select the Terminal tab while on default gridlock_slate so QTermWidget6 builds
-                    # instantiate TerminalDockWidget and prune gridlock_slate stale .colorscheme hashes.
+                    # Select the Terminal tab while on default gridlock_slate
+                    # so QTermWidget6 builds
+                    # instantiate TerminalDockWidget and prune gridlock_slate
+                    # stale .colorscheme hashes.
                     select_bottom_tab(session.frame, "Terminal", timeout=5.0)
                     time.sleep(0.3)
 
-                    # Switch theme via isolated $XDG_CONFIG_HOME/gridlock/config.toml canonical schema v1 autoreload
+                    # Switch theme via isolated
+                    # $XDG_CONFIG_HOME/gridlock/config.toml canonical schema v1
+                    # autoreload
                     cfg_tmp = cfg_gridlock / "config.toml.tmp"
                     cfg_tmp.write_text(build_xdg_theme_config_toml("dark_teal"), encoding="utf-8")
                     os.replace(cfg_tmp, cfg_gridlock / "config.toml")
                     time.sleep(0.7)
                     _assert_frame_responsive(session.frame)
 
-                    # Run a quick debug session + GDB console command so state.toml & gdb_history are written
+                    # Run a quick debug session + GDB console command so
+                    # state.toml & gdb_history are written
                     self.assertIsNotNone(target_bin, "Expected build/bin/c17_demo fixture to exist")
                     try:
                         tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
@@ -466,7 +508,8 @@ class XdgAndCachePruningLiveTests(unittest.TestCase):
                     finally:
                         _stop_session_if_active(session.frame)
 
-                    # Close cleanly via File -> Exit (confirming modal Quit dialog via helper subprocess)
+                    # Close cleanly via File -> Exit (confirming modal Quit
+                    # dialog via helper subprocess)
                     self.assertIsNotNone(session.pid, "GridLockSession.pid missing")
                     helper = _trigger_menu_subprocess(session.pid, "File", "Exit")
                     try:
@@ -516,7 +559,8 @@ class XdgAndCachePruningLiveTests(unittest.TestCase):
                             f"Expected clean exit code 0 from File -> Exit, got {session.proc.returncode}",
                         )
 
-                # 1. Strictly verify XDG state and cache layout (state.toml, gdb_history, clangd_xdg/, plugin_cache*)
+                # 1. Strictly verify XDG state and cache layout (state.toml,
+                # gdb_history, clangd_xdg/, plugin_cache*)
                 layout = audit_xdg_layout(state_gridlock, cache_gridlock)
                 self.assertTrue(layout["has_state_toml"], f"Missing state.toml in {state_gridlock}: {layout}")
                 self.assertTrue(layout["has_gdb_history"], f"Missing gdb_history in {state_gridlock}: {layout}")
@@ -542,7 +586,8 @@ class XdgAndCachePruningLiveTests(unittest.TestCase):
                     }
                 )
 
-                # 2. Strictly verify stale .qss pruning and duplicate .colorscheme pruning when terminal theme generated
+                # 2. Strictly verify stale .qss pruning and duplicate
+                # .colorscheme pruning when terminal theme generated
                 pruning = verify_cache_pruning(seeded, cache_gridlock)
                 self.assertEqual(
                     pruning["remaining_stale_qss"],
@@ -584,7 +629,8 @@ class XdgAndCachePruningLiveTests(unittest.TestCase):
                     )
                 self.assertTrue(pruning["ok"], f"Cache pruning check failed: {pruning}")
 
-                # 3. Verify ZERO legacy workstation.conf files in isolated XDG directories or workspace
+                # 3. Verify ZERO legacy workstation.conf files in isolated XDG
+                # directories or workspace
                 isolated_ws_conf = find_workstation_conf_files(xdg_cfg, xdg_state, xdg_cache, ws)
                 self.assertEqual(
                     isolated_ws_conf,
@@ -599,7 +645,8 @@ class XdgAndCachePruningLiveTests(unittest.TestCase):
                     }
                 )
 
-                # 4. Verify ZERO newly leaked entries or writes inside real ~/.config/ and ~/.config/gridlock/
+                # 4. Verify ZERO newly leaked entries or writes inside real
+                # ~/.config/ and ~/.config/gridlock/
                 after_real_snap = snapshot_real_config_state()
                 cfg_diff = diff_real_config_snapshots(before_real_snap, after_real_snap)
                 self.assertEqual(

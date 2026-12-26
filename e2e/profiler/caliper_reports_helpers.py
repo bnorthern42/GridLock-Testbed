@@ -16,24 +16,25 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
     wait_for,
-)
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
 )
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _find_visible_dialogs,
     _finish_helper,
     _open_menu_dialog,
 )
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
+)
+
 
 EXPECTED_CALIPER_REGIONS: tuple[str, ...] = ("mpi_halo_exchange", "compute_stencil")
 
@@ -45,8 +46,15 @@ DOCKED_CANVAS_MIN_WIDTH = 240
 
 DOCKED_CANVAS_MIN_HEIGHT = 80
 
-def _build_spot_caliper_text(main_s: float, halo_s: float, stencil_s: float) -> str:
-    """Build a valid LLNL Caliper .cali capture with Spot inclusive duration, MPI rank, and time.offset."""
+
+def _build_spot_caliper_text(
+    main_s: float,
+    halo_s: float,
+    stencil_s: float,
+) -> str:
+    """Build a valid LLNL Caliper .cali capture with Spot inclusive duration, MPI
+    rank, and time.offset.
+    """
     return (
         "__rec=node,id=100,attr=9,data=string\n"
         "__rec=node,id=101,attr=10,data=20,parent=100\n"
@@ -89,11 +97,13 @@ def _build_spot_caliper_text(main_s: float, halo_s: float, stencil_s: float) -> 
         "__rec=ctx,ref=505\n"
     )
 
+
 MALFORMED_CALIPER_FIXTURE = (
     "NOT_A_VALID_CALIPER_CAPTURE\n"
     "__rec=corrupt,id=abc,attr=not_an_id,parent=999999\n"
     "__rec=ctx,ref=invalid{{{broken\n"
 )
+
 
 def write_sample_caliper_file(
     tmp_dir: str | Path,
@@ -101,7 +111,9 @@ def write_sample_caliper_file(
     valid: bool = True,
     variant: str = "baseline",
 ) -> Path:
-    """Create a synthetic valid (baseline or regression compare) or malformed .cali file inside tmp_dir."""
+    """Create a synthetic valid (baseline or regression compare) or malformed
+    .cali file inside tmp_dir.
+    """
     root = Path(tmp_dir).resolve()
     root.mkdir(parents=True, exist_ok=True)
     if not valid:
@@ -116,11 +128,14 @@ def write_sample_caliper_file(
     target.write_text(_build_spot_caliper_text(2.300, 0.425, 1.875), encoding="utf-8")
     return target
 
+
 def verify_caliper_tab_populated(
     container: Any,
     expected_regions: Sequence[str],
 ) -> list[str]:
-    """Assert that every expected region name appears in container's table/list cells."""
+    """Assert that every expected region name appears in container's table/list
+    cells.
+    """
     if container is None:
         raise AssertionError("Caliper results container is None")
     nodes = find_all(container, role="table cell", max_depth=6)
@@ -137,11 +152,14 @@ def verify_caliper_tab_populated(
         )
     return texts
 
+
 def verify_caliper_compare_deltas(
     container: Any,
     expected_regions: Sequence[str],
 ) -> dict[str, list[str]]:
-    """Assert that a Caliper Compare table shows expected regions and computed +/- delta percentages."""
+    """Assert that a Caliper Compare table shows expected regions and computed +/-
+    delta percentages.
+    """
     cells = verify_caliper_tab_populated(container, expected_regions)
     deltas = [c for c in cells if DELTA_PCT_RE.match(c)]
     if not deltas:
@@ -149,6 +167,7 @@ def verify_caliper_compare_deltas(
             f"Caliper Compare table missing +/- delta percentage entries (sample cells: {cells[:16]})"
         )
     return {"cells": cells, "deltas": deltas}
+
 
 def classify_docked_caliper_canvas(
     width: int,
@@ -165,11 +184,14 @@ def classify_docked_caliper_canvas(
         return {"status": "CRUSHED", "usable": False, "width": w, "height": h}
     return {"status": "OK", "usable": True, "width": w, "height": h}
 
+
 def verify_exported_caliper_csv(
     csv_path: str | Path,
     expected_regions: Sequence[str],
 ) -> tuple[bool, str]:
-    """Verify exported Caliper CSV exists, has >1 lines, and contains every expected region."""
+    """Verify exported Caliper CSV exists, has >1 lines, and contains every
+    expected region.
+    """
     p = Path(csv_path)
     if not p.is_file() or p.stat().st_size == 0:
         return False, f"Exported CSV missing or empty: {p}"
@@ -182,8 +204,11 @@ def verify_exported_caliper_csv(
         return False, f"Exported CSV missing expected region(s): {missing}"
     return True, ""
 
+
 def verify_exported_png(png_path: str | Path) -> tuple[bool, str]:
-    """Verify exported PNG exists, is non-empty, and starts with valid PNG magic bytes."""
+    """Verify exported PNG exists, is non-empty, and starts with valid PNG magic
+    bytes.
+    """
     p = Path(png_path)
     if not p.is_file() or p.stat().st_size <= len(PNG_MAGIC):
         return False, f"Exported PNG missing or too small: {p}"
@@ -192,13 +217,16 @@ def verify_exported_png(png_path: str | Path) -> tuple[bool, str]:
         return False, f"Exported PNG has invalid magic header: {header!r}"
     return True, ""
 
+
 def try_generate_live_caliper_capture(
     binary_path: str | Path,
     out_cali_path: str | Path,
     *,
     timeout: float = 15.0,
 ) -> dict[str, Any]:
-    """Attempt to run hpc_c_caliper_matmul under CALI_CONFIG to produce a live .cali capture."""
+    """Attempt to run hpc_c_caliper_matmul under CALI_CONFIG to produce a live
+    .cali capture.
+    """
     bin_p = Path(binary_path)
     out_p = Path(out_cali_path)
     if not bin_p.is_file() or not os.access(bin_p, os.X_OK):
@@ -226,6 +254,7 @@ def try_generate_live_caliper_capture(
                     "reason": f"{bin_p.name} is not linked against libcaliper (compiled without USE_CALIPER)",
                 }
         except (OSError, subprocess.TimeoutExpired):
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
 
     out_p.parent.mkdir(parents=True, exist_ok=True)
@@ -261,6 +290,7 @@ def try_generate_live_caliper_capture(
         }
     return {"ok": True, "path": out_p, "reason": "ok"}
 
+
 def _complete_save_file_dialog(
     session: GridLockSession,
     out_path: Path,
@@ -292,8 +322,14 @@ def _complete_save_file_dialog(
         description="Save export dialog closed",
     )
 
-def _find_caliper_profiler_root_and_canvas(root: Any, pyatspi_mod: Any) -> tuple[Any | None, Any | None]:
-    """Locate the CaliperProfilerView container and its primary Flamegraph/Timeline canvas node."""
+
+def _find_caliper_profiler_root_and_canvas(
+    root: Any,
+    pyatspi_mod: Any,
+) -> tuple[Any | None, Any | None]:
+    """Locate the CaliperProfilerView container and its primary
+    Flamegraph/Timeline canvas node.
+    """
     fit_btn = find_first(root, role="button", name="Fit", max_depth=14)
     if fit_btn is None:
         return None, None
@@ -306,7 +342,8 @@ def _find_caliper_profiler_root_and_canvas(root: Any, pyatspi_mod: Any) -> tuple
     if splitter is None:
         return prof_root, None
 
-    # Left pane of CaliperProfilerView's horizontal splitter holds m_viewStack -> CaliperFlamegraphWidget
+    # Left pane of CaliperProfilerView's horizontal splitter holds m_viewStack
+    # -> CaliperFlamegraphWidget
     best_canvas: Any | None = None
     try:
         child_count = splitter.childCount
@@ -316,7 +353,8 @@ def _find_caliper_profiler_root_and_canvas(root: Any, pyatspi_mod: Any) -> tuple
         try:
             left_pane = splitter.getChildAtIndex(0)
             best_canvas = left_pane
-            # Pick the deepest showing child inside m_viewStack with positive area
+            # Pick the deepest showing child inside m_viewStack with positive
+            # area
             best_area = -1
             for cand in find_all(left_pane, max_depth=3):
                 if "showing" not in get_state_names(cand):
@@ -330,8 +368,10 @@ def _find_caliper_profiler_root_and_canvas(root: Any, pyatspi_mod: Any) -> tuple
                 except Exception:
                     continue
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     return prof_root, best_canvas
+
 
 def _complete_open_file_dialog(
     session: GridLockSession,
@@ -364,7 +404,11 @@ def _complete_open_file_dialog(
         description="Open file dialog closed",
     )
 
-def _load_caliper_file_via_menu(session: GridLockSession, cali_path: Path) -> None:
+
+def _load_caliper_file_via_menu(
+    session: GridLockSession,
+    cali_path: Path,
+) -> None:
     dlg, helper = _open_menu_dialog(
         session.app,
         session.frame,
@@ -380,7 +424,11 @@ def _load_caliper_file_via_menu(session: GridLockSession, cali_path: Path) -> No
     finally:
         _finish_helper(helper)
 
-def _click_button_async(target_pid: int, button_name: str) -> subprocess.Popen[str]:
+
+def _click_button_async(
+    target_pid: int,
+    button_name: str,
+) -> subprocess.Popen[str]:
     snippet = "\n".join(
         [
             "import sys, pyatspi",
@@ -407,6 +455,7 @@ def _click_button_async(target_pid: int, button_name: str) -> subprocess.Popen[s
         shell=False,
     )
 
+
 def _find_popout_caliper_root(app: Any) -> Any | None:
     try:
         count = app.childCount
@@ -420,6 +469,7 @@ def _find_popout_caliper_root(app: Any) -> Any | None:
         if "caliper" in _safe_node_name(child).lower():
             return child
     return None
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

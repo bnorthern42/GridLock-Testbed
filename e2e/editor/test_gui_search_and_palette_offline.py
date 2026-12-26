@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_search_and_palette.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_search_and_palette.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -74,7 +76,9 @@ class _MockNode:
 
 
 class TestGuiSearchAndPaletteOffline(unittest.TestCase):
-    """Validates Find in Files result helpers and Command Palette classification/filtering offline."""
+    """Validates Find in Files result helpers and Command Palette
+    classification/filtering offline.
+    """
 
     def test_classify_palette_command_separates_safe_and_destructive(self) -> None:
         for safe_cmd in (
@@ -190,7 +194,8 @@ class TestGuiSearchAndPaletteOffline(unittest.TestCase):
         self.assertGreaterEqual(state["set_calls"], 2)
 
     def test_find_in_files_container_waits_for_tab_selection_and_showing_widgets(self) -> None:
-        # Simulate hidden Find in Files controls on an inactive stacked page (no 'showing' state)
+        # Simulate hidden Find in Files controls on an inactive stacked page
+        # (no 'showing' state)
         query_edit = _MockNode("", "text", states=["editable", "enabled"])
         find_btn = _MockNode("Find", "button", states=["enabled"])
         match_case = _MockNode("Match Case", "check box", states=["enabled"])
@@ -221,10 +226,12 @@ class TestGuiSearchAndPaletteOffline(unittest.TestCase):
                 nonlocal presses
                 presses += 1
                 if presses == 1:
-                    # 1st Press switches category Debug -> Build, restoring 'Build' tab (FiF still hidden!)
+                    # 1st Press switches category Debug -> Build, restoring
+                    # 'Build' tab (FiF still hidden!)
                     tab_list.name = "Build"
                     return True
-                # 2nd Press selects Find in Files and reveals its stacked controls
+                # 2nd Press selects Find in Files and reveals its stacked
+                # controls
                 tab_list.name = "Find in Files"
                 fif_tab._states = _MockStateSet(["enabled", "selected", "showing", "visible"])
                 for widget in (query_edit, find_btn, match_case, whole_word, regex_chk, tree):

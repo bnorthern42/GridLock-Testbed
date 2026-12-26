@@ -26,6 +26,18 @@ Run all offline unit tests recursively (no display required):
 PYTHONDONTWRITEBYTECODE=1 CI=true python3 -m unittest discover -s e2e -p '*_offline.py' -v
 ```
 
+## Python Style
+
+All Python modules under `e2e/` follow the [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html):
+
+- **File size cap:** Every `.py` module under `e2e/` must stay `<= 1,000` lines. Split large suites into sibling `*_helpers.py` / `*_fixtures.py` helper modules and non-`test_*` mixin modules (`*_extra_cases.py`) while keeping existing test class names, method names, and re-exports stable.
+- **Docstrings:** Include a module docstring on every file and Google-style `Args:` / `Returns:` / `Raises:` docstrings on public helpers.
+- **Imports:** One import per line, grouped and alphabetically sorted (`__future__`, stdlib, third-party, local `e2e.*` / `qa.*`), with zero wildcard imports (`from x import *`).
+- **Naming:** `module_name`, `ClassName`, `function_name`, `CONSTANT_NAME`, `_internal_helper`.
+- **Layout & line length:** Target 80 columns where practical (allowing long URLs, regexes, embedded fixtures, or assertions when wrapping hurts clarity), 2 blank lines around top-level `def`/`class` definitions, no trailing whitespace, and zero Unicode em-dashes (`U+2014`).
+- **Type annotations & error handling:** Annotate shared helpers in `e2e/common/` (with `from __future__ import annotations`); avoid mutable default arguments, bare `except:`, and uncommented silent exception swallowing.
+- **Zero extra CI dependencies:** Verification relies only on Python stdlib (`py_compile`, `unittest`) and `scripts/validate_repo.sh`. If a host linter such as `ruff` or `pylint` is installed locally, you can optionally run it ad-hoc without adding required pip dependencies.
+
 ## 1. Lightweight Native `pyatspi` Smoke Runner (`e2e/pyatspi_smoke.py`)
 
 Uses system `python3-pyatspi` directly with `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1` (no KDE/Wayland C++ build required):

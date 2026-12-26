@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for Attach PID, core dump, sidecar dir, remote launch configs, Intel MPI, and Build Output jump."""
+"""Live pyatspi GUI tests for Attach PID, core dump, sidecar dir, remote launch
+configs, Intel MPI, and Build Output jump.
+"""
 
 from __future__ import annotations
 
@@ -21,10 +23,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -32,27 +34,8 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_children,
-    _safe_node_name,
-    _safe_node_role,
-    resolve_gridlock_bin,
-)
-from e2e.debugger.test_gui_backend_and_matrix import (  # noqa: E402
-    find_descendant_process_comms,
-    write_backend_config,
-)
-from e2e.profiler.test_gui_caliper_reports import (  # noqa: E402
-    _click_button_async,
-    _complete_open_file_dialog,
-    _complete_save_file_dialog,
-)
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.debugger.test_gui_debugger_edge_cases import _wait_for_stopped  # noqa: E402
-from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
-from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
-    _add_function_breakpoint,
-    _stop_session_if_active,
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
 )
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
@@ -65,36 +48,62 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     detect_child_orphans,
     find_visible_dialog,
 )
-
+from e2e.debugger.attach_core_remote_extra_cases import (  # noqa: E402
+    AttachCoreRemoteExtraCasesMixin,
+)
 from e2e.debugger.attach_core_remote_helpers import (  # noqa: E402, F401
-    BROKEN_C_SOURCE,
-    BROKEN_C_ERROR_LINE,
-    check_ptrace_allowed,
-    read_host_ptrace_scope,
+    _click_remote_tab_button_async,
+    _close_gridlock_cleanly,
+    _collect_dock_texts,
+    _find_table_by_header_local,
+    _is_showing,
+    _select_bottom_build_tab,
+    _terminate_child_cleanly,
     allocate_ephemeral_loopback_port,
+    BROKEN_C_ERROR_LINE,
+    BROKEN_C_SOURCE,
     check_gdbserver_available,
+    check_ptrace_allowed,
+    format_attach_remote_report,
+    parse_build_error_line,
     parse_proc_tracer_pid,
+    read_host_ptrace_scope,
     read_proc_tracer_pid,
     validate_remote_toml_roundtrip,
-    write_attach_helper_c,
-    _click_remote_tab_button_async,
-    _collect_dock_texts,
-    write_broken_c_fixture,
-    parse_build_error_line,
-    write_workspace_source_map_toml,
     verify_launch_config_toml,
-    format_attach_remote_report,
-    _is_showing,
-    _terminate_child_cleanly,
-    _find_table_by_header_local,
-    _select_bottom_build_tab,
-    _close_gridlock_cleanly,
+    write_attach_helper_c,
+    write_broken_c_fixture,
+    write_workspace_source_map_toml,
 )
-from e2e.debugger.attach_core_remote_extra_cases import AttachCoreRemoteExtraCasesMixin  # noqa: E402
+from e2e.debugger.test_gui_backend_and_matrix import (  # noqa: E402
+    find_descendant_process_comms,
+    write_backend_config,
+)
+from e2e.debugger.test_gui_debugger_edge_cases import (  # noqa: E402
+    _wait_for_stopped,
+)
+from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
+    _add_function_breakpoint,
+    _stop_session_if_active,
+)
+from e2e.profiler.test_gui_caliper_reports import (  # noqa: E402
+    _click_button_async,
+    _complete_open_file_dialog,
+    _complete_save_file_dialog,
+)
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_children,
+    _safe_node_name,
+    _safe_node_role,
+    resolve_gridlock_bin,
+)
+from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
 
 
 class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.TestCase):
-    """Live pyatspi GUI tests for Attach PID, core dump, sidecar dir, remote configs, Intel MPI, and Build jump."""
+    """Live pyatspi GUI tests for Attach PID, core dump, sidecar dir, remote
+    configs, Intel MPI, and Build jump.
+    """
 
     gridlock_bin: str = ""
 
@@ -124,7 +133,9 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
             os.environ["QT_QPA_PLATFORM"] = cls._prev_qpa
 
     def test_01_attach_process_dialog_and_remote_target_tab(self) -> None:
-        """Spawn harmless sleeping child, filter/locate its PID in AttachProcessDialog, check Remote tab, and reap PID."""
+        """Spawn harmless sleeping child, filter/locate its PID in
+        AttachProcessDialog, check Remote tab, and reap PID.
+        """
         ptrace_ok, ptrace_reason = check_ptrace_allowed(read_host_ptrace_scope())
         sleeper: subprocess.Popen[str] | None = None
         rows: list[dict[str, Any]] = []
@@ -169,7 +180,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                     btn_panel = dlg_children[-1] if dlg_children else dlg
                     dialog_closed = False
                     try:
-                        # Navigate shallow QTabWidget structure directly to avoid walking 1,500+ /proc tree cells.
+                        # Navigate shallow QTabWidget structure directly to
+                        # avoid walking 1,500+ /proc tree cells.
                         layered = wait_for(
                             lambda: find_first(dlg, role="layered pane", max_depth=3),
                             timeout=5.0,
@@ -181,7 +193,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
 
                         local_children = _safe_children(local_page)
                         filter_edit = next((c for c in local_children if _safe_node_role(c) == "text"), None)
-                        # Wait for async /proc scan to finish (button text transitions 'Scanning...' -> 'Refresh').
+                        # Wait for async /proc scan to finish (button text
+                        # transitions 'Scanning...' -> 'Refresh').
                         refresh_btn = wait_for(
                             lambda: find_first(local_page, name="Refresh", max_depth=2),
                             timeout=6.0,
@@ -195,7 +208,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                         self.assertIsNotNone(my_proc_chk, "Attach dialog missing My Processes Only checkbox")
                         self.assertIsNotNone(proc_tree, "Attach dialog missing process tree")
 
-                        # Filter by exact spawned child PID so proc_tree shrinks from ~700 nodes to ~8 nodes.
+                        # Filter by exact spawned child PID so proc_tree
+                        # shrinks from ~700 nodes to ~8 nodes.
                         set_text(filter_edit, child_pid_str)
                         time.sleep(0.3)
 
@@ -209,6 +223,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                                     if _safe_node_role(ch) == "table cell" and child_pid_str in _safe_node_name(ch):
                                         return True
                             except Exception:
+                                # Best-effort AT-SPI2/UI probe; continue on
+                                # transient error.
                                 pass
                             return False
 
@@ -275,7 +291,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                             }
                         )
 
-                        # Close strictly via bottom button panel dlg[-1] (avoids walking 1,500+ /proc cells).
+                        # Close strictly via bottom button panel dlg[-1]
+                        # (avoids walking 1,500+ /proc cells).
                         cancel_btn = find_first(btn_panel, name="Cancel", max_depth=2)
                         self.assertIsNotNone(cancel_btn, "Attach dialog missing Cancel button in button panel")
                         invoke_action(cancel_btn)
@@ -306,7 +323,9 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
         print("\n" + format_attach_remote_report(rows))
 
     def test_02_core_dump_loading_and_sidecar_directory(self) -> None:
-        """Verify CLI --core handles disposable/missing core files safely and sidecar source dir opens cleanly."""
+        """Verify CLI --core handles disposable/missing core files safely and
+        sidecar source dir opens cleanly.
+        """
         rows: list[dict[str, Any]] = []
         with tempfile.TemporaryDirectory(prefix="gl_core_sidecar_") as td:
             root = Path(td)
@@ -326,7 +345,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
             bad_core.write_bytes(b"\x7fELF\x02\x01\x01\x00INVALID_TRUNCATED_CORE_DUMP")
             missing_core = root / "does_not_exist.core"
 
-            # 1. Disposable invalid core dump via --core -> GridLock must stay responsive with zero crash
+            # 1. Disposable invalid core dump via --core -> GridLock must stay
+            # responsive with zero crash
             with GridLockSession(
                 gridlock_bin=self.gridlock_bin,
                 workspace=ws_dir,
@@ -336,7 +356,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                 _assert_frame_responsive(session.frame)
                 rows.append({"check": "core_dump_invalid_resilience", "details": bad_core.name, "status": "PASS"})
 
-            # 2. Missing core dump path via --core -> GridLock validates CLI path and exits cleanly (rc=1, no crash)
+            # 2. Missing core dump path via --core -> GridLock validates CLI
+            # path and exits cleanly (rc=1, no crash)
             missing_proc = subprocess.run(
                 [self.gridlock_bin, str(ws_dir), "--config-dir", str(cfg_dir), "--core", str(missing_core)],
                 capture_output=True,
@@ -360,8 +381,10 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                 }
             )
 
-            # 3. Sidecar directory: compile helper with -fdebug-prefix-map, write [debugger.source_map]
-            # to <ws>/.gridlock/workspace.toml, pause in debugger, and assert GridLock opens the remapped file
+            # 3. Sidecar directory: compile helper with -fdebug-prefix-map,
+            # write [debugger.source_map]
+            # to <ws>/.gridlock/workspace.toml, pause in debugger, and assert
+            # GridLock opens the remapped file
             cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
             self.assertIsNotNone(cc, "C compiler (cc/gcc/clang) required for -fdebug-prefix-map sidecar test")
             assert cc is not None
@@ -431,7 +454,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                     invoke_action(run_btn, "Press")
                     _wait_for_stopped(session.frame, timeout=12.0)
 
-                    # Assert GridLock automatically opened the remapped sidecar source file via [debugger.source_map]
+                    # Assert GridLock automatically opened the remapped sidecar
+                    # source file via [debugger.source_map]
                     wait_for(
                         lambda: any(
                             ext_src.name in _safe_node_name(t)
@@ -464,7 +488,9 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
         print("\n" + format_attach_remote_report(rows))
 
     def test_03_launch_config_dialog_and_settings_toml_persistence(self) -> None:
-        """Exercise Run/Debug Configurations dialog Save & Cancel persistence to .gridlock/settings.toml."""
+        """Exercise Run/Debug Configurations dialog Save & Cancel persistence to
+        .gridlock/settings.toml.
+        """
         rows: list[dict[str, Any]] = []
         with tempfile.TemporaryDirectory(prefix="gl_launch_cfg_") as td:
             root = Path(td)
@@ -484,7 +510,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                 assert session.pid is not None
                 _assert_frame_responsive(session.frame)
 
-                # Phase A: Add a launch config, populate Name/Args/MPI Args + Sidecar checkbox, save -> verify settings.toml
+                # Phase A: Add a launch config, populate Name/Args/MPI Args +
+                # Sidecar checkbox, save -> verify settings.toml
                 dlg, helper = _open_menu_dialog(
                     session.app,
                     session.frame,
@@ -500,7 +527,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                     invoke_action(add_btn)
                     time.sleep(0.25)
 
-                    # Locate Name and Program Arguments inputs by form label (with positional fallback)
+                    # Locate Name and Program Arguments inputs by form label
+                    # (with positional fallback)
                     edits = [n for n in find_all(dlg, role="text", max_depth=12) if _is_showing(n) and is_enabled(n)]
                     self.assertGreaterEqual(len(edits), 3, f"Expected >= 3 text fields in LaunchConfigDialog, got {len(edits)}")
 
@@ -546,7 +574,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                     }
                 )
 
-                # Phase B: Re-open, edit args, click Cancel -> verify settings.toml was NOT overwritten
+                # Phase B: Re-open, edit args, click Cancel -> verify
+                # settings.toml was NOT overwritten
                 dlg2, helper2 = _open_menu_dialog(
                     session.app,
                     session.frame,
@@ -587,7 +616,9 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
         print("\n" + format_attach_remote_report(rows))
 
     def test_04_intel_mpi_runtime_cleanup_or_skip(self) -> None:
-        """Check for Intel MPI matrix binary; verify zero leftover hydra/shm entries or SKIP clearly if absent."""
+        """Check for Intel MPI matrix binary; verify zero leftover hydra/shm
+        entries or SKIP clearly if absent.
+        """
         matrix_root = REPO_ROOT / "build" / "matrix"
         available = sorted(p.name for p in matrix_root.iterdir() if p.is_dir()) if matrix_root.is_dir() else []
         intel_dirs = [d for d in available if "intel" in d.lower() or "impi" in d.lower()]
@@ -602,7 +633,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
             print("\n" + format_attach_remote_report(rows))
             self.skipTest(f"Intel MPI matrix binary not built under build/matrix/ (present: {available})")
 
-        # If Intel MPI is built on a host, verify no stale hydra processes remain after smoke check
+        # If Intel MPI is built on a host, verify no stale hydra processes
+        # remain after smoke check
         before_hydra = subprocess.run(
             ["pgrep", "-f", "hydra_pmi_proxy"],
             capture_output=True,
@@ -613,7 +645,9 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
         self.assertEqual(before_hydra, [], f"Pre-existing hydra processes found: {before_hydra}")
 
     def test_05_build_output_error_click_to_jump(self) -> None:
-        """Trigger compile error on disposable CMake workspace, click Build Output error row, verify jump to line."""
+        """Trigger compile error on disposable CMake workspace, click Build Output
+        error row, verify jump to line.
+        """
         if not shutil.which("cmake") or not (shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")):
             self.skipTest("cmake and C compiler are required for Build Output click-to-jump test")
 
@@ -652,7 +686,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                 self.assertIsNotNone(build_act, "Tools -> Build Target menu item missing")
                 invoke_action(build_act)
 
-                # Wait for Build Output raw log to report the compiler error on broken_demo.c:expected_line
+                # Wait for Build Output raw log to report the compiler error on
+                # broken_demo.c:expected_line
                 def _find_error_in_build_log() -> tuple[str, int] | None:
                     for tnode in find_all(session.frame, role="text", max_depth=14):
                         txt = _read_text_node(tnode, max_chars=24000)
@@ -692,7 +727,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                     f"Diagnostic row for broken_demo.c:{expected_line} not found in buildDiagnosticsTable",
                 )
 
-                # Double-click the diagnostic row center (emitting QTableWidget::cellActivated -> jump to file:line)
+                # Double-click the diagnostic row center (emitting
+                # QTableWidget::cellActivated -> jump to file:line)
                 xdotool = shutil.which("xdotool")
                 self.assertIsNotNone(xdotool, "xdotool required to double-click Build Output diagnostic row")
                 tbl_ext = diag_tbl.queryComponent().getExtents(0)
@@ -706,7 +742,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                     timeout=5,
                 )
 
-                # Assert editor opens broken_demo.c and caret jumped to expected_line
+                # Assert editor opens broken_demo.c and caret jumped to
+                # expected_line
                 wait_for(
                     lambda: any(
                         c_path.name in _safe_node_name(t)
@@ -716,7 +753,8 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                     description="Editor tab 'broken_demo.c' opened after clicking Build Output error",
                 )
 
-                # Verify exact editor line number via Edit -> Go to Line... (pre-filled with currentLineNumber())
+                # Verify exact editor line number via Edit -> Go to Line...
+                # (pre-filled with currentLineNumber())
                 gdlg, gh = _open_menu_dialog(
                     session.app,
                     session.frame,
@@ -748,6 +786,7 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteExtraCasesMixin, unittest.Tes
                 }
             ]
             print("\n" + format_attach_remote_report(rows))
+
 
 if __name__ == "__main__":
     unittest.main()

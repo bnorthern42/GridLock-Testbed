@@ -17,25 +17,28 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_spin_value,
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
-)
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _find_visible_dialogs,
     _finish_helper,
     _open_menu_dialog,
 )
-from e2e.editor.test_gui_treesitter_polyglot import _open_file_in_editor  # noqa: E402
+from e2e.editor.test_gui_treesitter_polyglot import (  # noqa: E402
+    _open_file_in_editor,
+)
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
+)
+
 
 POLYGLOT_TOOLCHAINS: tuple[str, ...] = (
     "gcc",
@@ -231,8 +234,11 @@ contains
 end module poly_refactor_mod
 """
 
+
 def write_polyglot_refactor_fixtures(tmp_dir: str | Path) -> dict[str, Path]:
-    """Create disposable C++, x86_64/AArch64/NASM ASM, Odin, Rust, Zig, and Fortran fixtures in tmp_dir."""
+    """Create disposable C++, x86_64/AArch64/NASM ASM, Odin, Rust, Zig, and
+    Fortran fixtures in tmp_dir.
+    """
     root = Path(tmp_dir).resolve()
     root.mkdir(parents=True, exist_ok=True)
 
@@ -296,13 +302,16 @@ def write_polyglot_refactor_fixtures(tmp_dir: str | Path) -> dict[str, Path]:
         "fortran": fortran_file,
     }
 
+
 def verify_comment_toggle_roundtrip(
     original: str,
     commented: str,
     restored: str,
     prefix: str,
 ) -> bool:
-    """Assert Toggle Comment inserted exact comment prefix and second toggle restored original text."""
+    """Assert Toggle Comment inserted exact comment prefix and second toggle
+    restored original text.
+    """
     if not prefix:
         raise AssertionError("Comment prefix must be non-empty")
     if commented == original:
@@ -349,18 +358,24 @@ def verify_comment_toggle_roundtrip(
         )
     return True
 
+
 def detect_polyglot_toolchains(
     which_fn: Callable[[str], str | None] | None = None,
 ) -> dict[str, str | None]:
-    """Return mapping of polyglot compiler/assembler binary names to resolved paths (or None)."""
+    """Return mapping of polyglot compiler/assembler binary names to resolved
+    paths (or None).
+    """
     resolver = which_fn if which_fn is not None else shutil.which
     return {tool: resolver(tool) for tool in POLYGLOT_TOOLCHAINS}
+
 
 def verify_refactor_diff_preview(
     diff_text: str,
     expected_tokens: Sequence[str] = (),
 ) -> bool:
-    """Assert RefactorPreviewDialog diff preview contains diff markers and all expected tokens."""
+    """Assert RefactorPreviewDialog diff preview contains diff markers and all
+    expected tokens.
+    """
     body = str(diff_text or "").strip()
     if not body:
         raise AssertionError("RefactorPreviewDialog diff preview is empty")
@@ -379,8 +394,11 @@ def verify_refactor_diff_preview(
             )
     return True
 
+
 def format_refactor_summary_table(rows: Sequence[Mapping[str, Any]]) -> str:
-    """Render a compact ASCII summary table of refactoring and comment-toggle results."""
+    """Render a compact ASCII summary table of refactoring and comment-toggle
+    results.
+    """
     cols = ("language", "action", "status", "details")
     widths = {
         c: max(len(c), *(len(str(r.get(c, "-"))) for r in rows)) if rows else len(c)
@@ -393,6 +411,7 @@ def format_refactor_summary_table(rows: Sequence[Mapping[str, Any]]) -> str:
         lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
     return "\n".join(lines)
 
+
 def _read_text_node(node: Any) -> str:
     try:
         ti = node.queryText()
@@ -400,14 +419,17 @@ def _read_text_node(node: Any) -> str:
         if n > 0:
             return str(ti.getText(0, min(n, 65536)) or "")
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     return _safe_node_name(node)
+
 
 def _find_line_number_containing(file_path: Path, substring: str) -> int:
     for idx, ln in enumerate(file_path.read_text(encoding="utf-8").splitlines(), start=1):
         if substring in ln:
             return idx
     raise AssertionError(f"Substring {substring!r} not found in {file_path}")
+
 
 def _invoke_menu_sync(frame: Any, menu_name: str, item_name: str) -> None:
     mb = find_first(frame, role="menu bar", max_depth=3)
@@ -421,9 +443,11 @@ def _invoke_menu_sync(frame: Any, menu_name: str, item_name: str) -> None:
         raise AssertionError(f"Menu item '{menu_name} -> {item_name}' not found")
     invoke_action(item)
 
+
 def _save_active_file(frame: Any) -> None:
     _invoke_menu_sync(frame, "File", "Save Source File")
     time.sleep(0.25)
+
 
 def _save_all_files(frame: Any) -> None:
     mb = find_first(frame, role="menu bar", max_depth=3)
@@ -434,8 +458,16 @@ def _save_all_files(frame: Any) -> None:
         time.sleep(0.25)
     _save_active_file(frame)
 
-def _open_and_wait_tab(session: GridLockSession, file_path: Path, *, timeout: float = 8.0) -> None:
-    """Open file_path via File -> Open Source File... and wait for its editor tab to be visible."""
+
+def _open_and_wait_tab(
+    session: GridLockSession,
+    file_path: Path,
+    *,
+    timeout: float = 8.0,
+) -> None:
+    """Open file_path via File -> Open Source File... and wait for its editor tab
+    to be visible.
+    """
     _open_file_in_editor(session, file_path, timeout=timeout)
     fname = file_path.name.lower()
     wait_for(
@@ -449,8 +481,11 @@ def _open_and_wait_tab(session: GridLockSession, file_path: Path, *, timeout: fl
     )
     time.sleep(0.2)
 
+
 def _go_to_line_via_menu(session: GridLockSession, line_num: int) -> None:
-    """Use Edit -> Go to Line... to position cursor at line_num (1-based) and focus SourceCodeView."""
+    """Use Edit -> Go to Line... to position cursor at line_num (1-based) and
+    focus SourceCodeView.
+    """
     assert session.pid is not None
     dlg, helper = _open_menu_dialog(
         session.app,
@@ -485,11 +520,14 @@ def _go_to_line_via_menu(session: GridLockSession, line_num: int) -> None:
     finally:
         _finish_helper(helper)
 
+
 def _trigger_dynamic_refactor_action_async(
     target_pid: int,
     item_prefix: str,
 ) -> subprocess.Popen[str]:
-    """Open top-level Refactor menu (firing aboutToShow) and trigger the matching action asynchronously."""
+    """Open top-level Refactor menu (firing aboutToShow) and trigger the matching
+    action asynchronously.
+    """
     snippet = "\n".join(
         [
             "import sys, time, pyatspi",
@@ -527,8 +565,11 @@ def _trigger_dynamic_refactor_action_async(
         shell=False,
     )
 
+
 def _inspect_refactor_menu_states(session: GridLockSession) -> dict[str, bool]:
-    """Open Refactor menu (triggering aboutToShow), capture {label: enabled}, and dismiss menu with Escape."""
+    """Open Refactor menu (triggering aboutToShow), capture {label: enabled}, and
+    dismiss menu with Escape.
+    """
     mb = find_first(session.frame, role="menu bar", max_depth=3)
     if mb is None:
         raise AssertionError("Menu bar not found")
@@ -552,8 +593,10 @@ def _inspect_refactor_menu_states(session: GridLockSession) -> dict[str, bool]:
         try:
             invoke_action(ref_m)
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     return states
+
 
 def _wait_for_refactor_preview_dialog(
     session: GridLockSession,
@@ -575,6 +618,7 @@ def _wait_for_refactor_preview_dialog(
         description="RefactorPreviewDialog opened",
     )
 
+
 def _read_preview_diff_text(preview_dlg: Any) -> str:
     diff_node = find_first(preview_dlg, role="text", name="Refactoring diff preview", max_depth=8)
     if diff_node is None:
@@ -584,7 +628,12 @@ def _read_preview_diff_text(preview_dlg: Any) -> str:
         return ""
     return _read_text_node(diff_node)
 
-def _click_preview_button(session: GridLockSession, preview_dlg: Any, button_prefix: str) -> None:
+
+def _click_preview_button(
+    session: GridLockSession,
+    preview_dlg: Any,
+    button_prefix: str,
+) -> None:
     btn = find_first(preview_dlg, role="button", name_regex=rf"^{re.escape(button_prefix)}", max_depth=8)
     if btn is None or not is_enabled(btn):
         raise AssertionError(f"RefactorPreviewDialog missing enabled '{button_prefix}' button")
@@ -597,7 +646,12 @@ def _click_preview_button(session: GridLockSession, preview_dlg: Any, button_pre
     )
     time.sleep(0.2)
 
-def _compile_c_file(gcc: str, c_path: Path, out_obj: Path) -> subprocess.CompletedProcess[str]:
+
+def _compile_c_file(
+    gcc: str,
+    c_path: Path,
+    out_obj: Path,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [gcc, "-std=c17", "-Wall", "-Wextra", "-c", str(c_path), "-o", str(out_obj)],
         capture_output=True,
@@ -607,7 +661,12 @@ def _compile_c_file(gcc: str, c_path: Path, out_obj: Path) -> subprocess.Complet
         check=False,
     )
 
-def _compile_cpp_file(gxx: str, cpp_path: Path, out_obj: Path) -> subprocess.CompletedProcess[str]:
+
+def _compile_cpp_file(
+    gxx: str,
+    cpp_path: Path,
+    out_obj: Path,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [gxx, "-std=c++20", "-Wall", "-Wextra", "-c", str(cpp_path), "-o", str(out_obj)],
         capture_output=True,
@@ -617,13 +676,16 @@ def _compile_cpp_file(gxx: str, cpp_path: Path, out_obj: Path) -> subprocess.Com
         check=False,
     )
 
+
 def _validate_polyglot_file_syntax(
     lang: str,
     file_path: Path,
     toolchains: Mapping[str, str | None],
     scratch_dir: Path,
 ) -> tuple[str, str]:
-    """Syntax-check or compile file_path when its toolchain is installed; return ('PASS'|'SKIP'|'FAIL', detail)."""
+    """Syntax-check or compile file_path when its toolchain is installed; return
+    ('PASS'|'SKIP'|'FAIL', detail).
+    """
     if lang == "fortran":
         gf = toolchains.get("gfortran")
         if not gf:
@@ -712,6 +774,7 @@ def _validate_polyglot_file_syntax(
         return ("PASS" if proc.returncode == 0 else "FAIL", (proc.stderr or "zig ast-check ok").strip())
 
     return ("SKIP", f"no validator configured for {lang}")
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

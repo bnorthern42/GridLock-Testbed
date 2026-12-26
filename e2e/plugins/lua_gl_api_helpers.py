@@ -6,32 +6,40 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Mapping
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
+    _find_x11_window_id,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_enabled,
+)
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
+)
+from e2e.editor.test_gui_search_everywhere import (  # noqa: E402
+    _open_toolbar_search_everywhere,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
 )
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.chrome.test_gui_resolutions_and_ocr import _find_x11_window_id  # noqa: E402
-from e2e.editor.test_gui_search_everywhere import _open_toolbar_search_everywhere  # noqa: E402
 
-# Canonical 14 gl.* namespaces (103 total bound APIs) from plugins/gridlock_lua/LuaBindings*.cpp.
+
+# Canonical 14 gl.* namespaces (103 total bound APIs) from
+# plugins/gridlock_lua/LuaBindings*.cpp.
 LUA_GL_NAMESPACES: dict[str, tuple[str, ...]] = {
     "api": (
         "abi_version",
@@ -166,10 +174,14 @@ LUA_GL_NAMESPACES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+
 def _lua_escape(text: str) -> str:
     return str(text).replace("\\", "\\\\").replace('"', '\\"')
 
-def find_mpi_workflow_example(gridlock_root: str | Path | None = None) -> Path | None:
+
+def find_mpi_workflow_example(
+    gridlock_root: str | Path | None = None,
+) -> Path | None:
     """Locate plugins/examples/mpi_workflow_lua/init.lua under sibling Gridlock."""
     candidates: list[Path] = []
     if gridlock_root is not None:
@@ -181,6 +193,7 @@ def find_mpi_workflow_example(gridlock_root: str | Path | None = None) -> Path |
             return cand.resolve()
     return None
 
+
 def generate_gl_probe_script(
     tmp_dir: str | Path,
     report_path: str | Path,
@@ -188,7 +201,9 @@ def generate_gl_probe_script(
     defer_sentinel_path: str | Path | None = None,
     filename: str = "init.lua",
 ) -> Path:
-    """Write a self-verifying Lua script that probes all 14 gl.* namespaces safely with pcall."""
+    """Write a self-verifying Lua script that probes all 14 gl.* namespaces safely
+    with pcall.
+    """
     out_dir = Path(tmp_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     esc_report = _lua_escape(str(Path(report_path).resolve()))
@@ -527,6 +542,7 @@ gl.api.log("info", "e2e_lua_gl_probe:done")
 """
     return atomic_write_text(out_dir / filename, src)
 
+
 def parse_gl_probe_report(path_or_text: str | Path) -> dict[str, Any]:
     """Parse JSON report produced by the 14-namespace Lua probe script."""
     if isinstance(path_or_text, Path) or (
@@ -599,6 +615,7 @@ def parse_gl_probe_report(path_or_text: str | Path) -> dict[str, Any]:
         "all_passed": all_passed,
     }
 
+
 def format_lua_gl_report(parsed: Mapping[str, Any]) -> str:
     """Format a compact per-namespace summary table for the 14 gl.* namespaces."""
     ns_map = parsed.get("namespaces", {})
@@ -630,6 +647,7 @@ def format_lua_gl_report(parsed: Mapping[str, Any]) -> str:
         lines.append(" | ".join(f"{r[i]:<{widths[i]}}" for i in range(4)))
     return "\n".join(lines)
 
+
 def _count_menu_items_matching(frame: Any, exact_name: str) -> int:
     mb = find_first(frame, role="menu bar", max_depth=3)
     if mb is None:
@@ -640,8 +658,11 @@ def _count_menu_items_matching(frame: Any, exact_name: str) -> int:
         if _safe_node_name(node).strip() == exact_name
     )
 
+
 def _invoke_reload_lua_configuration(sess: GridLockSession) -> str:
-    """Invoke lua.reload_init ('Reload Lua Configuration') via Tools -> Plugins or Search Everywhere."""
+    """Invoke lua.reload_init ('Reload Lua Configuration') via Tools -> Plugins or
+    Search Everywhere.
+    """
     mb = find_first(sess.frame, role="menu bar", max_depth=3)
     if mb is not None:
         reload_item = find_first(mb, role="menu item", name="Reload Lua Configuration", max_depth=6)
@@ -663,8 +684,15 @@ def _invoke_reload_lua_configuration(sess: GridLockSession) -> str:
         invoke_action(item)
     return "search_everywhere"
 
-def _count_search_everywhere_command_hits(sess: GridLockSession, query: str, needle: str) -> int:
-    """Open Search Everywhere, query a command, count matching rows, and dismiss via Escape."""
+
+def _count_search_everywhere_command_hits(
+    sess: GridLockSession,
+    query: str,
+    needle: str,
+) -> int:
+    """Open Search Everywhere, query a command, count matching rows, and dismiss
+    via Escape.
+    """
     wid = _find_x11_window_id(sess.pid) if os.environ.get("DISPLAY") else None
     dlg, search_edit, _plist, esc_btn = _open_toolbar_search_everywhere(sess, wid)
     try:
@@ -679,6 +707,7 @@ def _count_search_everywhere_command_hits(sess: GridLockSession, query: str, nee
         elif esc_btn is not None:
             invoke_action(esc_btn)
         time.sleep(0.2)
+
 
 def _live_prereqs() -> tuple[bool, str]:
     if os.environ.get("GRIDLOCK_E2E_OFFLINE") == "1":

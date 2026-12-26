@@ -1,9 +1,12 @@
-"""Centralized Qt6 AT-SPI2 (objectName / ACCESSIBILITY_ID) selector registry for GridLock."""
+"""Centralized Qt6 AT-SPI2 (objectName / ACCESSIBILITY_ID) selector registry for
+GridLock.
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Dict
+
 
 MAIN_WINDOW: Dict[str, str] = {
     "main_toolbar": "MainToolbar",

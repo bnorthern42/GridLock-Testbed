@@ -15,10 +15,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -30,12 +30,17 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     resolve_gridlock_bin,
 )
 
+
 HEX_ADDR_RE = re.compile(r"0x[0-9a-fA-F]+")
 
-# Build the user-home path regex dynamically to avoid literal path tokens in source
-USER_HOME_PATH_RE = re.compile(r"/" + r"home/[a-zA-Z0-9._-]+(?:/[^\s\"'<>]*)?")
+# Build the user-home path regex dynamically to avoid literal path tokens in
+# source
+USER_HOME_PATH_RE = re.compile(
+    "/".join(["", "home", r"[a-zA-Z0-9._-]+(?:/[^\s\"'<>]*)?"])
+)
 
 SKIP_WALK_DIRS: frozenset[str] = frozenset({".git", "qa_results", "build", "__pycache__"})
+
 
 def _safe_role_name(node: Any) -> str:
     try:
@@ -43,8 +48,10 @@ def _safe_role_name(node: Any) -> str:
     except Exception:
         return ""
 
+
 def _norm_ws(text: str) -> str:
     return " ".join(str(text or "").split())
+
 
 def _read_node_text(node: Any) -> str:
     try:
@@ -52,8 +59,10 @@ def _read_node_text(node: Any) -> str:
         if ti is not None and ti.characterCount > 0:
             return str(ti.getText(0, ti.characterCount))
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     return _safe_node_name(node)
+
 
 def find_caliper_fixtures(repo_root: str | Path) -> list[Path]:
     """Return sorted list of *.cali fixtures under repo_root (or [] when absent)."""
@@ -70,21 +79,34 @@ def find_caliper_fixtures(repo_root: str | Path) -> list[Path]:
                 found.append(Path(dirpath) / fname)
     return sorted(found)
 
+
 def check_trace_sanitized(text: str) -> tuple[bool, list[str]]:
-    """Return (True, []) when text has no unsanitized user-home paths; otherwise (False, matches)."""
+    """Return (True, []) when text has no unsanitized user-home paths; otherwise
+    (False, matches).
+    """
     matches = USER_HOME_PATH_RE.findall(str(text or ""))
     return (len(matches) == 0, matches)
 
-def check_trace_secrets_redacted(text: str, forbidden_secrets: Sequence[str]) -> tuple[bool, list[str]]:
-    """Return (True, []) when none of forbidden_secrets appear verbatim in exported trace text."""
+
+def check_trace_secrets_redacted(
+    text: str,
+    forbidden_secrets: Sequence[str],
+) -> tuple[bool, list[str]]:
+    """Return (True, []) when none of forbidden_secrets appear verbatim in
+    exported trace text.
+    """
     body = str(text or "")
     leaked = [s for s in forbidden_secrets if s and s in body]
     return (len(leaked) == 0, leaked)
 
+
 GDB_HEX_BYTE_RE = re.compile(r"\b0x[0-9a-fA-F]{2}\b")
 
+
 def parse_gdb_hex_bytes(gdb_output: str) -> list[str]:
-    """Extract lowercase hex byte strings ('0x55', '0x90', ...) from GDB 'x/Nxb' output."""
+    """Extract lowercase hex byte strings ('0x55', '0x90', ...) from GDB 'x/Nxb'
+    output.
+    """
     out: list[str] = []
     for line in str(gdb_output or "").splitlines():
         if ":" not in line:
@@ -93,8 +115,15 @@ def parse_gdb_hex_bytes(gdb_output: str) -> list[str]:
         out.extend(m.lower() for m in GDB_HEX_BYTE_RE.findall(rhs))
     return out
 
-def parse_gdb_x16_bytes_at(gdb_output: str, target_addr: int, rank_tag: str = "Rank 0") -> list[str]:
-    """Extract 16 sequential hex bytes at target_addr (and target_addr+8) from GDB 'x/16xb' output."""
+
+def parse_gdb_x16_bytes_at(
+    gdb_output: str,
+    target_addr: int,
+    rank_tag: str = "Rank 0",
+) -> list[str]:
+    """Extract 16 sequential hex bytes at target_addr (and target_addr+8) from GDB
+    'x/16xb' output.
+    """
     row0: list[str] = []
     row1: list[str] = []
     for ln in str(gdb_output or "").splitlines():
@@ -115,12 +144,20 @@ def parse_gdb_x16_bytes_at(gdb_output: str, target_addr: int, rank_tag: str = "R
             row1 = bs[:8]
     return row0 + row1
 
+
 MEMVIEW_ROW_RE = re.compile(r"^\s*(0[xX][0-9a-fA-F]+)\s+([^|]+)\|")
 
 HEX_PAIR_RE = re.compile(r"\b[0-9a-fA-F]{2}\b")
 
-def parse_memview_hex_bytes(dump_text: str, target_addr: int, count: int = 16) -> list[str]:
-    """Extract sequential lowercase '0x..' bytes starting at target_addr from MemView hex dump text."""
+
+def parse_memview_hex_bytes(
+    dump_text: str,
+    target_addr: int,
+    count: int = 16,
+) -> list[str]:
+    """Extract sequential lowercase '0x..' bytes starting at target_addr from
+    MemView hex dump text.
+    """
     rows_by_addr: dict[int, list[str]] = {}
     for ln in str(dump_text or "").splitlines():
         m = MEMVIEW_ROW_RE.match(ln)
@@ -149,6 +186,7 @@ def parse_memview_hex_bytes(dump_text: str, target_addr: int, count: int = 16) -
         cur += len(chunk)
     return out
 
+
 _SCI_FLOAT_PAT = r"[-+]?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?"
 
 ARRAY_PLOT_STATS_RE = re.compile(
@@ -156,8 +194,11 @@ ARRAY_PLOT_STATS_RE = re.compile(
     rf"Mean:\s*({_SCI_FLOAT_PAT})\s*\|\s*L2:\s*({_SCI_FLOAT_PAT})"
 )
 
+
 def parse_array_plot_stats(stats_text: str) -> dict[str, float] | None:
-    """Parse ArrayPlotDialog footer stats ('Min: ... | Max: ... | Mean: ... | L2: ...')."""
+    """Parse ArrayPlotDialog footer stats ('Min: ... | Max: ... | Mean: ... | L2:
+    ...').
+    """
     m = ARRAY_PLOT_STATS_RE.search(str(stats_text or ""))
     if not m:
         return None
@@ -171,11 +212,13 @@ def parse_array_plot_stats(stats_text: str) -> dict[str, float] | None:
     except ValueError:
         return None
 
+
 STRUCT_LAYOUT_SUMMARY_RE = re.compile(
     r"struct\s+(\S+)\s*\|\s*sizeof\s*=\s*(\d+)\s*B\s*\|\s*align\s*=\s*(\d+)\s*B\s*\|\s*"
     r"padding\s*=\s*(\d+)\s*B.*?64B\s+cache\s+lines\s*=\s*(\d+)\s*\|\s*packed\s*=\s*(\d+)\s*B",
     re.IGNORECASE,
 )
+
 
 def parse_struct_layout_summary(summary_text: str) -> dict[str, Any] | None:
     """Parse StructLayoutDialog summary text into numeric layout metrics."""
@@ -191,6 +234,7 @@ def parse_struct_layout_summary(summary_text: str) -> dict[str, Any] | None:
         "packed": int(m.group(6)),
     }
 
+
 MEM_DIFF_COUNT_RE = re.compile(r"(\d+)\s+(?:differing|diff(?:erent)?|mismatched)\s+byte", re.IGNORECASE)
 
 MEM_DIFF_TAB_COUNT_RE = re.compile(r"\(\s*(\d+)\s+diffs?\s*\)", re.IGNORECASE)
@@ -198,6 +242,7 @@ MEM_DIFF_TAB_COUNT_RE = re.compile(r"\(\s*(\d+)\s+diffs?\s*\)", re.IGNORECASE)
 MEM_DIFF_OFFSET_PIPE_RE = re.compile(r"^\s*\+0[xX][0-9a-fA-F]+\s+(.+?)\s*\|\s*(.+?)\s*$")
 
 MEM_DIFF_OFFSET_PAIR_RE = re.compile(r"^\s*\+0[xX][0-9a-fA-F]+\s+(\S+)\s+(\S+)\s*$")
+
 
 def parse_mem_diff_has_divergence(text: str) -> bool:
     """Return True iff Memory View rank-diff text proves non-zero byte/value divergence.
@@ -242,14 +287,18 @@ def parse_mem_diff_has_divergence(text: str) -> bool:
 
     return False
 
+
 def verify_evaluator_output(text: str, expected: str) -> bool:
-    """Return True when expected appears as a standalone token inside evaluator output text."""
+    """Return True when expected appears as a standalone token inside evaluator
+    output text.
+    """
     body = str(text or "")
     token = str(expected or "").strip()
     if not body or not token:
         return False
     pattern = re.compile(r"(?:^|[^0-9A-Za-z_])" + re.escape(token) + r"(?:$|[^0-9A-Za-z_])")
     return bool(pattern.search(body))
+
 
 def _find_disasm_hex(frame: Any) -> str | None:
     for lbl in find_all(frame, role="label", max_depth=8):
@@ -259,6 +308,7 @@ def _find_disasm_hex(frame: Any) -> str | None:
             if m:
                 return m.group(0)
     return None
+
 
 def _call_stack_non_empty(frame: Any) -> bool:
     cs_panel = find_first(frame, role="panel", name="Call Stack", max_depth=3)
@@ -270,6 +320,7 @@ def _call_stack_non_empty(frame: Any) -> bool:
     cells = [_safe_node_name(c).strip() for c in find_all(cs_table, role="table cell", max_depth=4)]
     return any(bool(c) for c in cells)
 
+
 def _stop_if_active(frame: Any) -> None:
     tb = find_first(frame, role="tool bar", name="Main Toolbar", max_depth=3)
     if tb is None:
@@ -280,7 +331,9 @@ def _stop_if_active(frame: Any) -> None:
             invoke_action(stop_btn)
             wait_for(lambda: not is_enabled(stop_btn), timeout=8.0, interval=0.1, description="Stop Session")
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
+
 
 def _get_bottom_tab_strip(frame: Any) -> tuple[Any, dict[str, Any]]:
     tab_lists = [
@@ -299,6 +352,7 @@ def _get_bottom_tab_strip(frame: Any) -> tuple[Any, dict[str, Any]]:
             by_name[norm] = tab
     return tab_list, by_name
 
+
 TAB_CATEGORY_MAP: dict[str, str] = {
     "build": "Build",
     "code diagnostics": "Build",
@@ -313,6 +367,7 @@ TAB_CATEGORY_MAP: dict[str, str] = {
     "os threads locks": "Threading",
 }
 
+
 def _ensure_bottom_category_checked(frame: Any, tab_name: str) -> None:
     cat_name = TAB_CATEGORY_MAP.get(_norm_ws(tab_name).lower())
     if not cat_name:
@@ -326,6 +381,7 @@ def _ensure_bottom_category_checked(frame: Any, tab_name: str) -> None:
             interval=0.05,
             description=f"Bottom category '{cat_name}' checked",
         )
+
 
 def _select_bottom_tab(frame: Any, tab_name: str) -> tuple[Any, str]:
     _ensure_bottom_category_checked(frame, tab_name)
@@ -357,7 +413,12 @@ def _select_bottom_tab(frame: Any, tab_name: str) -> tuple[Any, str]:
         )
     return tab, matched_name
 
-def _trigger_menu_subprocess(target_pid: int, menu_name: str, item_name: str) -> subprocess.Popen[str]:
+
+def _trigger_menu_subprocess(
+    target_pid: int,
+    menu_name: str,
+    item_name: str,
+) -> subprocess.Popen[str]:
     snippet = "\n".join(
         [
             "import sys, pyatspi",
@@ -381,12 +442,15 @@ def _trigger_menu_subprocess(target_pid: int, menu_name: str, item_name: str) ->
         shell=False,
     )
 
+
 def _click_sibling_button_async(
     target_pid: int,
     anchor_btn_name: str,
     target_btn_name: str,
 ) -> subprocess.Popen[str]:
-    """Click a button in the same toolbar/container as anchor_btn_name asynchronously (for modal QFileDialog)."""
+    """Click a button in the same toolbar/container as anchor_btn_name
+    asynchronously (for modal QFileDialog).
+    """
     snippet = "\n".join(
         [
             "import sys, pyatspi",
@@ -411,12 +475,15 @@ def _click_sibling_button_async(
         shell=False,
     )
 
+
 def _click_dialog_button_async(
     target_pid: int,
     dialog_title_substr: str,
     button_name: str,
 ) -> subprocess.Popen[str]:
-    """Click a button inside a top-level dialog matching dialog_title_substr asynchronously."""
+    """Click a button inside a top-level dialog matching dialog_title_substr
+    asynchronously.
+    """
     snippet = "\n".join(
         [
             "import sys, pyatspi",
@@ -447,12 +514,15 @@ def _click_dialog_button_async(
         shell=False,
     )
 
+
 def _complete_save_dialog_to_path(
     session: GridLockSession,
     out_path: Path,
     dlg: Any,
 ) -> None:
-    """Fill out_path into a Qt QFileDialog Save dialog, click Save, and wait for it to close."""
+    """Fill out_path into a Qt QFileDialog Save dialog, click Save, and wait for
+    it to close.
+    """
     edits = find_all(dlg, role="text", max_depth=8)
     if not edits:
         raise AssertionError("Save file dialog missing filename text input")
@@ -479,6 +549,7 @@ def _complete_save_dialog_to_path(
         description="Save QFileDialog closed",
     )
 
+
 def _finish_helper(proc: subprocess.Popen[str]) -> None:
     try:
         proc.wait(timeout=3.0)
@@ -486,9 +557,11 @@ def _finish_helper(proc: subprocess.Popen[str]) -> None:
         proc.kill()
         proc.wait(timeout=2.0)
 
+
 def _is_showing(node: Any) -> bool:
     states = get_state_names(node)
     return "showing" in states or "visible" in states
+
 
 def _find_visible_dialogs(app: Any, main_frame: Any) -> list[Any]:
     dialogs: list[Any] = []
@@ -511,6 +584,7 @@ def _find_visible_dialogs(app: Any, main_frame: Any) -> list[Any]:
             dialogs.append(child)
     return dialogs
 
+
 def _dismiss_dialog(app: Any, main_frame: Any, dlg: Any) -> None:
     for btn_name in ("Cancel", "Close", "OK"):
         btn = find_first(dlg, role="button", name=btn_name, max_depth=8)
@@ -523,6 +597,7 @@ def _dismiss_dialog(app: Any, main_frame: Any, dlg: Any) -> None:
         interval=0.1,
         description="Dialog dismissed cleanly",
     )
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

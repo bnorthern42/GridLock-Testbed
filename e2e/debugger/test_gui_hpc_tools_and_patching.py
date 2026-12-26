@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for GridLock HPC inspection tabs, rank diff, Caliper, MI trace export, and patch safety."""
+"""Live pyatspi GUI tests for GridLock HPC inspection tabs, rank diff, Caliper, MI
+trace export, and patch safety.
+"""
 
 from __future__ import annotations
 
@@ -19,10 +21,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -30,62 +32,67 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
+from e2e.debugger.hpc_tools_helpers import (  # noqa: E402, F401
+    _call_stack_non_empty,
+    _click_dialog_button_async,
+    _click_sibling_button_async,
+    _complete_save_dialog_to_path,
+    _dismiss_dialog,
+    _ensure_bottom_category_checked,
+    _find_disasm_hex,
+    _find_visible_dialogs,
+    _finish_helper,
+    _get_bottom_tab_strip,
+    _is_showing,
+    _live_prereqs,
+    _norm_ws,
+    _read_node_text,
+    _safe_role_name,
+    _SCI_FLOAT_PAT,
+    _select_bottom_tab,
+    _stop_if_active,
+    _trigger_menu_subprocess,
+    ARRAY_PLOT_STATS_RE,
+    check_trace_sanitized,
+    check_trace_secrets_redacted,
+    find_caliper_fixtures,
+    GDB_HEX_BYTE_RE,
+    HEX_ADDR_RE,
+    HEX_PAIR_RE,
+    MEM_DIFF_COUNT_RE,
+    MEM_DIFF_OFFSET_PAIR_RE,
+    MEM_DIFF_OFFSET_PIPE_RE,
+    MEM_DIFF_TAB_COUNT_RE,
+    MEMVIEW_ROW_RE,
+    parse_array_plot_stats,
+    parse_gdb_hex_bytes,
+    parse_gdb_x16_bytes_at,
+    parse_mem_diff_has_divergence,
+    parse_memview_hex_bytes,
+    parse_struct_layout_summary,
+    SKIP_WALK_DIRS,
+    STRUCT_LAYOUT_SUMMARY_RE,
+    TAB_CATEGORY_MAP,
+    USER_HOME_PATH_RE,
+    verify_evaluator_output,
+)
+from e2e.debugger.hpc_tools_visualizer_cases import (  # noqa: E402
+    HpcToolsVisualizerCasesMixin,
+)
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
 )
 
-from e2e.debugger.hpc_tools_helpers import (  # noqa: E402, F401
-    HEX_ADDR_RE,
-    USER_HOME_PATH_RE,
-    SKIP_WALK_DIRS,
-    _safe_role_name,
-    _norm_ws,
-    _read_node_text,
-    find_caliper_fixtures,
-    check_trace_sanitized,
-    check_trace_secrets_redacted,
-    GDB_HEX_BYTE_RE,
-    parse_gdb_hex_bytes,
-    parse_gdb_x16_bytes_at,
-    MEMVIEW_ROW_RE,
-    HEX_PAIR_RE,
-    parse_memview_hex_bytes,
-    _SCI_FLOAT_PAT,
-    ARRAY_PLOT_STATS_RE,
-    parse_array_plot_stats,
-    STRUCT_LAYOUT_SUMMARY_RE,
-    parse_struct_layout_summary,
-    MEM_DIFF_COUNT_RE,
-    MEM_DIFF_TAB_COUNT_RE,
-    MEM_DIFF_OFFSET_PIPE_RE,
-    MEM_DIFF_OFFSET_PAIR_RE,
-    parse_mem_diff_has_divergence,
-    verify_evaluator_output,
-    _find_disasm_hex,
-    _call_stack_non_empty,
-    _stop_if_active,
-    _get_bottom_tab_strip,
-    TAB_CATEGORY_MAP,
-    _ensure_bottom_category_checked,
-    _select_bottom_tab,
-    _trigger_menu_subprocess,
-    _click_sibling_button_async,
-    _click_dialog_button_async,
-    _complete_save_dialog_to_path,
-    _finish_helper,
-    _is_showing,
-    _find_visible_dialogs,
-    _dismiss_dialog,
-    _live_prereqs,
-)
-from e2e.debugger.hpc_tools_visualizer_cases import HpcToolsVisualizerCasesMixin  # noqa: E402
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.TestCase):
-    """Live AT-SPI2 tests for MPI inspection tabs, Compare Ranks, Caliper, MI trace export, and patch safety."""
+    """Live AT-SPI2 tests for MPI inspection tabs, Compare Ranks, Caliper, MI
+    trace export, and patch safety.
+    """
 
     def test_live_mpi_inspection_tabs_compare_ranks_patch_safety_and_trace_export(self) -> None:
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
@@ -108,7 +115,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                 cfg_dir.mkdir(parents=True, exist_ok=True)
                 ws_dir.mkdir(parents=True, exist_ok=True)
 
-                # Copy target binary into temp dir so tracked build/bin/ is never touched
+                # Copy target binary into temp dir so tracked build/bin/ is
+                # never touched
                 tmp_mpi_bin = tmp_path / "hpc_c_mpi_halo"
                 shutil.copy2(src_mpi_bin, tmp_mpi_bin)
                 trace_file = tmp_path / "sanitized_trace.mi.log"
@@ -154,10 +162,12 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                             description="2-rank MPI session stopped at main",
                         )
 
-                        # Send a secret env var via GDB Console so it enters the MI transcript for redaction check
+                        # Send a secret env var via GDB Console so it enters
+                        # the MI transcript for redaction check
                         _send_gdb_cmd(session.frame, f"set environment API_KEY={secret_token}", wait_s=0.35)
 
-                        # 1. Binary patch safety + REAL live instruction patch & revert on temp binary
+                        # 1. Binary patch safety + REAL live instruction patch
+                        # & revert on temp binary
                         bin_btn = find_first(tb, role="check box", name="BINARY", max_depth=2)
                         self.assertIsNotNone(bin_btn, "BINARY perspective button not found")
                         invoke_action(bin_btn, "Press")
@@ -177,7 +187,9 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                         )
 
                         if shutil.which("xdotool"):
-                            def _read_latest_bytes_by_rank(addr_hex: str) -> dict[str, list[str]]:
+                            def _read_latest_bytes_by_rank(
+                                addr_hex: str,
+                            ) -> dict[str, list[str]]:
                                 full = _send_gdb_cmd(session.frame, f"x/4xb {addr_hex}", wait_s=0.5)
                                 by_rank: dict[str, list[str]] = {}
                                 for ln in full.splitlines():
@@ -189,7 +201,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                                     by_rank[rk_key] = b
                                 return by_rank
 
-                            # Focus DisassemblyView (in Linear mode so selectedInstructionAddress() is live)
+                            # Focus DisassemblyView (in Linear mode so
+                            # selectedInstructionAddress() is live)
                             # and invoke Alt+P (Patch Instruction).
                             wid = _find_x11_window_id(session.pid or 0)
                             if wid:
@@ -234,7 +247,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                                 interval=0.1,
                                 description="Patch Instruction dialog opened via Alt+P",
                             )
-                            # Extract exact target address printed by promptPatchInstructionDialog()
+                            # Extract exact target address printed by
+                            # promptPatchInstructionDialog()
                             patch_addr = disasm_addr
                             for lbl in find_all(patch_dlg, role="label", max_depth=6):
                                 m_addr = HEX_ADDR_RE.search(_safe_node_name(lbl))
@@ -251,7 +265,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                                 description="Patch Instruction dialog closed",
                             )
 
-                            # Verify Revert All Patches is enabled, DISASM marks [PATCHED], and focused rank has 0x90 bytes
+                            # Verify Revert All Patches is enabled, DISASM
+                            # marks [PATCHED], and focused rank has 0x90 bytes
                             wait_for(
                                 lambda: is_enabled(revert_btn),
                                 timeout=4.0,
@@ -275,7 +290,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                             assert patched_rank is not None
                             patched_bytes = patched_by_rank[patched_rank]
 
-                            # Revert All Patches and confirm original non-NOP instruction bytes are restored
+                            # Revert All Patches and confirm original non-NOP
+                            # instruction bytes are restored
                             invoke_action(revert_btn, "Press")
                             wait_for(
                                 lambda: not is_enabled(revert_btn),
@@ -301,8 +317,10 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                                 f"Expected 0x90 NOP bytes cleared after revert on {patched_rank}: {reverted_bytes}",
                             )
 
-                        # 2. Memory View tab: verify Read hex bytes match live GDB x/16xb,
-                        # export CSV + binary dumps to tmpdir, and inspect LIBRARY MEMORY MAP (/proc/smaps).
+                        # 2. Memory View tab: verify Read hex bytes match live
+                        # GDB x/16xb,
+                        # export CSV + binary dumps to tmpdir, and inspect
+                        # LIBRARY MEMORY MAP (/proc/smaps).
                         disasm_addr_int = int(disasm_addr, 16)
                         gdb_x16_out = _send_gdb_cmd(session.frame, f"x/16xb {disasm_addr}", wait_s=0.6)
                         gdb_16_bytes = parse_gdb_x16_bytes_at(gdb_x16_out, disasm_addr_int, rank_tag="Rank 0")
@@ -356,7 +374,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                         self.assertEqual(rendered_16_bytes, gdb_16_bytes)
                         self.assertTrue(is_enabled(read_btn))
 
-                        # 2b. Export Memory Matrix to both CSV and Binary files in tmp_path
+                        # 2b. Export Memory Matrix to both CSV and Binary files
+                        # in tmp_path
                         for export_name in ("mem_dump.csv", "mem_dump.bin"):
                             out_file = tmp_path / export_name
                             exp_helper = _click_sibling_button_async(session.pid or 0, "Read", "Export")
@@ -379,7 +398,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                             finally:
                                 _finish_helper(exp_helper)
 
-                            # Dismiss the post-export "Export Complete" QMessageBox
+                            # Dismiss the post-export "Export Complete"
+                            # QMessageBox
                             done_dlg = wait_for(
                                 lambda: next(
                                     (
@@ -418,7 +438,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                             f"Exported mem_dump.bin prefix mismatch vs GDB x/16xb at {disasm_addr}",
                         )
 
-                        # 2c. Switch to LIBRARY MEMORY MAP and verify MemoryProfilerWidget (/proc/smaps)
+                        # 2c. Switch to LIBRARY MEMORY MAP and verify
+                        # MemoryProfilerWidget (/proc/smaps)
                         map_mode_btn = find_first(mem_view_root, name="LIBRARY MEMORY MAP", max_depth=6)
                         hex_mode_btn = find_first(mem_view_root, name="HEX DUMP", max_depth=6)
                         self.assertIsNotNone(map_mode_btn, "MemView 'LIBRARY MEMORY MAP' mode button missing")
@@ -510,7 +531,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                         invoke_action(hex_mode_btn, "Press")
                         time.sleep(0.15)
 
-                        # 3. Evaluator tab: evaluate '1 + 2' AND a mutating expression ('argc = 42', then read 'argc')
+                        # 3. Evaluator tab: evaluate '1 + 2' AND a mutating
+                        # expression ('argc = 42', then read 'argc')
                         _select_bottom_tab(session.frame, "Evaluator")
                         eval_btn = wait_for(
                             lambda: find_first(session.frame, role="button", name="Evaluate", max_depth=10),
@@ -547,7 +569,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                         )
                         self.assertTrue(verify_evaluator_output(eval_out, "3"))
 
-                        # Mutating expression: save argc, mutate argc = 42, read back argc, then restore
+                        # Mutating expression: save argc, mutate argc = 42,
+                        # read back argc, then restore
                         orig_argc_out = _send_gdb_cmd(session.frame, "print argc", wait_s=0.3)
                         orig_argc_m = re.search(r"=\s*(\d+)", orig_argc_out)
                         orig_argc = orig_argc_m.group(1) if orig_argc_m else "1"
@@ -567,15 +590,18 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                         )
                         _send_gdb_cmd(session.frame, f"set var argc = {orig_argc}", wait_s=0.25)
 
-                        # 4. MPI Diagnostics, OpenMP Inspector, OS Threads Locks tabs while paused
+                        # 4. MPI Diagnostics, OpenMP Inspector, OS Threads
+                        # Locks tabs while paused
                         for tab_label in ("MPI Diagnostics", "OpenMP Inspector", "OS Threads Locks"):
                             tab_node, matched = _select_bottom_tab(session.frame, tab_label)
                             self.assertTrue(bool(matched))
                             self.assertIsNotNone(tab_node)
                             time.sleep(0.15)
 
-                        # 5. Advance to mpi_halo.c:70 (MPI_Barrier) where Rank 0 vs Rank 1 have real divergent memory (&dom),
-                        # then run Compare Ranks / Diff Ranks and verify divergence is rendered!
+                        # 5. Advance to mpi_halo.c:70 (MPI_Barrier) where Rank
+                        # 0 vs Rank 1 have real divergent memory (&dom),
+                        # then run Compare Ranks / Diff Ranks and verify
+                        # divergence is rendered!
                         _send_gdb_cmd(session.frame, "break mpi_halo.c:70", wait_s=0.35)
                         cont_btn = find_first(tb, role="button", name="Continue", max_depth=2)
                         self.assertIsNotNone(cont_btn, "Continue button missing")
@@ -605,7 +631,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                             )
                             self.assertTrue(is_enabled(diff_btn))
 
-                            # Set address to '&dom' and target '1' and click Diff Ranks to compare divergent rank memory
+                            # Set address to '&dom' and target '1' and click
+                            # Diff Ranks to compare divergent rank memory
                             mem_read_btn = find_first(session.frame, role="button", name="Read", max_depth=10)
                             if mem_read_btn is not None and mem_read_btn.parent is not None:
                                 addr_edit = find_first(mem_read_btn.parent, role="text", max_depth=3)
@@ -624,8 +651,10 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                                 else session.frame
                             )
 
-                            # Wait for the non-Baseline target diff tab (e.g. 'Rank 1 (19 diffs)') and select it
-                            # so the BASELINE vs TARGET diff pane (not the single-column Baseline tab) is active.
+                            # Wait for the non-Baseline target diff tab (e.g.
+                            # 'Rank 1 (19 diffs)') and select it
+                            # so the BASELINE vs TARGET diff pane (not the
+                            # single-column Baseline tab) is active.
                             target_diff_tab = wait_for(
                                 lambda: next(
                                     (
@@ -670,7 +699,9 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                                 f"Expected strict byte/value divergence in Compare Ranks diff for &dom, got: {diff_txt[:300]!r}",
                             )
 
-                            # Also verify Thread-scope diff (Scope: Threads -> Diff Ranks -> Baseline: Thread tab renders cleanly)
+                            # Also verify Thread-scope diff (Scope: Threads ->
+                            # Diff Ranks -> Baseline: Thread tab renders
+                            # cleanly)
                             scope_combo = next(
                                 (
                                     c
@@ -716,8 +747,10 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                         finally:
                             _finish_helper(helper)
 
-                        # Stop active debug session cleanly, then trigger File -> Exit and confirm
-                        # so QCoreApplication::aboutToQuit flushes --export-mi-trace to trace_file.
+                        # Stop active debug session cleanly, then trigger File
+                        # -> Exit and confirm
+                        # so QCoreApplication::aboutToQuit flushes
+                        # --export-mi-trace to trace_file.
                         _stop_if_active(session.frame)
                         exit_helper = _trigger_menu_subprocess(session.pid, "File", "Exit")
                         try:
@@ -729,6 +762,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                                         try:
                                             invoke_action(yes_btn, "Press")
                                         except Exception:
+                                            # Best-effort AT-SPI2/UI probe; continue
+                                            # on transient error.
                                             pass
                                         break
                                 time.sleep(0.1)
@@ -743,7 +778,8 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                     finally:
                         _stop_if_active(session.frame)
 
-                # 6. Verify sanitized GDB/MI trace export file created, non-empty, home-sanitized, and secret-redacted
+                # 6. Verify sanitized GDB/MI trace export file created,
+                # non-empty, home-sanitized, and secret-redacted
                 self.assertTrue(trace_file.is_file(), f"Expected MI trace file at {trace_file}")
                 trace_text = trace_file.read_text(encoding="utf-8", errors="replace")
                 self.assertGreater(len(trace_text.strip()), 0, "Exported GDB/MI trace file is empty")
@@ -814,12 +850,14 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                 self.assertTrue(is_enabled(caliper_item))
                 self.assertTrue(is_enabled(export_item))
 
-                # Select Caliper Report bottom tab to confirm viewer surface is mounted & responsive
+                # Select Caliper Report bottom tab to confirm viewer surface is
+                # mounted & responsive
                 cali_tab, matched_cali = _select_bottom_tab(session.frame, "Caliper Report")
                 self.assertEqual(matched_cali, "Caliper Report")
                 self.assertIsNotNone(cali_tab)
 
-                # Open Caliper file dialog and dismiss cleanly if Qt renders it in-app
+                # Open Caliper file dialog and dismiss cleanly if Qt renders it
+                # in-app
                 helper = _trigger_menu_subprocess(session.pid, "Tools", "Open Caliper Report (.cali)...")
                 try:
                     time.sleep(0.5)
@@ -835,6 +873,7 @@ class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.Test
                         "menu action & Caliper Report tab verified.",
                         flush=True,
                     )
+
 
 if __name__ == "__main__":
     unittest.main()

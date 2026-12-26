@@ -8,16 +8,18 @@ import unittest
 from pathlib import Path
 
 from e2e.debugger.test_gui_mpi_diagnostics import (
-    MPI_DIAGNOSTICS_SUBVIEWS,
     detect_fp_nan_inf_marker,
     discover_pmpi_library,
     format_mpi_subview_checklist,
+    MPI_DIAGNOSTICS_SUBVIEWS,
     write_pmpi_rich_mpi_fixture,
 )
 
 
 class TestGuiMpiDiagnosticsOffline(unittest.TestCase):
-    """Verify PMPI library discovery, 6-subview checklist formatter, NaN/Inf parser, and fixture generator."""
+    """Verify PMPI library discovery, 6-subview checklist formatter, NaN/Inf
+    parser, and fixture generator.
+    """
 
     def test_discover_pmpi_library_env_and_build_dirs(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gl_pmpi_disc_") as td:

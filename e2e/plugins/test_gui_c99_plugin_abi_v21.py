@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Live pyatspi GUI E2E suite for pure-C99 Plugin ABI v2.1 host vtables, libsparse_matrix_viz.so, and C++23 PluginInstaller."""
+"""Live pyatspi GUI E2E suite for pure-C99 Plugin ABI v2.1 host vtables,
+libsparse_matrix_viz.so, and C++23 PluginInstaller.
+"""
 
 from __future__ import annotations
 
@@ -19,28 +21,51 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
+    _find_x11_window_id,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     wait_for,
-)
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    _safe_node_role,
-    resolve_gridlock_bin,
 )
 from e2e.config.test_gui_config_autoreload import (  # noqa: E402
     _read_status_bar_texts,
     atomic_write_text,
 )
-from e2e.editor.test_gui_explorer_and_editor_safety import _read_active_editor_buffer  # noqa: E402
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+    _dismiss_dialogs,
+    _finish_helper,
+)
 from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
     _add_function_breakpoint,
     _stop_session_if_active,
+)
+from e2e.editor.test_gui_explorer_and_editor_safety import (  # noqa: E402
+    _read_active_editor_buffer,
+)
+from e2e.editor.test_gui_search_everywhere import (  # noqa: E402
+    _open_toolbar_search_everywhere,
+)
+from e2e.plugins.c99_plugin_abi_helpers import (  # noqa: E402, F401
+    _c_escape,
+    _find_gridlock_include_dir,
+    _live_prereqs,
+    _prepare_c17_target,
+    _read_all_editor_texts,
+    EXPECTED_DBG_NULL_SLOTS,
+    EXPECTED_HOST_VTABLES,
+    EXPECTED_LIFECYCLE_HOOKS,
+    find_sparse_matrix_viz_so,
+    format_c99_abi_report,
+    parse_probe_log,
+    write_c99_abi_v21_probe_source,
+    write_single_file_cpp_plugin_source,
 )
 from e2e.plugins.test_gui_plugin_abi_and_lockfile import (  # noqa: E402
     _click_dialog_button,
@@ -51,35 +76,21 @@ from e2e.plugins.test_gui_plugin_abi_and_lockfile import (  # noqa: E402
     _select_preferences_plugins_page,
     run_verify_plugin_cli,
 )
-from e2e.chrome.test_gui_resolutions_and_ocr import _find_x11_window_id  # noqa: E402
-from e2e.editor.test_gui_search_everywhere import _open_toolbar_search_everywhere  # noqa: E402
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _assert_frame_responsive,
-    _dismiss_dialogs,
-    _finish_helper,
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    _safe_node_role,
+    resolve_gridlock_bin,
 )
 
-from e2e.plugins.c99_plugin_abi_helpers import (  # noqa: E402, F401
-    EXPECTED_LIFECYCLE_HOOKS,
-    EXPECTED_HOST_VTABLES,
-    EXPECTED_DBG_NULL_SLOTS,
-    _c_escape,
-    find_sparse_matrix_viz_so,
-    write_c99_abi_v21_probe_source,
-    write_single_file_cpp_plugin_source,
-    parse_probe_log,
-    format_c99_abi_report,
-    _find_gridlock_include_dir,
-    _read_all_editor_texts,
-    _prepare_c17_target,
-    _live_prereqs,
-)
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiC99PluginAbiV21Live(unittest.TestCase):
-    """Live pyatspi E2E tests for pure-C99 ABI v2.1 host vtables, libsparse_matrix_viz.so, and C++23 PluginInstaller."""
+    """Live pyatspi E2E tests for pure-C99 ABI v2.1 host vtables,
+    libsparse_matrix_viz.so, and C++23 PluginInstaller.
+    """
 
     gridlock_bin: str = ""
     gridlock_root: Path = REPO_ROOT.parent / "Gridlock"
@@ -107,7 +118,9 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
             print(f"\n[c99_abi_v21] Coverage Summary:\n{format_c99_abi_report(cls._rows)}\n", flush=True)
 
     def test_01_c99_abi_v21_probe_all_callbacks_vtables_and_f023_tracking(self) -> None:
-        """Compile strict pure-C99 ABI v2.1 probe, verify all 5 lifecycle hooks, 9 host vtables, and F-023 audit."""
+        """Compile strict pure-C99 ABI v2.1 probe, verify all 5 lifecycle hooks, 9
+        host vtables, and F-023 audit.
+        """
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
         if not cc:
             self.skipTest("No C compiler (cc/gcc/clang) found for pure-C99 ABI v2.1 probe compilation")
@@ -159,7 +172,8 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
             )
             so_path.chmod(0o755)
 
-            # Verify --verify-plugin CLI passes ABI v2.1 sandbox before GUI launch.
+            # Verify --verify-plugin CLI passes ABI v2.1 sandbox before GUI
+            # launch.
             verify_cfg = root / "cfg_verify"
             verify_cfg.mkdir(parents=True, exist_ok=True)
             vcli = run_verify_plugin_cli(self.gridlock_bin, so_path, config_dir=verify_cfg)
@@ -182,7 +196,8 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
             ) as sess:
                 _assert_frame_responsive(sess.frame)
 
-                # 1. Wait for INIT + deferred core->defer_fn callback in probe log.
+                # 1. Wait for INIT + deferred core->defer_fn callback in probe
+                # log.
                 wait_for(
                     lambda: probe_log.is_file()
                     and "VTABLE|core_defer|fired=1" in probe_log.read_text(encoding="utf-8"),
@@ -191,7 +206,8 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
                     description="C99 probe INIT and core->defer_fn log markers",
                 )
 
-                # 2. Verify observable UI side effect: status bar segment "C99-ABI-2.1" from ui->set_status_segment.
+                # 2. Verify observable UI side effect: status bar segment
+                # "C99-ABI-2.1" from ui->set_status_segment.
                 wait_for(
                     lambda: any("C99-ABI-2.1" in t for t in _read_status_bar_texts(sess.frame)),
                     timeout=5.0,
@@ -199,7 +215,8 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
                     description="plugin status segment 'C99-ABI-2.1' in status bar",
                 )
 
-                # 3. Trigger live theme change via config.toml hot-reload -> fires on_theme_changed!
+                # 3. Trigger live theme change via config.toml hot-reload ->
+                # fires on_theme_changed!
                 atomic_write_text(
                     cfg_dir / "config.toml",
                     'schema_version = 1\n\n[appearance]\ntheme = "solarized_light"\n',
@@ -211,7 +228,9 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
                     description="LIFECYCLE|on_theme_changed callback after theme hot-reload",
                 )
 
-                # 4. Run target debug session -> fires launch_hook, on_session_start, on_rank_stopped, focus_rank, on_session_end!
+                # 4. Run target debug session -> fires launch_hook,
+                # on_session_start, on_rank_stopped, focus_rank,
+                # on_session_end!
                 _add_function_breakpoint(sess.frame, "main")
                 tb = find_first(sess.frame, role="tool bar", name="Main Toolbar", max_depth=3) or sess.frame
                 run_btn = find_first(tb, role="button", name="Run", max_depth=4) or find_first(
@@ -280,7 +299,8 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
             self.assertEqual(parsed["vtables"]["mcp"].get("tool_rc"), "0")
             self.assertEqual(parsed["vtables"]["mcp"].get("res_rc"), "0")
 
-            # F-019 / F-023 explicit upstream tracking (recorded honestly, never crashing or faking passes).
+            # F-019 / F-023 explicit upstream tracking (recorded honestly,
+            # never crashing or faking passes).
             null_cnt = parsed["dbg_null_slots"].get("null_count", "?")
             f023_summary = (
                 f"null_dbg_slots={null_cnt}/5; "
@@ -314,7 +334,9 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
             )
 
     def test_02_sparse_matrix_viz_plugin_loads_and_opens_virtual_buffer(self) -> None:
-        """Load built libsparse_matrix_viz.so, invoke its registered command, and verify virtual buffer opens."""
+        """Load built libsparse_matrix_viz.so, invoke its registered command, and
+        verify virtual buffer opens.
+        """
         sparse_so = find_sparse_matrix_viz_so(self.gridlock_root)
         if sparse_so is None:
             self.skipTest(f"libsparse_matrix_viz.so not built under {self.gridlock_root}")
@@ -352,7 +374,8 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
                     _dismiss_dialogs(sess.app, sess.frame)
                     _finish_helper(helper)
 
-                # 2. Invoke 'Matrix Viz: Open Sparse Matrix Summary' via Tools -> Plugins submenu or Search Everywhere.
+                # 2. Invoke 'Matrix Viz: Open Sparse Matrix Summary' via Tools
+                # -> Plugins submenu or Search Everywhere.
                 invoked_cmd = False
                 mb = find_first(sess.frame, role="menu bar", max_depth=3)
                 tools_menu = find_first(mb, role="menu item", name="Tools", max_depth=2) if mb else None
@@ -418,7 +441,9 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
         )
 
     def test_03_single_file_cpp23_plugin_compile_via_plugin_installer(self) -> None:
-        """Compile and install a disposable single-file .cpp ABI v2.1 plugin via PluginInstaller (file:// repo)."""
+        """Compile and install a disposable single-file .cpp ABI v2.1 plugin via
+        PluginInstaller (file:// repo).
+        """
         cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
         if not cxx:
             self.skipTest("No C++ compiler (c++/g++/clang++) found for single-file .cpp PluginInstaller test")
@@ -461,7 +486,8 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
                     "enabled = true\n",
                 )
 
-                # Phase A: Open Preferences -> Plugins -> Install from Git -> Sync plugins.toml to compile & install .so.
+                # Phase A: Open Preferences -> Plugins -> Install from Git ->
+                # Sync plugins.toml to compile & install .so.
                 with GridLockSession(
                     gridlock_bin=self.gridlock_bin,
                     workspace=ws_dir,
@@ -491,7 +517,8 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
                         _dismiss_dialogs(sess.app, sess.frame)
                         _finish_helper(helper)
 
-                # Phase B: Relaunch to verify the freshly compiled C++23 .so loads cleanly and writes sentinel.
+                # Phase B: Relaunch to verify the freshly compiled C++23 .so
+                # loads cleanly and writes sentinel.
                 with GridLockSession(
                     gridlock_bin=self.gridlock_bin,
                     workspace=ws_dir,
@@ -531,6 +558,7 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
                 os.environ.pop("GRIDLOCK_INCLUDE_DIR", None)
             else:
                 os.environ["GRIDLOCK_INCLUDE_DIR"] = prev_inc
+
 
 if __name__ == "__main__":
     unittest.main()

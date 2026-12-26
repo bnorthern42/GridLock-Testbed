@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_sessions_and_resilience.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_sessions_and_resilience.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -74,7 +76,9 @@ class _MockNode:
 
 
 class TestGuiSessionsAndResilienceOffline(unittest.TestCase):
-    """Covers corrupt config fixture setup, session file validation, and orphan PID diffing."""
+    """Covers corrupt config fixture setup, session file validation, and orphan
+    PID diffing.
+    """
 
     def test_prepare_corrupt_workspace_settings_dir_writes_malformed_gridlock_settings_toml(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-corrupt-ws-") as tmp:
@@ -141,7 +145,8 @@ class TestGuiSessionsAndResilienceOffline(unittest.TestCase):
 
         leaf_item.queryAction = lambda: _make_action("Save Named Snapshot...")  # type: ignore[attr-defined]
 
-        # Popup starts empty; Session Snapshots populates it lazily after being triggered
+        # Popup starts empty; Session Snapshots populates it lazily after being
+        # triggered
         popup = _MockNode("", "popup menu", [])
         ss_item = _MockNode("Session Snapshots", "menu item", [popup])
         ss_calls = {"n": 0}

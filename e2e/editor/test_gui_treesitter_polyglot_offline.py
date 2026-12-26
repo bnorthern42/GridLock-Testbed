@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_treesitter_polyglot.py (no display or GridLock binary required)."""
+"""Offline unit tests for e2e/test_gui_treesitter_polyglot.py (no display or
+GridLock binary required).
+"""
 
 from __future__ import annotations
 
@@ -7,19 +9,21 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from e2e.editor.test_gui_treesitter_polyglot import (
-    REQUIRED_LANGUAGES,
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+from e2e.editor.test_gui_treesitter_polyglot import (  # noqa: E402
     discover_polyglot_source_files,
     format_treesitter_report,
     generate_oversized_source,
+    REQUIRED_LANGUAGES,
     write_treesitter_config,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-
 
 class TestGuiTreesitterPolyglotOffline(unittest.TestCase):
-    """Verify source discovery, TOML config generation, oversized fixture builder, and summary table."""
+    """Verify source discovery, TOML config generation, oversized fixture builder,
+    and summary table.
+    """
 
     def test_discover_polyglot_source_files_covers_all_required_languages(self) -> None:
         discovered = discover_polyglot_source_files(REPO_ROOT)

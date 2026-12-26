@@ -7,10 +7,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -18,15 +18,26 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_spin_value,
     set_text,
     wait_for,
+)
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
+)
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _find_visible_dialogs,
+    _finish_helper,
+    _open_menu_dialog,
+)
+from e2e.editor.test_gui_search_and_palette import (  # noqa: E402
+    _activate_search_everywhere_window,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_children,
@@ -34,20 +45,18 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.editor.test_gui_search_and_palette import _activate_search_everywhere_window  # noqa: E402
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _find_visible_dialogs,
-    _finish_helper,
-    _open_menu_dialog,
-)
+
 
 LSP_SERVER_BINARIES: tuple[str, ...] = ("clangd", "rust-analyzer", "zls", "ols")
 
-def detect_lsp_servers(which_fn: Callable[[str], str | None] | None = None) -> dict[str, str | None]:
+
+def detect_lsp_servers(
+    which_fn: Callable[[str], str | None] | None = None,
+) -> dict[str, str | None]:
     """Detect installed LSP server binaries (clangd, rust-analyzer, zls, ols)."""
     resolver = which_fn if which_fn is not None else shutil.which
     return {name: resolver(name) for name in LSP_SERVER_BINARIES}
+
 
 def verify_rename_applied(
     before_text: str,
@@ -55,7 +64,9 @@ def verify_rename_applied(
     old_name: str,
     new_name: str,
 ) -> dict[str, Any]:
-    """Verify every whole-word occurrence of old_name was renamed to new_name with zero stray matches."""
+    """Verify every whole-word occurrence of old_name was renamed to new_name with
+    zero stray matches.
+    """
     old_pat = re.compile(rf"\b{re.escape(old_name)}\b")
     new_pat = re.compile(rf"\b{re.escape(new_name)}\b")
     before_count = len(old_pat.findall(before_text))
@@ -69,6 +80,7 @@ def verify_rename_applied(
         "new_count": new_count,
     }
 
+
 def write_lsp_config(
     path: str | Path,
     completion_preview_mode: str = "always",
@@ -76,7 +88,9 @@ def write_lsp_config(
     format_on_save: bool = False,
     lsp_bin_override: str | None = None,
 ) -> Path:
-    """Atomically write an isolated config.toml configuring LSP completion, format_on_save, and clangd_path."""
+    """Atomically write an isolated config.toml configuring LSP completion,
+    format_on_save, and clangd_path.
+    """
     p = Path(path).resolve()
     target = p if p.suffix.lower() == ".toml" else (p / "config.toml")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -99,6 +113,7 @@ def write_lsp_config(
     )
     return atomic_write_text(target, toml_text)
 
+
 def format_lsp_report(rows: Sequence[Mapping[str, Any]]) -> str:
     """Render a compact summary table for full LSP E2E verification."""
     cols = ("feature", "server", "details", "status")
@@ -110,8 +125,11 @@ def format_lsp_report(rows: Sequence[Mapping[str, Any]]) -> str:
         lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
     return "\n".join(lines)
 
+
 def _find_child_pids_by_name(parent_pid: int, name_substr: str) -> list[int]:
-    """Scan /proc for direct/descendant child processes of parent_pid matching name_substr."""
+    """Scan /proc for direct/descendant child processes of parent_pid matching
+    name_substr.
+    """
     needle = name_substr.lower()
     children_map: dict[int, list[tuple[int, str]]] = {}
     proc_root = Path("/proc")
@@ -150,6 +168,7 @@ def _find_child_pids_by_name(parent_pid: int, name_substr: str) -> list[int]:
                 matches.append(cpid)
     return sorted(matches)
 
+
 def _write_compile_commands(ws_dir: Path, source_files: Sequence[Path]) -> Path:
     cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang") or "/usr/bin/cc"
     cxx = shutil.which("g++") or shutil.which("clang++") or shutil.which("c++") or "/usr/bin/c++"
@@ -170,11 +189,13 @@ def _write_compile_commands(ws_dir: Path, source_files: Sequence[Path]) -> Path:
     out.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
     return out
 
+
 def _xdo(*args: str) -> None:
     xdo = shutil.which("xdotool")
     if not xdo:
         raise RuntimeError("xdotool is required")
     subprocess.run([xdo, *args], capture_output=True, text=True, shell=False, timeout=8, check=False)
+
 
 def _invoke_menu(frame: Any, top_menu: str, item_name: str) -> None:
     mb = find_first(frame, role="menu bar", max_depth=3)
@@ -188,6 +209,7 @@ def _invoke_menu(frame: Any, top_menu: str, item_name: str) -> None:
         raise AssertionError(f"Menu item '{top_menu} -> {item_name}' not found")
     invoke_action(act)
 
+
 def _find_editor_tab(frame: Any, filename: str) -> Any | None:
     needle = filename.lower()
     for tab in find_all(frame, role="page tab", max_depth=10):
@@ -195,11 +217,16 @@ def _find_editor_tab(frame: Any, filename: str) -> Any | None:
             return tab
     return None
 
+
 def _is_editor_tab_selected(frame: Any, filename: str) -> bool:
     tab = _find_editor_tab(frame, filename)
     return tab is not None and "selected" in get_state_names(tab)
 
-def _navigate_to_line_dialog(session: GridLockSession, line_number: int) -> None:
+
+def _navigate_to_line_dialog(
+    session: GridLockSession,
+    line_number: int,
+) -> None:
     """Move editor cursor to 1-based line_number via Edit -> Go to Line... dialog."""
     dlg, helper = _open_menu_dialog(
         session.app,
@@ -230,8 +257,11 @@ def _navigate_to_line_dialog(session: GridLockSession, line_number: int) -> None
     finally:
         _finish_helper(helper)
 
+
 def _read_cursor_line_dialog(session: GridLockSession) -> int:
-    """Read current 1-based editor cursor line from Edit -> Go to Line... without altering position."""
+    """Read current 1-based editor cursor line from Edit -> Go to Line... without
+    altering position.
+    """
     dlg, helper = _open_menu_dialog(
         session.app,
         session.frame,
@@ -266,6 +296,7 @@ def _read_cursor_line_dialog(session: GridLockSession) -> int:
     finally:
         _finish_helper(helper)
 
+
 def _execute_palette_command(
     session: GridLockSession,
     wid: str,
@@ -273,7 +304,9 @@ def _execute_palette_command(
     *,
     timeout: float = 5.0,
 ) -> None:
-    """Open Command Palette, filter for command_title, select it, and execute via Return."""
+    """Open Command Palette, filter for command_title, select it, and execute via
+    Return.
+    """
     _ = wid
     _dlg, fedit, plist, esc_btn = _open_command_palette(session)
     try:
@@ -311,7 +344,13 @@ def _execute_palette_command(
         _close_command_palette(session, esc_btn)
         raise
 
-def _open_file_in_editor(session: GridLockSession, file_path: Path, *, timeout: float = 8.0) -> None:
+
+def _open_file_in_editor(
+    session: GridLockSession,
+    file_path: Path,
+    *,
+    timeout: float = 8.0,
+) -> None:
     dlg, helper = _open_menu_dialog(
         session.app,
         session.frame,
@@ -331,7 +370,8 @@ def _open_file_in_editor(session: GridLockSession, file_path: Path, *, timeout: 
             ]
             if not dialogs:
                 dialogs = [dlg]
-            # Prefer the real native file dialog (exposes combo box 'Name:' -> text) over the Qt wrapper dialog.
+            # Prefer the real native file dialog (exposes combo box 'Name:' ->
+            # text) over the Qt wrapper dialog.
             for d in dialogs:
                 name_combo = find_first(d, role="combo box", name_regex=r"(?i)^(?:file\s*)?name:?$", max_depth=8)
                 if name_combo is not None:
@@ -382,7 +422,12 @@ def _open_file_in_editor(session: GridLockSession, file_path: Path, *, timeout: 
         description=f"editor tab '{file_path.name}' opened",
     )
 
-def _focus_editor_for_tab(session: GridLockSession, wid: str, filename: str) -> None:
+
+def _focus_editor_for_tab(
+    session: GridLockSession,
+    wid: str,
+    filename: str,
+) -> None:
     _xdo("windowactivate", wid)
     time.sleep(0.1)
     tab = _find_editor_tab(session.frame, filename)
@@ -396,11 +441,15 @@ def _focus_editor_for_tab(session: GridLockSession, wid: str, filename: str) -> 
             time.sleep(0.2)
             return
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     _xdo("mousemove", "--window", wid, "640", "260", "click", "1")
     time.sleep(0.2)
 
-def _open_command_palette(session: GridLockSession) -> tuple[Any, Any, Any, Any]:
+
+def _open_command_palette(
+    session: GridLockSession,
+) -> tuple[Any, Any, Any, Any]:
     _invoke_menu(session.frame, "View", "Command Palette...")
     dlg = wait_for(
         lambda: next(
@@ -425,6 +474,7 @@ def _open_command_palette(session: GridLockSession) -> tuple[Any, Any, Any, Any]
         raise AssertionError("Command Palette missing controls")
     return dlg, filter_edit, plist, esc_btn
 
+
 def _close_command_palette(session: GridLockSession, esc_btn: Any) -> None:
     try:
         if any(
@@ -433,6 +483,7 @@ def _close_command_palette(session: GridLockSession, esc_btn: Any) -> None:
         ):
             invoke_action(esc_btn)
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     wait_for(
         lambda: all(
@@ -445,6 +496,7 @@ def _close_command_palette(session: GridLockSession, esc_btn: Any) -> None:
         description="Command Palette closed",
     )
 
+
 def _visible_app_popups(app: Any, main_frame: Any) -> list[Any]:
     out: list[Any] = []
     for c in _safe_children(app):
@@ -454,8 +506,11 @@ def _visible_app_popups(app: Any, main_frame: Any) -> list[Any]:
             out.append(c)
     return out
 
+
 def _find_completion_popup(app: Any, main_frame: Any) -> Any | None:
-    """Locate the visible LspCompletionPopup top-level widget via its AT-SPI2 structure."""
+    """Locate the visible LspCompletionPopup top-level widget via its AT-SPI2
+    structure.
+    """
     for w in _visible_app_popups(app, main_frame):
         if find_first(w, role="button", name="Toggle Completion Preview Drawer", max_depth=8) is not None:
             return w
@@ -465,6 +520,7 @@ def _find_completion_popup(app: Any, main_frame: Any) -> Any | None:
         if find_first(w, role="tree", max_depth=4) is not None and _safe_node_name(w) != "Search Everywhere":
             return w
     return None
+
 
 def _read_completion_popup_items(popup: Any) -> list[str]:
     """Read visible item label strings from LspCompletionPopup."""
@@ -477,8 +533,15 @@ def _read_completion_popup_items(popup: Any) -> list[str]:
                 items.append(nm)
     return items
 
-def _find_preview_drawer(app: Any, main_frame: Any, completion_popup: Any | None) -> Any | None:
-    """Locate the visible LspCompletionPreviewDrawer sidecar popup distinct from LspCompletionPopup."""
+
+def _find_preview_drawer(
+    app: Any,
+    main_frame: Any,
+    completion_popup: Any | None,
+) -> Any | None:
+    """Locate the visible LspCompletionPreviewDrawer sidecar popup distinct from
+    LspCompletionPopup.
+    """
     for w in _visible_app_popups(app, main_frame):
         if completion_popup is not None and w == completion_popup:
             continue
@@ -492,8 +555,11 @@ def _find_preview_drawer(app: Any, main_frame: Any, completion_popup: Any | None
             return w
     return None
 
+
 def _collect_node_texts(root: Any, *, max_depth: int = 8) -> list[str]:
-    """Collect visible non-empty text strings from labels, text areas, cells, and list items under root."""
+    """Collect visible non-empty text strings from labels, text areas, cells, and
+    list items under root.
+    """
     out: list[str] = []
     seen: set[str] = set()
     for node in [root, *find_all(root, max_depth=max_depth)]:
@@ -510,10 +576,15 @@ def _collect_node_texts(root: Any, *, max_depth: int = 8) -> list[str]:
                 seen.add(txt)
                 out.append(txt)
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     return out
 
-def _find_signature_popup(app: Any, main_frame: Any) -> tuple[Any, list[str]] | None:
+
+def _find_signature_popup(
+    app: Any,
+    main_frame: Any,
+) -> tuple[Any, list[str]] | None:
     """Locate the visible LspSignaturePopup and return (popup, label_texts)."""
     for w in _visible_app_popups(app, main_frame):
         if _safe_node_name(w) == "Search Everywhere":
@@ -531,8 +602,14 @@ def _find_signature_popup(app: Any, main_frame: Any) -> tuple[Any, list[str]] | 
             return w, texts
     return None
 
-def _find_code_action_popup(app: Any, main_frame: Any) -> tuple[Any, list[str]] | None:
-    """Locate the visible LspCodeActionPopup and return (popup, action_item_names)."""
+
+def _find_code_action_popup(
+    app: Any,
+    main_frame: Any,
+) -> tuple[Any, list[str]] | None:
+    """Locate the visible LspCodeActionPopup and return (popup,
+    action_item_names).
+    """
     for w in _visible_app_popups(app, main_frame):
         if _safe_node_name(w) == "Search Everywhere":
             continue
@@ -551,8 +628,14 @@ def _find_code_action_popup(app: Any, main_frame: Any) -> tuple[Any, list[str]] 
             return w, items
     return None
 
-def _find_hover_tooltip_popup(app: Any, main_frame: Any) -> tuple[Any, list[str]] | None:
-    """Locate a visible non-dialog hover tooltip/card popup and return (popup, texts)."""
+
+def _find_hover_tooltip_popup(
+    app: Any,
+    main_frame: Any,
+) -> tuple[Any, list[str]] | None:
+    """Locate a visible non-dialog hover tooltip/card popup and return (popup,
+    texts).
+    """
     for w in _visible_app_popups(app, main_frame):
         nm = _safe_node_name(w).strip()
         if nm == "Search Everywhere":
@@ -568,8 +651,13 @@ def _find_hover_tooltip_popup(app: Any, main_frame: Any) -> tuple[Any, list[str]
             return w, texts
     return None
 
-def _find_hierarchy_explorer(frame: Any) -> tuple[Any, list[str], list[str]] | None:
-    """Locate visible HierarchyExplorerWidget and return (container, tree_cells, status_labels)."""
+
+def _find_hierarchy_explorer(
+    frame: Any,
+) -> tuple[Any, list[str], list[str]] | None:
+    """Locate visible HierarchyExplorerWidget and return (container, tree_cells,
+    status_labels).
+    """
     def _has_toggle(parent: Any, name: str) -> bool:
         return any(
             find_first(parent, role=r, name=name, max_depth=4) is not None
@@ -606,12 +694,16 @@ def _find_hierarchy_explorer(frame: Any) -> tuple[Any, list[str], list[str]] | N
         return node, cells, labels
     return None
 
+
 _DIAG_LOC_RE = re.compile(r":\d+:\d+$")
 
 _DIAG_SEVERITIES = frozenset({"error", "warning", "info", "hint"})
 
+
 def _select_code_diagnostics_panel(frame: Any) -> Any:
-    """Ensure the bottom Code Diagnostics tab is selected and return its tree widget."""
+    """Ensure the bottom Code Diagnostics tab is selected and return its tree
+    widget.
+    """
     def _find_tab() -> Any | None:
         for tab in find_all(frame, role="page tab", max_depth=10):
             if re.match(r"^Code Diagnostics\b", _safe_node_name(tab).strip(), re.IGNORECASE):
@@ -653,6 +745,7 @@ def _select_code_diagnostics_panel(frame: Any) -> Any:
             return node
     raise AssertionError("Code Diagnostics tree table not found after selecting Code Diagnostics tab")
 
+
 def _read_code_diagnostics_rows(tree: Any) -> tuple[int, list[str]]:
     cells = [
         _safe_node_name(c).strip()
@@ -664,6 +757,7 @@ def _read_code_diagnostics_rows(tree: Any) -> tuple[int, list[str]]:
         sum(1 for c in cells if _DIAG_LOC_RE.search(c)),
     )
     return row_count, cells
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

@@ -19,25 +19,25 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    _safe_node_role,
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
 )
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
     _trigger_menu_subprocess,
     find_visible_dialog,
 )
+from e2e.pyatspi_smoke import _safe_node_name, _safe_node_role  # noqa: E402
+from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
+
 
 BROKEN_C_SOURCE = (
     "#include <stdio.h>\n"
@@ -53,8 +53,11 @@ BROKEN_C_SOURCE = (
 
 BROKEN_C_ERROR_LINE = 8
 
+
 def check_ptrace_allowed(scope_text: str | None) -> tuple[bool, str]:
-    """Parse /proc/sys/kernel/yama/ptrace_scope content and report whether non-child ptrace attach is allowed."""
+    """Parse /proc/sys/kernel/yama/ptrace_scope content and report whether
+    non-child ptrace attach is allowed.
+    """
     if scope_text is None:
         return True, "yama ptrace_scope absent (classic ptrace rules)"
     cleaned = str(scope_text).strip()
@@ -68,7 +71,14 @@ def check_ptrace_allowed(scope_text: str | None) -> tuple[bool, str]:
         return True, "ptrace_scope=0 (classic ptrace permitted)"
     return False, f"ptrace_scope={scope} restricts attaching to non-child processes"
 
+
 def read_host_ptrace_scope() -> str | None:
+    """Read the host Yama ptrace_scope sysctl value if present.
+
+    Returns:
+        Raw contents of ``/proc/sys/kernel/yama/ptrace_scope``, or ``None`` if
+        unavailable or unreadable.
+    """
     p = Path("/proc/sys/kernel/yama/ptrace_scope")
     if not p.is_file():
         return None
@@ -77,12 +87,16 @@ def read_host_ptrace_scope() -> str | None:
     except OSError:
         return None
 
+
 def allocate_ephemeral_loopback_port() -> int:
-    """Bind an ephemeral TCP port strictly on 127.0.0.1 loopback and return the port number."""
+    """Bind an ephemeral TCP port strictly on 127.0.0.1 loopback and return the
+    port number.
+    """
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
+
 
 def check_gdbserver_available(
     which_fn: Any = shutil.which,
@@ -93,6 +107,7 @@ def check_gdbserver_available(
         return True, str(found)
     return False, "gdbserver not found on PATH"
 
+
 def parse_proc_tracer_pid(status_text: str | None) -> int | None:
     """Extract numeric TracerPid from Linux /proc/<pid>/status content."""
     if not status_text:
@@ -100,7 +115,16 @@ def parse_proc_tracer_pid(status_text: str | None) -> int | None:
     m = re.search(r"^TracerPid:\s*(\d+)\b", status_text, re.MULTILINE)
     return int(m.group(1)) if m else None
 
+
 def read_proc_tracer_pid(pid: int) -> int | None:
+    """Read the ``TracerPid`` field from ``/proc/<pid>/status``.
+
+    Args:
+        pid: Target Linux process ID.
+
+    Returns:
+        Numeric tracer PID, or ``None`` if the process status is unavailable.
+    """
     p = Path(f"/proc/{int(pid)}/status")
     if not p.is_file():
         return None
@@ -109,6 +133,7 @@ def read_proc_tracer_pid(pid: int) -> int | None:
     except OSError:
         return None
 
+
 def validate_remote_toml_roundtrip(
     toml_path: str | Path,
     *,
@@ -116,7 +141,9 @@ def validate_remote_toml_roundtrip(
     expected_symbol_binary: str | None = None,
     expected_protocol_mode: str = "remote",
 ) -> tuple[bool, str]:
-    """Validate an exported GridLock remote.toml preset against expected loopback endpoint & schema."""
+    """Validate an exported GridLock remote.toml preset against expected loopback
+    endpoint & schema.
+    """
     p = Path(toml_path)
     if not p.is_file():
         return False, f"remote.toml not found: {p}"
@@ -141,8 +168,11 @@ def validate_remote_toml_roundtrip(
             return False, f"expected symbol_binary={expected_symbol_binary!r}, got {sym!r}"
     return True, "ok"
 
+
 def write_attach_helper_c(tmp_dir: str | Path) -> Path:
-    """Create a harmless sleeping C helper with a named loop function for live Attach/Detach verification."""
+    """Create a harmless sleeping C helper with a named loop function for live
+    Attach/Detach verification.
+    """
     out_dir = Path(tmp_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     src = (
@@ -161,8 +191,14 @@ def write_attach_helper_c(tmp_dir: str | Path) -> Path:
     )
     return atomic_write_text(out_dir / "attach_sleep_helper.c", src)
 
-def _click_remote_tab_button_async(target_pid: int, button_substring: str) -> subprocess.Popen[str]:
-    """Click a button on AttachProcessDialog's Remote Target tab without walking /proc tree cells."""
+
+def _click_remote_tab_button_async(
+    target_pid: int,
+    button_substring: str,
+) -> subprocess.Popen[str]:
+    """Click a button on AttachProcessDialog's Remote Target tab without walking
+    /proc tree cells.
+    """
     snippet = "\n".join(
         [
             "import sys, pyatspi",
@@ -199,14 +235,23 @@ def _click_remote_tab_button_async(target_pid: int, button_substring: str) -> su
         shell=False,
     )
 
-def _collect_dock_texts(frame: Any, dock_name: str, *, max_depth: int = 8) -> list[str]:
-    """Bring a tabbed dock to front (if needed) and collect non-empty item/cell/text strings inside it."""
+
+def _collect_dock_texts(
+    frame: Any,
+    dock_name: str,
+    *,
+    max_depth: int = 8,
+) -> list[str]:
+    """Bring a tabbed dock to front (if needed) and collect non-empty
+    item/cell/text strings inside it.
+    """
     tab = find_first(frame, role="page tab", name=dock_name, max_depth=6)
     if tab is not None and "selected" not in get_state_names(tab):
         try:
             invoke_action(tab)
             time.sleep(0.2)
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     panel = find_first(frame, role="panel", name=dock_name, max_depth=4)
     if panel is None:
@@ -225,16 +270,22 @@ def _collect_dock_texts(frame: Any, dock_name: str, *, max_depth: int = 8) -> li
                 out.append(txt)
     return out
 
+
 def write_broken_c_fixture(tmp_dir: str | Path) -> tuple[Path, int]:
-    """Create a disposable C file with a deterministic compiler error on a known 1-based line number."""
+    """Create a disposable C file with a deterministic compiler error on a known
+    1-based line number.
+    """
     out_dir = Path(tmp_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     c_path = out_dir / "broken_demo.c"
     c_path.write_text(BROKEN_C_SOURCE, encoding="utf-8")
     return c_path, BROKEN_C_ERROR_LINE
 
+
 def parse_build_error_line(text: str, filename: str) -> tuple[str, int] | None:
-    """Extract (filename, 1-based line_number) from GCC/Clang compiler diagnostic output."""
+    """Extract (filename, 1-based line_number) from GCC/Clang compiler diagnostic
+    output.
+    """
     if not text or not filename:
         return None
     escaped = re.escape(Path(filename).name)
@@ -244,12 +295,15 @@ def parse_build_error_line(text: str, filename: str) -> tuple[str, int] | None:
         return None
     return m.group(1), int(m.group(2))
 
+
 def write_workspace_source_map_toml(
     ws_dir: str | Path,
     remote_prefix: str,
     local_dir: str | Path,
 ) -> Path:
-    """Write canonical schema_version = 1 [debugger.source_map] into <ws_dir>/.gridlock/workspace.toml."""
+    """Write canonical schema_version = 1 [debugger.source_map] into
+    <ws_dir>/.gridlock/workspace.toml.
+    """
     ws_root = Path(ws_dir).resolve()
     gl_dir = ws_root / ".gridlock"
     gl_dir.mkdir(parents=True, exist_ok=True)
@@ -262,6 +316,7 @@ def write_workspace_source_map_toml(
     )
     return atomic_write_text(gl_dir / "workspace.toml", toml_text)
 
+
 def verify_launch_config_toml(
     settings_path: str | Path,
     expected_name: str,
@@ -270,7 +325,9 @@ def verify_launch_config_toml(
     expected_mpi_ranks: int | None = None,
     expected_env: Mapping[str, str] | None = None,
 ) -> bool:
-    """Verify .gridlock/settings.toml contains a [[launch_config]] entry with canonical camelCase keys."""
+    """Verify .gridlock/settings.toml contains a [[launch_config]] entry with
+    canonical camelCase keys.
+    """
     p = Path(settings_path)
     if not p.is_file():
         return False
@@ -310,6 +367,7 @@ def verify_launch_config_toml(
         return True
     return False
 
+
 def format_attach_remote_report(rows: Sequence[Mapping[str, Any]]) -> str:
     """Render a compact summary table for Prompt 48 checks."""
     cols = ("check", "details", "status")
@@ -321,9 +379,11 @@ def format_attach_remote_report(rows: Sequence[Mapping[str, Any]]) -> str:
         lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
     return "\n".join(lines)
 
+
 def _is_showing(node: Any) -> bool:
     st = get_state_names(node)
     return "visible" in st and "showing" in st
+
 
 def _terminate_child_cleanly(proc: subprocess.Popen[Any] | None) -> None:
     if proc is None:
@@ -337,15 +397,23 @@ def _terminate_child_cleanly(proc: subprocess.Popen[Any] | None) -> None:
                 proc.kill()
                 proc.wait(timeout=2.0)
     except OSError:
+        # Best-effort process cleanup; ignore exit/timeout race.
         pass
 
-def _find_table_by_header_local(container: Any, header_name: str, *, max_depth: int = 18) -> Any | None:
+
+def _find_table_by_header_local(
+    container: Any,
+    header_name: str,
+    *,
+    max_depth: int = 18,
+) -> Any | None:
     for role in ("table", "tree table", "tree"):
         for tbl in find_all(container, role=role, max_depth=max_depth):
             for hrole in ("table column header", "column header"):
                 if find_first(tbl, role=hrole, name=header_name, max_depth=3) is not None:
                     return tbl
     return None
+
 
 def _select_bottom_build_tab(frame: Any) -> None:
     for tl in find_all(frame, role="page tab list", max_depth=10):
@@ -358,8 +426,14 @@ def _select_bottom_build_tab(frame: Any) -> None:
             time.sleep(0.25)
             return
 
-def _close_gridlock_cleanly(session: GridLockSession, timeout: float = 8.0) -> None:
-    """Close GridLock via File -> Exit so closeEvent() reaps debugger children cleanly."""
+
+def _close_gridlock_cleanly(
+    session: GridLockSession,
+    timeout: float = 8.0,
+) -> None:
+    """Close GridLock via File -> Exit so closeEvent() reaps debugger children
+    cleanly.
+    """
     if session.pid is None or session.proc is None or session.proc.poll() is not None:
         return
     helper = _trigger_menu_subprocess(session.pid, "File", "Exit")

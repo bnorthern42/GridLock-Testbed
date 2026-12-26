@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -25,6 +25,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     resolve_gridlock_bin,
 )
 
+
 EXPECTED_DOCK_HEADERS: list[tuple[str, str, str, str]] = [
     ("Project / Files", "PROJECT / FILES", "Pop Out Project / Files", "Close PROJECT / FILES"),
     ("Registers", "REGISTERS", "Pop Out Registers", "Close REGISTERS"),
@@ -36,13 +37,20 @@ EXPECTED_DOCK_HEADERS: list[tuple[str, str, str, str]] = [
     ("Call Stack", "CALL STACK", "Pop Out Call Stack", "Close CALL STACK"),
 ]
 
+
 def _require_panel(frame: Any, panel_name: str) -> Any:
     panel = find_first(frame, role="panel", name=panel_name, max_depth=3)
     if panel is None:
         raise AssertionError(f"Dock panel '{panel_name}' (role='panel') not found")
     return panel
 
-def _require_controls(panel: Any, dock_label: str, specs: list[tuple[str, str]], max_depth: int = 6) -> dict[str, Any]:
+
+def _require_controls(
+    panel: Any,
+    dock_label: str,
+    specs: list[tuple[str, str]],
+    max_depth: int = 6,
+) -> dict[str, Any]:
     found: dict[str, Any] = {}
     missing: list[str] = []
     for role, name in specs:
@@ -55,14 +63,22 @@ def _require_controls(panel: Any, dock_label: str, specs: list[tuple[str, str]],
         raise AssertionError(f"{dock_label} dock missing controls: {', '.join(missing)}")
     return found
 
-def _require_columns(view_node: Any, view_label: str, expected_cols: list[str]) -> None:
+
+def _require_columns(
+    view_node: Any,
+    view_label: str,
+    expected_cols: list[str],
+) -> None:
     headers = {_safe_node_name(h) for h in find_all(view_node, role="table column header", max_depth=3)}
     missing = [col for col in expected_cols if col not in headers]
     if missing:
         raise AssertionError(f"{view_label} missing column headers: {', '.join(missing)} (seen: {sorted(headers)})")
 
+
 def check_project_files_dock(frame: Any) -> dict[str, Any]:
-    """Verify Project / Files dock mode toggles, filter input, file tree, and binary tables."""
+    """Verify Project / Files dock mode toggles, filter input, file tree, and
+    binary tables.
+    """
     panel = _require_panel(frame, "Project / Files")
     return _require_controls(
         panel,
@@ -78,8 +94,11 @@ def check_project_files_dock(frame: Any) -> dict[str, Any]:
         ],
     )
 
+
 def check_variables_dock(frame: Any) -> dict[str, Any]:
-    """Verify Variables dock scope selector, filter input, and Local variables tree columns."""
+    """Verify Variables dock scope selector, filter input, and Local variables
+    tree columns.
+    """
     panel = _require_panel(frame, "Variables")
     found = _require_controls(
         panel,
@@ -94,8 +113,11 @@ def check_variables_dock(frame: Any) -> dict[str, Any]:
     _require_columns(found["Local variables"], "Local variables tree", ["Name", "Value", "Type"])
     return found
 
+
 def check_watch_dock(frame: Any) -> dict[str, Any]:
-    """Verify Watch dock expression input, action buttons, combo boxes, and Watch expressions table."""
+    """Verify Watch dock expression input, action buttons, combo boxes, and Watch
+    expressions table.
+    """
     panel = _require_panel(frame, "Watch")
     found = _require_controls(
         panel,
@@ -113,8 +135,11 @@ def check_watch_dock(frame: Any) -> dict[str, Any]:
     found["combos"] = combos
     return found
 
+
 def check_breakpoints_dock(frame: Any) -> dict[str, Any]:
-    """Verify Breakpoints dock symbol input, + Add button, and Breakpoints list tree columns."""
+    """Verify Breakpoints dock symbol input, + Add button, and Breakpoints list
+    tree columns.
+    """
     panel = _require_panel(frame, "Breakpoints")
     found = _require_controls(
         panel,
@@ -128,8 +153,11 @@ def check_breakpoints_dock(frame: Any) -> dict[str, Any]:
     _require_columns(found["Breakpoints list"], "Breakpoints list tree", ["Breakpoint", "Scope"])
     return found
 
+
 def check_call_stack_dock(frame: Any) -> dict[str, Any]:
-    """Verify Call Stack dock thread selector, mode toggles, frames table, and merged tree."""
+    """Verify Call Stack dock thread selector, mode toggles, frames table, and
+    merged tree.
+    """
     panel = _require_panel(frame, "Call Stack")
     found = _require_controls(
         panel,
@@ -150,8 +178,11 @@ def check_call_stack_dock(frame: Any) -> dict[str, Any]:
     found["thread_combo"] = thread_combo
     return found
 
+
 def check_dock_headers(frame: Any) -> dict[str, dict[str, Any]]:
-    """Verify Pop Out and Close buttons exist and are enabled on all 9 dock headers."""
+    """Verify Pop Out and Close buttons exist and are enabled on all 9 dock
+    headers.
+    """
     found: dict[str, dict[str, Any]] = {}
     problems: list[str] = []
 
@@ -179,9 +210,15 @@ def check_dock_headers(frame: Any) -> dict[str, dict[str, Any]]:
         raise AssertionError(f"Dock header check failed: {'; '.join(problems)}")
     return found
 
+
 HEX_ADDR_RE = re.compile(r"^0x[0-9a-fA-F]+$")
 
-def extract_table_rows(table_node: Any, *, columns: int = 3) -> list[tuple[str, ...]]:
+
+def extract_table_rows(
+    table_node: Any,
+    *,
+    columns: int = 3,
+) -> list[tuple[str, ...]]:
     """Group AT-SPI2 table cell names into fixed-width row tuples."""
     if columns <= 0:
         return []
@@ -192,8 +229,15 @@ def extract_table_rows(table_node: Any, *, columns: int = 3) -> list[tuple[str, 
         rows.append(tuple(names[idx : idx + columns]))
     return rows
 
-def check_floating_dock_window(app: Any, main_frame: Any, dock_name: str) -> Any | None:
-    """Return a top-level floating window under app matching dock_name (excluding main_frame)."""
+
+def check_floating_dock_window(
+    app: Any,
+    main_frame: Any,
+    dock_name: str,
+) -> Any | None:
+    """Return a top-level floating window under app matching dock_name (excluding
+    main_frame).
+    """
     needle = dock_name.strip().lower()
     main_name = _safe_node_name(main_frame)
     for child in app:
@@ -206,6 +250,7 @@ def check_floating_dock_window(app: Any, main_frame: Any, dock_name: str) -> Any
                 return child
     return None
 
+
 def _invoke_view_menu_action(frame: Any, action_name: str) -> None:
     mb = find_first(frame, role="menu bar", max_depth=3)
     if mb is None:
@@ -217,6 +262,7 @@ def _invoke_view_menu_action(frame: Any, action_name: str) -> None:
     if act is None:
         raise AssertionError(f"View -> {action_name} menu item not found")
     invoke_action(act)
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

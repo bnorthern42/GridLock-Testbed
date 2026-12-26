@@ -6,11 +6,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -18,25 +18,15 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
     set_text,
     wait_for,
-)
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
-)
-from e2e.debugger.test_gui_debugger_edge_cases import find_child_debugger_pids  # noqa: E402
-from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
-    _add_function_breakpoint,
-    _stop_session_if_active,
-    verify_call_stack_has_frame,
 )
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
@@ -45,24 +35,38 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     detect_child_orphans,
     find_visible_dialog,
 )
-
 from e2e.debugger.execution_center_helpers import (  # noqa: E402
-    parse_timepoint_elapsed_metrics,
-    parse_per_rank_pc,
-    format_ecc_coverage_report,
-    _gdb_console_cmd_delta,
-    _select_combo_item_by_text,
+    _close_ecc_dialog,
     _find_ecc_sidebar_button,
     _find_ecc_x11_window_id,
+    _gdb_console_cmd_delta,
     _open_create_event_point_from_ecc,
-    _close_ecc_dialog,
+    _select_combo_item_by_text,
+    format_ecc_coverage_report,
+    parse_per_rank_pc,
+    parse_timepoint_elapsed_metrics,
 )
+from e2e.debugger.test_gui_debugger_edge_cases import (  # noqa: E402
+    find_child_debugger_pids,
+)
+from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
+    _add_function_breakpoint,
+    _stop_session_if_active,
+    verify_call_stack_has_frame,
+)
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
+)
+
 
 class ExecutionCenterExtraCasesMixin:
     """Additional live test cases mixed into TestGuiExecutionCenterLive."""
 
     def test_02_focused_rank_scope_paired_timepoint_hit_history_and_snapshots(self) -> None:
-        """Verify Focused Rank stepping isolation, paired Timepoint metrics, and Hit History/Snapshots population."""
+        """Verify Focused Rank stepping isolation, paired Timepoint metrics, and
+        Hit History/Snapshots population.
+        """
         if not shutil.which("xdotool"):
             self.skipTest("xdotool is required to click '+ New Event Point' inside Execution Control Center")
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
@@ -115,7 +119,8 @@ class ExecutionCenterExtraCasesMixin:
                             description="2-rank MPI paused at main",
                         )
 
-                        # Advance both ranks past MPI_Init/MPI_Comm_rank to pure local code at mpi_halo.c:49 (dom.rank = rank;)
+                        # Advance both ranks past MPI_Init/MPI_Comm_rank to
+                        # pure local code at mpi_halo.c:49 (dom.rank = rank;)
                         _gdb_console_cmd_delta(session.frame, f"break {mpi_src}:49", wait_s=0.45)
                         wait_for(
                             lambda: is_enabled(cont_btn),
@@ -133,7 +138,8 @@ class ExecutionCenterExtraCasesMixin:
                             description="2-rank MPI paused at mpi_halo.c:49",
                         )
 
-                        # Query per-rank $pc before switching to Focused Rank scope
+                        # Query per-rank $pc before switching to Focused Rank
+                        # scope
                         def _query_both_rank_pcs() -> dict[int, str] | None:
                             out = _gdb_console_cmd_delta(session.frame, "p/x $pc", wait_s=0.5)
                             pcs = parse_per_rank_pc(out)
@@ -148,7 +154,8 @@ class ExecutionCenterExtraCasesMixin:
                             description="per-rank $pc for Rank 0 and Rank 1 before Focused Rank step",
                         )
 
-                        # 1. Switch Execution Scope -> Focused rank only, step Rank 0, assert ONLY Rank 0 PC changes
+                        # 1. Switch Execution Scope -> Focused rank only, step
+                        # Rank 0, assert ONLY Rank 0 PC changes
                         ecc_dlg, ecc_h = _open_menu_dialog(
                             session.app,
                             session.frame,
@@ -224,7 +231,8 @@ class ExecutionCenterExtraCasesMixin:
                             }
                         )
 
-                        # 2. Restore All MPI ranks (lockstep), create paired Timepoint (56 -> 70) + stopping BP (110) via ECC
+                        # 2. Restore All MPI ranks (lockstep), create paired
+                        # Timepoint (56 -> 70) + stopping BP (110) via ECC
                         ecc_dlg2, ecc_h2 = _open_menu_dialog(
                             session.app,
                             session.frame,
@@ -260,7 +268,9 @@ class ExecutionCenterExtraCasesMixin:
                             _select_combo_item_by_text(scope_combo, "All MPI ranks")
                             time.sleep(0.15)
 
-                            # Create Paired Timepoint (mpi_halo.c:56 -> mpi_halo.c:70) via ECC Timepoints -> + New Event Point
+                            # Create Paired Timepoint (mpi_halo.c:56 ->
+                            # mpi_halo.c:70) via ECC Timepoints -> + New Event
+                            # Point
                             tp_btn = _find_ecc_sidebar_button(ecc_dlg2, "Timepoints")
                             invoke_action(tp_btn, "Press")
                             time.sleep(0.15)
@@ -293,8 +303,10 @@ class ExecutionCenterExtraCasesMixin:
                             )
                             time.sleep(0.25)
 
-                            # Also create a stopping Source Breakpoint at mpi_halo.c:110 via ECC so both Hit History and
-                            # Snapshots capture a live event-point hit after T0 -> T1 completes
+                            # Also create a stopping Source Breakpoint at
+                            # mpi_halo.c:110 via ECC so both Hit History and
+                            # Snapshots capture a live event-point hit after T0
+                            # -> T1 completes
                             bp_btn = _find_ecc_sidebar_button(ecc_dlg2, "Breakpoints")
                             invoke_action(bp_btn, "Press")
                             time.sleep(0.15)
@@ -306,7 +318,8 @@ class ExecutionCenterExtraCasesMixin:
                             ]
                             self.assertTrue(bp_edits, "Expected File and line input in Source Breakpoint dialog")
                             set_text(bp_edits[0], f"{mpi_src}:110")
-                            # Enable Capture stack action checkbox if visible so Snapshots records captured frames too
+                            # Enable Capture stack action checkbox if visible
+                            # so Snapshots records captured frames too
                             for cb in find_all(ep_bp_dlg, role="check box", max_depth=12):
                                 if "showing" in get_state_names(cb) and is_enabled(cb) and "stack" in _safe_node_name(cb).lower():
                                     if not is_checked(cb):
@@ -328,7 +341,8 @@ class ExecutionCenterExtraCasesMixin:
                         finally:
                             _finish_helper(ecc_h2)
 
-                        # Continue both ranks through T0 (line 56) -> T1 (line 70) -> stopping BP (line 110)
+                        # Continue both ranks through T0 (line 56) -> T1 (line
+                        # 70) -> stopping BP (line 110)
                         invoke_action(cont_btn, "Press")
                         time.sleep(0.8)
                         wait_for(
@@ -339,7 +353,8 @@ class ExecutionCenterExtraCasesMixin:
                         )
                         time.sleep(0.5)
 
-                        # 3. Reopen ECC and assert Timing Metrics, Hit History (+ filter), and Snapshots populated
+                        # 3. Reopen ECC and assert Timing Metrics, Hit History
+                        # (+ filter), and Snapshots populated
                         ecc_dlg3, ecc_h3 = _open_menu_dialog(
                             session.app,
                             session.frame,
@@ -351,11 +366,13 @@ class ExecutionCenterExtraCasesMixin:
                             retries=2,
                         )
                         try:
-                            # Verify Paired Timepoint Timing Metrics tab populated
+                            # Verify Paired Timepoint Timing Metrics tab
+                            # populated
                             tp_btn3 = _find_ecc_sidebar_button(ecc_dlg3, "Timepoints")
                             invoke_action(tp_btn3, "Press")
                             time.sleep(0.2)
-                            # Select first Timepoint table row (TM-001) so detail card displays Timing Metrics tab
+                            # Select first Timepoint table row (TM-001) so
+                            # detail card displays Timing Metrics tab
                             tp_cell = wait_for(
                                 lambda: next(
                                     (
@@ -442,12 +459,15 @@ class ExecutionCenterExtraCasesMixin:
                                 }
                             )
 
-                            # Verify Hit History table populated and filter works cleanly
+                            # Verify Hit History table populated and filter
+                            # works cleanly
                             hh_btn = _find_ecc_sidebar_button(ecc_dlg3, "Hit History")
                             invoke_action(hh_btn, "Press")
                             time.sleep(0.2)
 
-                            def _visible_table_nonempty_cells(root: Any) -> list[str]:
+                            def _visible_table_nonempty_cells(
+                                root: Any,
+                            ) -> list[str]:
                                 tbl = next(
                                     (
                                         t
@@ -488,7 +508,8 @@ class ExecutionCenterExtraCasesMixin:
                                 interval=0.08,
                                 description="Hit History filter input",
                             )
-                            # Filter to non-matching token -> table empties cleanly
+                            # Filter to non-matching token -> table empties
+                            # cleanly
                             set_text(hh_filter, "ZZZ_NO_MATCH_9999")
                             wait_for(
                                 lambda: len(_visible_table_nonempty_cells(ecc_dlg3)) == 0,
@@ -496,7 +517,8 @@ class ExecutionCenterExtraCasesMixin:
                                 interval=0.1,
                                 description="Hit History filtered down to 0 rows for unmatched query",
                             )
-                            # Filter to first observed event code -> matching rows appear
+                            # Filter to first observed event code -> matching
+                            # rows appear
                             first_code = next(c for c in hh_cells if re.search(r"\b(?:BP|TM)-\d+\b", c))
                             set_text(hh_filter, first_code)
                             filtered_cells = wait_for(

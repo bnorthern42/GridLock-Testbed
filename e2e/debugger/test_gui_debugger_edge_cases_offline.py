@@ -57,7 +57,12 @@ class DebuggerEdgeCasesOfflineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="gl_proc_mock_") as td:
             proc_root = Path(td)
 
-            def _make_proc(pid: int, ppid: int, comm: str, cmdline: str) -> None:
+            def _make_proc(
+                pid: int,
+                ppid: int,
+                comm: str,
+                cmdline: str,
+            ) -> None:
                 pdir = proc_root / str(pid)
                 pdir.mkdir(parents=True, exist_ok=True)
                 (pdir / "stat").write_text(f"{pid} ({comm}) S {ppid} 1 1 0 -1 0\n", encoding="utf-8")
@@ -73,7 +78,8 @@ class DebuggerEdgeCasesOfflineTests(unittest.TestCase):
             _make_proc(1003, 1000, "clangd", "/usr/bin/clangd")
             # Unrelated gdb owned by PID 9999 (must NOT match!)
             _make_proc(2001, 9999, "gdb", "/usr/bin/gdb --interpreter=mi3")
-            # Grandchild gdb under wrapper PID 1004 (direct_only=False matches, direct_only=True skips)
+            # Grandchild gdb under wrapper PID 1004 (direct_only=False matches,
+            # direct_only=True skips)
             _make_proc(1004, 1000, "sh", "/bin/sh -c gdb")
             _make_proc(1005, 1004, "gdb", "/usr/bin/gdb --interpreter=mi3")
 
@@ -121,7 +127,8 @@ class DebuggerEdgeCasesOfflineTests(unittest.TestCase):
         self.assertEqual(count_gdb_breakpoints_for_location(gdb_dup, "main.c", 62), 2)
 
     def test_open_x11_popup_menu_with_retry_recovers_and_fails_loudly(self) -> None:
-        # Case 1: First right-click produces no popup; second attempt opens popup window "202"
+        # Case 1: First right-click produces no popup; second attempt opens
+        # popup window "202"
         clock = [0.0]
         clicks = [0]
 
@@ -153,7 +160,8 @@ class DebuggerEdgeCasesOfflineTests(unittest.TestCase):
         self.assertEqual(opened, {"202"})
         self.assertEqual(clicks[0], 2)
 
-        # Case 2: Exhausted retries must raise AssertionError with explicit diagnostic message
+        # Case 2: Exhausted retries must raise AssertionError with explicit
+        # diagnostic message
         clicks_fail = [0]
         clock_fail = [0.0]
 
@@ -174,11 +182,13 @@ class DebuggerEdgeCasesOfflineTests(unittest.TestCase):
         self.assertIn("3 attempt(s)", str(ctx.exception))
 
     def test_compute_disasm_row_click_y_validates_scroll_and_viewport_bounds(self) -> None:
-        # Line 5 with scroll_value=4, line_height=17 inside node_y=700..1100 -> 700 + 1*17 + 8 = 725
+        # Line 5 with scroll_value=4, line_height=17 inside node_y=700..1100 ->
+        # 700 + 1*17 + 8 = 725
         self.assertEqual(compute_disasm_row_click_y(700, 400, 5, 4, 17), 725)
         self.assertEqual(compute_disasm_row_click_y(700, 400, 4, 4, 17), 708)
 
-        # Target line scrolled above first visible block must raise AssertionError
+        # Target line scrolled above first visible block must raise
+        # AssertionError
         with self.assertRaises(AssertionError):
             compute_disasm_row_click_y(700, 400, 3, 4, 17)
 

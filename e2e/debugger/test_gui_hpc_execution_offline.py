@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_hpc_execution.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_hpc_execution.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -20,7 +22,12 @@ from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
 
 
 class _MockNode:
-    def __init__(self, name: str, role: str, children: list[_MockNode] | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        role: str,
+        children: list[_MockNode] | None = None,
+    ) -> None:
         self.name = name
         self._role = role
         self._children = children or []

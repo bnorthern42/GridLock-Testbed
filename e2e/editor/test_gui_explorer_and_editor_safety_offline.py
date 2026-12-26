@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_explorer_and_editor_safety.py (no display or GridLock binary required)."""
+"""Offline unit tests for e2e/test_gui_explorer_and_editor_safety.py (no display
+or GridLock binary required).
+"""
 
 from __future__ import annotations
 
@@ -15,7 +17,9 @@ from e2e.editor.test_gui_explorer_and_editor_safety import (
 
 
 class TestGuiExplorerAndEditorSafetyOffline(unittest.TestCase):
-    """Verify large-file generation, disk CRUD checker, dirty-tab label detection, and summary report."""
+    """Verify large-file generation, disk CRUD checker, dirty-tab label detection,
+    and summary report.
+    """
 
     def test_generate_large_text_file_produces_deterministic_multi_mb_file_with_sentinels(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

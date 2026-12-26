@@ -6,10 +6,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Callable, Sequence
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -28,6 +28,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
 )
+
 
 DEFAULT_RESOLUTIONS = "1280x720,1440x900,1920x1080,2560x1440"
 
@@ -65,14 +66,18 @@ CENTER_MIN_WIDTH = 360
 
 CENTER_MIN_HEIGHT = 200
 
+
 def _safe_role_name(node: Any) -> str:
     try:
         return str(node.getRoleName() or "").strip().lower()
     except Exception:
         return ""
 
+
 def parse_resolutions(spec: str) -> list[tuple[int, int]]:
-    """Parse '1280x720,1920x1080' into [(1280, 720), (1920, 1080)], rejecting invalid input."""
+    """Parse '1280x720,1920x1080' into [(1280, 720), (1920, 1080)], rejecting
+    invalid input.
+    """
     raw = str(spec or "").strip()
     if not raw:
         raise ValueError("Resolution spec cannot be empty")
@@ -87,6 +92,7 @@ def parse_resolutions(spec: str) -> list[tuple[int, int]]:
             raise ValueError(f"Resolution dimensions must be positive: '{token}'")
         parsed.append((w, h))
     return parsed
+
 
 def audit_widget_geometry(
     frame_bounds: tuple[int, int, int, int],
@@ -127,8 +133,11 @@ def audit_widget_geometry(
         "ok": len(zero_size) == 0 and len(clipped) == 0,
     }
 
+
 def normalize_ocr_text(text: str) -> str:
-    """Lowercase, normalize whitespace, and fold common OCR character substitutions."""
+    """Lowercase, normalize whitespace, and fold common OCR character
+    substitutions.
+    """
     s = " ".join(str(text or "").lower().split())
     # Common OCR l/1/| confusion in UI tokens (e.g., Fi1e -> file)
     s = re.sub(r"\bfi[1|]e\b", "file", s)
@@ -139,17 +148,21 @@ def normalize_ocr_text(text: str) -> str:
     s = re.sub(r"(?<=[a-z])0(?=[a-z])", "o", s)
     return s
 
+
 def _fold_confusables(text: str) -> str:
     s = normalize_ocr_text(text)
     s = re.sub(r"[1l|]", "i", s)
     s = s.replace("0", "o")
     return s
 
+
 def check_ocr_anchors(
     ocr_text: str,
     anchors: Sequence[str | Sequence[str]],
 ) -> dict[str, Any]:
-    """Check whether expected anchor strings (or any-of groups) appear in OCR text."""
+    """Check whether expected anchor strings (or any-of groups) appear in OCR
+    text.
+    """
     raw_low = " ".join(str(ocr_text or "").lower().split())
     norm = normalize_ocr_text(ocr_text)
     folded = _fold_confusables(ocr_text)
@@ -187,10 +200,13 @@ def check_ocr_anchors(
         "hit_rate": hit_rate,
     }
 
+
 def detect_capture_and_ocr_tools(
     which_fn: Callable[[str], str | None] | None = None,
 ) -> dict[str, str | None]:
-    """Detect available host screenshot and Tesseract OCR binaries without shelling out."""
+    """Detect available host screenshot and Tesseract OCR binaries without
+    shelling out.
+    """
     resolver = which_fn or shutil.which
     shot_tool: str | None = None
     shot_bin: str | None = None
@@ -209,13 +225,16 @@ def detect_capture_and_ocr_tools(
         "ocr_bin": str(tess_bin) if tess_bin else None,
     }
 
+
 def check_dock_header_overlap(
     header_buttons: Sequence[dict[str, Any]],
     dock_bounds: tuple[int, int, int, int],
     *,
     tolerance: int = 2,
 ) -> dict[str, Any]:
-    """Flag dock header buttons (Pop Out, Close) that overlap each other or clip outside dock_bounds."""
+    """Flag dock header buttons (Pop Out, Close) that overlap each other or clip
+    outside dock_bounds.
+    """
     dx, dy, dw, dh = (int(v) for v in dock_bounds)
     tol = max(0, int(tolerance))
     visible_btns = [dict(b) for b in header_buttons if b.get("visible", True)]
@@ -250,6 +269,7 @@ def check_dock_header_overlap(
         "clipped": clipped,
         "overlapping": overlapping,
     }
+
 
 def classify_dock_geometry(
     dock_info: dict[str, Any] | None,
@@ -288,11 +308,14 @@ def classify_dock_geometry(
 
     return "OK"
 
+
 def format_dock_matrix(
     matrix_rows: Sequence[dict[str, Any]],
     resolutions: Sequence[str | tuple[int, int]],
 ) -> str:
-    """Render an aligned per-dock status and WxH matrix across all tested resolutions."""
+    """Render an aligned per-dock status and WxH matrix across all tested
+    resolutions.
+    """
     res_labels = [
         f"{r[0]}x{r[1]}" if isinstance(r, tuple) else str(r) for r in resolutions
     ]
@@ -316,8 +339,11 @@ def format_dock_matrix(
         lines.append(" | ".join(parts))
     return "\n".join(lines)
 
+
 def build_tab_ocr_targets() -> list[dict[str, Any]]:
-    """Return bottom-dock tab OCR targets with unique file slugs, categories, and expected anchors."""
+    """Return bottom-dock tab OCR targets with unique file slugs, categories, and
+    expected anchors.
+    """
     return [
         {
             "tab": "GDB Console",
@@ -364,6 +390,7 @@ def build_tab_ocr_targets() -> list[dict[str, Any]]:
         },
     ]
 
+
 def format_tab_ocr_report(rows: Sequence[dict[str, Any]]) -> str:
     """Render an aligned multi-tab bottom dock OCR summary table."""
     cols = ("tab", "screenshot", "ocr_hits", "missing", "status")
@@ -377,6 +404,7 @@ def format_tab_ocr_report(rows: Sequence[dict[str, Any]]) -> str:
     for r in rows:
         lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
     return "\n".join(lines)
+
 
 def format_resolution_report(rows: Sequence[dict[str, Any]]) -> str:
     """Format a concise per-resolution layout and OCR summary table."""
@@ -401,6 +429,7 @@ def format_resolution_report(rows: Sequence[dict[str, Any]]) -> str:
         )
     return "\n".join(lines)
 
+
 def _find_x11_window_id(pid: int) -> str | None:
     xdotool = shutil.which("xdotool")
     if not xdotool:
@@ -421,6 +450,7 @@ def _find_x11_window_id(pid: int) -> str | None:
     wids = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
     return wids[-1] if wids else None
 
+
 def _resize_x11_window(wid: str, width: int, height: int) -> bool:
     xdotool = shutil.which("xdotool")
     if not xdotool or not wid:
@@ -438,18 +468,22 @@ def _resize_x11_window(wid: str, width: int, height: int) -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return False
 
+
 def _capture_window_screenshot(
     out_png: Path,
     *,
     wid: str | None,
     tools: dict[str, str | None],
 ) -> tuple[bool, str]:
-    """Capture a window screenshot into out_png using available host tools (shell=False)."""
+    """Capture a window screenshot into out_png using available host tools
+    (shell=False).
+    """
     out_png.parent.mkdir(parents=True, exist_ok=True)
     if out_png.exists():
         out_png.unlink()
 
-    # Prefer window-exact ImageMagick `import -window <wid>` when an X11 window ID is available
+    # Prefer window-exact ImageMagick `import -window <wid>` when an X11 window
+    # ID is available
     import_bin = shutil.which("import")
     if wid and import_bin:
         try:
@@ -464,6 +498,7 @@ def _capture_window_screenshot(
             if proc.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 0:
                 return True, "import"
         except (OSError, subprocess.TimeoutExpired):
+            # Best-effort filesystem cleanup; ignore missing/closed handle.
             pass
 
     shot_tool = tools.get("screenshot_tool")
@@ -490,6 +525,7 @@ def _capture_window_screenshot(
         return True, shot_tool
     return False, f"{shot_tool} failed (rc={proc.returncode})"
 
+
 def _run_tesseract_ocr(png_path: Path, tesseract_bin: str) -> tuple[bool, str]:
     try:
         proc = subprocess.run(
@@ -506,7 +542,11 @@ def _run_tesseract_ocr(png_path: Path, tesseract_bin: str) -> tuple[bool, str]:
         return False, (proc.stderr or f"tesseract rc={proc.returncode}").strip()
     return True, proc.stdout or ""
 
-def _collect_showing_interactive_widgets(frame: Any, pyatspi_mod: Any) -> tuple[tuple[int, int, int, int], list[dict[str, Any]]]:
+
+def _collect_showing_interactive_widgets(
+    frame: Any,
+    pyatspi_mod: Any,
+) -> tuple[tuple[int, int, int, int], list[dict[str, Any]]]:
     fext = frame.queryComponent().getExtents(pyatspi_mod.DESKTOP_COORDS)
     frame_bounds = (int(fext.x), int(fext.y), int(fext.width), int(fext.height))
     widgets: list[dict[str, Any]] = []
@@ -534,6 +574,7 @@ def _collect_showing_interactive_widgets(frame: Any, pyatspi_mod: Any) -> tuple[
         )
     return frame_bounds, widgets
 
+
 def _find_dock_tab(frame: Any, dock_name: str) -> Any | None:
     """Locate a QMainWindow tabified dock QTabBar page tab matching dock_name."""
     target = dock_name.strip().lower()
@@ -542,6 +583,7 @@ def _find_dock_tab(frame: Any, dock_name: str) -> Any | None:
         if tname == target:
             return tab
     return None
+
 
 def _collect_dock_snapshot(
     frame: Any,
@@ -585,6 +627,7 @@ def _collect_dock_snapshot(
             showing = "showing" in states
             dx, dy, dw, dh = _read_ext(node)
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
 
     dock_info = {
@@ -620,7 +663,11 @@ def _collect_dock_snapshot(
 
     return dock_info, header_buttons, is_tabbed
 
-def _collect_central_split_snapshot(frame: Any, pyatspi_mod: Any) -> dict[str, Any] | None:
+
+def _collect_central_split_snapshot(
+    frame: Any,
+    pyatspi_mod: Any,
+) -> dict[str, Any] | None:
     """Measure the central editor / DISASM split pane dimensions."""
     split_panes = find_all(frame, role="split pane", max_depth=4)
     best: dict[str, Any] | None = None
@@ -648,8 +695,10 @@ def _collect_central_split_snapshot(frame: Any, pyatspi_mod: Any) -> dict[str, A
             continue
     return best
 
+
 def _norm_ws(text: str) -> str:
     return " ".join(str(text or "").split())
+
 
 def _get_bottom_tab_strip(frame: Any) -> tuple[Any, dict[str, Any]]:
     tab_lists = [
@@ -668,7 +717,12 @@ def _get_bottom_tab_strip(frame: Any) -> tuple[Any, dict[str, Any]]:
             by_name[norm] = tab
     return tab_list, by_name
 
-def _select_bottom_tab_with_category(frame: Any, tab_name: str, category_name: str | None = None) -> None:
+
+def _select_bottom_tab_with_category(
+    frame: Any,
+    tab_name: str,
+    category_name: str | None = None,
+) -> None:
     if category_name:
         cat_cb = find_first(frame, role="check box", name=category_name, max_depth=7)
         if cat_cb is not None and not is_checked(cat_cb):
@@ -698,6 +752,7 @@ def _select_bottom_tab_with_category(frame: Any, tab_name: str, category_name: s
             interval=0.05,
             description=f"Bottom tab '{target}' selected",
         )
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

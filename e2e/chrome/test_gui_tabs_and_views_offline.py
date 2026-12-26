@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_tabs_and_views.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_tabs_and_views.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -159,7 +161,9 @@ def _make_full_views_frame() -> _MockNode:
 
 
 class TestGuiTabsAndViewsOffline(unittest.TestCase):
-    """Validates bottom category toggles, 15 bottom tabs, DISASM controls, and status bar offline."""
+    """Validates bottom category toggles, 15 bottom tabs, DISASM controls, and
+    status bar offline.
+    """
 
     def test_bottom_category_toggles_pass_and_report_missing(self) -> None:
         frame = _make_full_views_frame()
@@ -235,7 +239,8 @@ class TestGuiTabsAndViewsOffline(unittest.TestCase):
                 nonlocal presses
                 presses += 1
                 if presses == 1:
-                    # Simulate Qt6 QTabBar switching category/restoring prior tab on 1st Press
+                    # Simulate Qt6 QTabBar switching category/restoring prior
+                    # tab on 1st Press
                     tab_list.name = "Caliper Report"
                     return True
                 # 2nd Press selects the target tab
@@ -263,7 +268,8 @@ class TestGuiTabsAndViewsOffline(unittest.TestCase):
                 return "Press"
 
             def doAction(self, _idx: int) -> bool:
-                # Replace stale node in tree with refreshed node, then raise like AT-SPI LookupError
+                # Replace stale node in tree with refreshed node, then raise
+                # like AT-SPI LookupError
                 idx = tab_list._children.index(stale_tab)
                 tab_list._children[idx] = fresh_tab
                 raise RuntimeError("stale AT-SPI node")

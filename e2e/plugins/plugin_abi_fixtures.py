@@ -7,18 +7,21 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tomllib
 import unittest
 from pathlib import Path
 from typing import Any, Mapping, Sequence
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
+)
+
 
 PLUGIN_ABI_V21_VERSION: int = 0x00020001
 
@@ -27,7 +30,11 @@ NATIVE_PLUGIN_PATTERNS: dict[str, tuple[str, ...]] = {
     "libsparse_matrix_viz.so": ("libsparse_matrix_viz.so",),
 }
 
-def _find_matching_so(search_roots: Sequence[Path], filenames: Sequence[str]) -> Path | None:
+
+def _find_matching_so(
+    search_roots: Sequence[Path],
+    filenames: Sequence[str],
+) -> Path | None:
     wanted = {name.lower() for name in filenames}
     for root in search_roots:
         if not root.is_dir():
@@ -48,8 +55,13 @@ def _find_matching_so(search_roots: Sequence[Path], filenames: Sequence[str]) ->
             return matches[0]
     return None
 
-def discover_native_plugins(gridlock_root: str | Path | None = None) -> dict[str, Path | None]:
-    """Discover built native GridLock .so plugins (preferring bazel-bin over build-cmake)."""
+
+def discover_native_plugins(
+    gridlock_root: str | Path | None = None,
+) -> dict[str, Path | None]:
+    """Discover built native GridLock .so plugins (preferring bazel-bin over
+    build-cmake).
+    """
     search_roots: list[Path] = []
     if gridlock_root is not None:
         base = Path(gridlock_root).resolve()
@@ -69,8 +81,15 @@ def discover_native_plugins(gridlock_root: str | Path | None = None) -> dict[str
         found[key] = _find_matching_so(search_roots, patterns)
     return found
 
-def write_infinite_loop_lua(tmp_dir: str | Path, *, filename: str = "init.lua") -> Path:
-    """Write an isolated Lua script containing an infinite loop to test the instruction watchdog."""
+
+def write_infinite_loop_lua(
+    tmp_dir: str | Path,
+    *,
+    filename: str = "init.lua",
+) -> Path:
+    """Write an isolated Lua script containing an infinite loop to test the
+    instruction watchdog.
+    """
     out_dir = Path(tmp_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     script = (
@@ -82,13 +101,16 @@ def write_infinite_loop_lua(tmp_dir: str | Path, *, filename: str = "init.lua") 
     )
     return atomic_write_text(out_dir / filename, script)
 
+
 def write_sandbox_escape_lua(
     tmp_dir: str | Path,
     *,
     sentinel_path: str | Path | None = None,
     filename: str = "init.lua",
 ) -> Path:
-    """Write an isolated Lua script attempting os.execute and io.popen sandbox escapes."""
+    """Write an isolated Lua script attempting os.execute and io.popen sandbox
+    escapes.
+    """
     out_dir = Path(tmp_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     sentinel = Path(sentinel_path) if sentinel_path is not None else (out_dir / "sandbox_escape_sentinel.txt")
@@ -116,13 +138,16 @@ def write_sandbox_escape_lua(
     )
     return atomic_write_text(out_dir / filename, script)
 
+
 def write_trusted_lua_canary(
     tmp_dir: str | Path,
     canary_path: str | Path,
     *,
     filename: str = "init.lua",
 ) -> tuple[Path, str]:
-    """Write a workspace init.lua canary proving execution and full API visibility when trusted."""
+    """Write a workspace init.lua canary proving execution and full API visibility
+    when trusted.
+    """
     out_dir = Path(tmp_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     target = str(Path(canary_path).resolve()).replace("\\", "\\\\").replace('"', '\\"')
@@ -152,6 +177,7 @@ def write_trusted_lua_canary(
     sha256_hex = hashlib.sha256(script_path.read_bytes()).hexdigest().lower()
     return script_path, sha256_hex
 
+
 def write_untrusted_gl_sandbox_probe_lua(
     tmp_dir: str | Path,
     *,
@@ -160,7 +186,9 @@ def write_untrusted_gl_sandbox_probe_lua(
     patch_out_dir: str | Path | None = None,
     filename: str = "init.lua",
 ) -> Path:
-    """Write an untrusted workspace init.lua probing os/io, gl.git.*, gl.dbg.send_mi_async, and gl.mcp.register_tool."""
+    """Write an untrusted workspace init.lua probing os/io, gl.git.*,
+    gl.dbg.send_mi_async, and gl.mcp.register_tool.
+    """
     out_dir = Path(tmp_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     esc_sentinel = str(Path(sentinel_path).resolve()).replace("\\", "\\\\").replace('"', '\\"')
@@ -240,8 +268,11 @@ def write_untrusted_gl_sandbox_probe_lua(
     )
     return atomic_write_text(out_dir / filename, script)
 
+
 def parse_lua_sandbox_probe_line(text: str) -> dict[str, str] | None:
-    """Parse the last GL_SANDBOX_PROBE|k=v|... diagnostic line from console/log text."""
+    """Parse the last GL_SANDBOX_PROBE|k=v|... diagnostic line from console/log
+    text.
+    """
     matches = re.findall(r"GL_SANDBOX_PROBE\|[^\r\n]+", text or "")
     if not matches:
         return None
@@ -252,8 +283,11 @@ def parse_lua_sandbox_probe_line(text: str) -> dict[str, str] | None:
             fields[k.strip()] = v.strip()
     return fields if fields else None
 
+
 def assert_lua_sandbox_probe_safe(probe: Mapping[str, str]) -> list[str]:
-    """Return security violation descriptions for an untrusted workspace Lua sandbox probe."""
+    """Return security violation descriptions for an untrusted workspace Lua
+    sandbox probe.
+    """
     violations: list[str] = []
     if probe.get("trusted") != "false":
         violations.append(f"Untrusted workspace reported trusted={probe.get('trusted')!r}")
@@ -280,8 +314,15 @@ def assert_lua_sandbox_probe_safe(probe: Mapping[str, str]) -> list[str]:
         violations.append(f"gl sandbox table read-only proxy mutation was not blocked ({probe.get('gl_ro_blocked')!r})")
     return violations
 
-def verify_lockfile_entry(path: str | Path, plugin_id: str, expected_enabled: bool) -> bool:
-    """Validate plugin lockfile/manifest/config TOML enablement state for plugin_id."""
+
+def verify_lockfile_entry(
+    path: str | Path,
+    plugin_id: str,
+    expected_enabled: bool,
+) -> bool:
+    """Validate plugin lockfile/manifest/config TOML enablement state for
+    plugin_id.
+    """
     toml_path = Path(path)
     if not toml_path.is_file():
         return False
@@ -296,7 +337,8 @@ def verify_lockfile_entry(path: str | Path, plugin_id: str, expected_enabled: bo
 
     plugins_val = data.get("plugins")
 
-    # Case 1 & 2: [[plugins]] array-of-tables (plugins.toml or plugins-lock.toml)
+    # Case 1 & 2: [[plugins]] array-of-tables (plugins.toml or
+    # plugins-lock.toml)
     if isinstance(plugins_val, list):
         for entry in plugins_val:
             if not isinstance(entry, dict):
@@ -310,12 +352,14 @@ def verify_lockfile_entry(path: str | Path, plugin_id: str, expected_enabled: bo
                 continue
             if "enabled" in entry:
                 return bool(entry["enabled"]) is bool(expected_enabled)
-            # Lockfile entry without explicit enabled flag is active iff pinned with a SHA-256 hash.
+            # Lockfile entry without explicit enabled flag is active iff pinned
+            # with a SHA-256 hash.
             has_pin = bool(str(entry.get("binary_sha256", "")).strip())
             return has_pin is bool(expected_enabled)
         return False
 
-    # Case 3: [plugins] table in config.toml (disabled_ids / workspace_disabled_ids)
+    # Case 3: [plugins] table in config.toml (disabled_ids /
+    # workspace_disabled_ids)
     if isinstance(plugins_val, dict):
         disabled_raw = plugins_val.get("disabled_ids", [])
         if isinstance(disabled_raw, list):
@@ -329,8 +373,11 @@ def verify_lockfile_entry(path: str | Path, plugin_id: str, expected_enabled: bo
 
     return False
 
+
 def format_plugin_abi_report(rows: Sequence[Mapping[str, Any]]) -> str:
-    """Render a compact summary table for plugin ABI, Lua watchdog/sandbox, and lockfile checks."""
+    """Render a compact summary table for plugin ABI, Lua watchdog/sandbox, and
+    lockfile checks.
+    """
     cols = ("check", "details", "status")
     widths = {c: max(len(c), *(len(str(r.get(c, "-"))) for r in rows)) if rows else len(c) for c in cols}
     header = " | ".join(f"{c:<{widths[c]}}" for c in cols)
@@ -339,6 +386,7 @@ def format_plugin_abi_report(rows: Sequence[Mapping[str, Any]]) -> str:
     for r in rows:
         lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
     return "\n".join(lines)
+
 
 _DESCRIPTOR_C_STRUCT = (
     "#include <stdint.h>\n"
@@ -358,6 +406,7 @@ _DESCRIPTOR_C_STRUCT = (
     "};\n"
 )
 
+
 def build_abi_probe_c_source(
     kind: str,
     *,
@@ -365,7 +414,9 @@ def build_abi_probe_c_source(
     plugin_name: str | None = None,
     sentinel_path: str | Path | None = None,
 ) -> str:
-    """Generate pure-C99 source for GridLock ABI v2.1 (0x00020001u) probe shared libraries."""
+    """Generate pure-C99 source for GridLock ABI v2.1 (0x00020001u) probe shared
+    libraries.
+    """
     if kind == "valid_v21_ctor_sentinel":
         if not sentinel_path:
             raise ValueError("sentinel_path is required for valid_v21_ctor_sentinel probe")
@@ -467,7 +518,12 @@ def build_abi_probe_c_source(
         )
     raise ValueError(f"Unsupported ABI probe kind: {kind!r}")
 
-def parse_verify_plugin_result(returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
+
+def parse_verify_plugin_result(
+    returncode: int,
+    stdout: str,
+    stderr: str,
+) -> dict[str, Any]:
     """Parse gridlock --verify-plugin CLI exit code and summary output."""
     combined = "\n".join(part for part in ((stdout or "").strip(), (stderr or "").strip()) if part)
     id_match = re.search(r"\bid=([^\s]+)", combined)
@@ -483,6 +539,7 @@ def parse_verify_plugin_result(returncode: int, stdout: str, stderr: str) -> dic
         "output": combined,
     }
 
+
 def run_verify_plugin_cli(
     gridlock_bin: str | Path,
     so_path: str | Path,
@@ -490,7 +547,9 @@ def run_verify_plugin_cli(
     config_dir: str | Path | None = None,
     timeout: float = 15.0,
 ) -> dict[str, Any]:
-    """Invoke gridlock --verify-plugin <so_path> headlessly and parse its structured report."""
+    """Invoke gridlock --verify-plugin <so_path> headlessly and parse its
+    structured report.
+    """
     cmd = [str(gridlock_bin)]
     if config_dir is not None:
         cmd.extend(["--config-dir", str(config_dir)])
@@ -508,8 +567,11 @@ def run_verify_plugin_cli(
     )
     return parse_verify_plugin_result(proc.returncode, proc.stdout or "", proc.stderr or "")
 
+
 def _compile_abi_probe_plugins(out_dir: Path) -> dict[str, Path]:
-    """Compile C99 ABI v2.1 valid, mismatch, reserved_flags, and duplicate-ID probe .so libraries."""
+    """Compile C99 ABI v2.1 valid, mismatch, reserved_flags, and duplicate-ID
+    probe .so libraries.
+    """
     cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
     if not cc:
         raise unittest.SkipTest("No C compiler (cc/gcc/clang) found to compile ABI probe .so libraries")
@@ -550,8 +612,16 @@ def _compile_abi_probe_plugins(out_dir: Path) -> dict[str, Path]:
         built[key] = so.resolve()
     return built
 
-def _compile_ctor_sentinel_probe(out_so: Path, sentinel_path: Path, plugin_id: str, plugin_name: str) -> Path:
-    """Compile a valid ABI v2.1 .so whose ELF constructor creates sentinel_path iff dlopen() runs."""
+
+def _compile_ctor_sentinel_probe(
+    out_so: Path,
+    sentinel_path: Path,
+    plugin_id: str,
+    plugin_name: str,
+) -> Path:
+    """Compile a valid ABI v2.1 .so whose ELF constructor creates sentinel_path
+    iff dlopen() runs.
+    """
     cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
     if not cc:
         raise unittest.SkipTest("No C compiler (cc/gcc/clang) found to compile security probe .so")
@@ -580,8 +650,11 @@ def _compile_ctor_sentinel_probe(out_so: Path, sentinel_path: Path, plugin_id: s
     out_so.chmod(0o755)
     return out_so.resolve()
 
+
 def _init_disposable_git_repo(repo_dir: Path) -> None:
-    """Create a minimal 1-commit git repository strictly inside a temporary directory."""
+    """Create a minimal 1-commit git repository strictly inside a temporary
+    directory.
+    """
     repo_dir.mkdir(parents=True, exist_ok=True)
     (repo_dir / "README.txt").write_text("disposable e2e repo\n", encoding="utf-8")
     env = dict(os.environ)
@@ -598,6 +671,7 @@ def _init_disposable_git_repo(repo_dir: Path) -> None:
         if proc.returncode != 0:
             raise RuntimeError(f"git command failed ({cmd}): {proc.stderr or proc.stdout}")
 
+
 def parse_lockfile_entries(lockfile_path: str | Path) -> list[dict[str, Any]]:
     """Parse [[plugins]] entries from plugins-lock.toml."""
     path = Path(lockfile_path)
@@ -609,13 +683,16 @@ def parse_lockfile_entries(lockfile_path: str | Path) -> list[dict[str, Any]]:
         return []
     return [dict(item) for item in raw if isinstance(item, dict)]
 
+
 def tamper_lockfile_sha256(
     lockfile_path: str | Path,
     binary_name: str,
     *,
     fake_sha256: str = "0" * 64,
 ) -> str:
-    """Replace binary_sha256 for binary_name in plugins-lock.toml and return the original digest."""
+    """Replace binary_sha256 for binary_name in plugins-lock.toml and return the
+    original digest.
+    """
     path = Path(lockfile_path)
     text = path.read_text(encoding="utf-8")
     entries = parse_lockfile_entries(path)
@@ -629,7 +706,8 @@ def tamper_lockfile_sha256(
     if target_orig == fake_sha256:
         raise ValueError(f"fake_sha256 matches existing digest for '{binary_name}'")
 
-    # Split by [[plugins]] sections so replacement works regardless of key order or single/double TOML quotes.
+    # Split by [[plugins]] sections so replacement works regardless of key
+    # order or single/double TOML quotes.
     sections = re.split(r"(?m)(?=^\[\[plugins\]\]\s*$)", text)
     name_pat = re.compile(r'binary_name\s*=\s*["\']' + re.escape(binary_name) + r'["\']')
     sha_pat = re.compile(r'(binary_sha256\s*=\s*["\'])' + re.escape(target_orig) + r'(["\'])')
@@ -646,13 +724,16 @@ def tamper_lockfile_sha256(
     atomic_write_text(path, "".join(sections))
     return target_orig
 
+
 def write_raw_lua_plugin_fixture(
     tmp_dir: str | Path,
     *,
     filename: str = "e2e_raw_plug.lua",
     marker_path: str | Path | None = None,
 ) -> Path:
-    """Write a standalone raw .lua plugin file for PluginSettingsPage file:/// installation."""
+    """Write a standalone raw .lua plugin file for PluginSettingsPage file:///
+    installation.
+    """
     out_dir = Path(tmp_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     lines = [
@@ -669,6 +750,7 @@ def write_raw_lua_plugin_fixture(
         )
     return atomic_write_text(out_dir / filename, "\n".join(lines) + "\n")
 
+
 def create_local_c99_git_plugin_repo(
     repo_dir: str | Path,
     log_path: str | Path,
@@ -676,7 +758,9 @@ def create_local_c99_git_plugin_repo(
     plugin_id: str = "org.gridlock.e2e_git_c99",
     plugin_name: str = "E2E Git C99 Plugin",
 ) -> Path:
-    """Create a disposable local git repo (branch 'main') containing a strict C99 ABI v2.1+ plugin with shutdown log."""
+    """Create a disposable local git repo (branch 'main') containing a strict C99
+    ABI v2.1+ plugin with shutdown log.
+    """
     repo = Path(repo_dir)
     _init_disposable_git_repo(repo)
     esc_log = str(Path(log_path).resolve()).replace("\\", "\\\\").replace('"', '\\"')
@@ -736,11 +820,14 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
             raise RuntimeError(f"git command failed ({cmd}): {proc.stderr or proc.stdout}")
     return src_path
 
+
 def build_gnu_unique_probe_cpp_source(
     plugin_id: str = "org.gridlock.e2e_gnu_unique",
     plugin_name: str = "E2E GNU Unique Probe",
 ) -> str:
-    """Return C++ plugin source whose template static data member emits an ELF STB_GNU_UNIQUE ('u') symbol."""
+    """Return C++ plugin source whose template static data member emits an ELF
+    STB_GNU_UNIQUE ('u') symbol.
+    """
     esc_id = plugin_id.replace("\\", "\\\\").replace('"', '\\"')
     esc_name = plugin_name.replace("\\", "\\\\").replace('"', '\\"')
     return f"""// Disposable C++ probe exporting a template static member (STB_GNU_UNIQUE 'u' under GCC/glibc).
@@ -775,17 +862,20 @@ extern "C" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_i
 }}
 """
 
+
 def _copy_plugin_so(src: Path, dst_dir: Path) -> Path:
     dst = dst_dir / src.name
     shutil.copy2(src, dst)
     dst.chmod(0o755)
     return dst
 
+
 def _find_gridlock_include_dir(gridlock_root: Path) -> Path | None:
     for cand in (gridlock_root / "include", REPO_ROOT.parent / "Gridlock" / "include"):
         if (cand / "gridlock" / "plugin_api.h").is_file():
             return cand.resolve()
     return None
+
 
 def _compile_gnu_unique_probe_so(so_path: Path, inc_dir: Path) -> Path:
     cxx = shutil.which("g++") or shutil.which("c++")
@@ -805,6 +895,7 @@ def _compile_gnu_unique_probe_so(so_path: Path, inc_dir: Path) -> Path:
         raise AssertionError(f"Failed compiling STB_GNU_UNIQUE C++ probe: {proc.stderr or proc.stdout}")
     so_path.chmod(0o755)
     return so_path
+
 
 def _resolve_gridlock_root_from_bin(gridlock_bin: str) -> Path:
     p = Path(gridlock_bin).resolve()

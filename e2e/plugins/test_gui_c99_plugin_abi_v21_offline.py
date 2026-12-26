@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Offline unit tests for e2e/test_gui_c99_plugin_abi_v21.py (no display or GridLock binary required)."""
+"""Offline unit tests for e2e/test_gui_c99_plugin_abi_v21.py (no display or
+GridLock binary required).
+"""
 
 from __future__ import annotations
 
@@ -25,7 +27,9 @@ from e2e.plugins.test_gui_c99_plugin_abi_v21 import (  # noqa: E402
 
 
 class TestGuiC99PluginAbiV21Offline(unittest.TestCase):
-    """Verify pure-C99 ABI v2.1 probe generation, log parser, sparse_matrix_viz discovery, and C++23 plugin builder."""
+    """Verify pure-C99 ABI v2.1 probe generation, log parser, sparse_matrix_viz
+    discovery, and C++23 plugin builder.
+    """
 
     def test_write_c99_abi_v21_probe_source_contains_abi_v21_and_all_hooks_and_vtables(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gl_c99_src_") as td:
@@ -91,7 +95,8 @@ class TestGuiC99PluginAbiV21Offline(unittest.TestCase):
         self.assertEqual(parsed["f023"]["buf_line_zero_rc"], "-1")
         self.assertEqual(parsed["f023"]["focus_tab_ignored"], "1")
 
-        # Partial log must report missing lifecycle callbacks and vtables accurately.
+        # Partial log must report missing lifecycle callbacks and vtables
+        # accurately.
         partial = parse_probe_log("INIT|api_version=0x00020001\nVTABLE|core|ok=1\n")
         self.assertIn("on_session_start", partial["missing_lifecycle"])
         self.assertIn("shutdown", partial["missing_lifecycle"])

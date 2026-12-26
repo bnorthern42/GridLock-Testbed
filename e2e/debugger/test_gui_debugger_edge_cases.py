@@ -1,4 +1,7 @@
-"""Live pyatspi GUI tests for debugger edge cases: conditional/hit/log breakpoints, hardware watchpoints, DifferentialGrid, stepping depth, reverse stepping, bulk breakpoints, and GDB crash recovery."""
+"""Live pyatspi GUI tests for debugger edge cases: conditional/hit/log
+breakpoints, hardware watchpoints, DifferentialGrid, stepping depth, reverse
+stepping, bulk breakpoints, and GDB crash recovery.
+"""
 
 from __future__ import annotations
 
@@ -21,10 +24,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -32,26 +35,8 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_children,
-    _safe_node_name,
-    _safe_node_role,
-    resolve_gridlock_bin,
-)
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.editor.test_gui_explorer_and_editor_safety import (  # noqa: E402
-    _find_x11_window_id,
-    _go_to_line,
-    _window_relative_coords,
-)
-from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
-from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
-    HEX_ADDR_RE,
-    _add_function_breakpoint,
-    _stop_session_if_active,
-    parse_disasm_address_header,
-    verify_call_stack_has_frame,
-    verify_registers_populated,
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
 )
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
@@ -60,59 +45,82 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
     _open_menu_dialog,
 )
-
+from e2e.debugger.debugger_edge_extra_cases import (  # noqa: E402
+    DebuggerEdgeExtraCasesMixin,
+)
 from e2e.debugger.debugger_edge_helpers import (  # noqa: E402, F401
-    DEBUGGER_COMM_NAMES,
-    generate_bulk_breakpoints_list,
-    gutter_remove_menu_step,
+    _editor_gutter_node_bounds,
+    _find_debug_menu_item,
+    _find_gdb_console_controls,
+    _find_line_bp_dialog_atspi,
+    _find_line_bp_x11_windows,
+    _find_toolbar_step_into,
+    _gdb_info_breakpoints_latest,
+    _has_line_bp_in_dock,
+    _invoke_async_safe,
+    _is_logpoint_in_dock,
+    _is_showing,
+    _live_prereqs,
+    _parse_proc_stat,
+    _read_breakpoints_dock_cells,
+    _read_live_pc_hex,
+    _read_program_output_text,
+    _read_text_tail,
+    _read_variables_focused_rank_text,
+    _select_bottom_tab,
+    _send_gdb_cmd,
+    _wait_for_rank1_paused_in_mpi_diag,
+    _wait_for_stopped,
+    _x11_windows_for_pid,
     count_breakpoints_dock_rows_for_location,
     count_gdb_breakpoints_for_location,
-    REVERSE_UNSUPPORTED_ERROR_PHRASES,
-    is_reverse_recording_unsupported_error,
-    verify_ip_changed,
-    _parse_proc_stat,
+    DEBUGGER_COMM_NAMES,
     find_child_debugger_pids,
     format_debugger_edge_report,
-    _is_showing,
-    _select_bottom_tab,
-    _find_gdb_console_controls,
-    _read_text_tail,
-    _send_gdb_cmd,
-    _read_live_pc_hex,
-    _wait_for_stopped,
-    _find_toolbar_step_into,
-    _find_debug_menu_item,
-    _find_line_bp_x11_windows,
-    _editor_gutter_node_bounds,
-    _read_breakpoints_dock_cells,
-    _has_line_bp_in_dock,
-    _is_logpoint_in_dock,
-    _find_line_bp_dialog_atspi,
-    _gdb_info_breakpoints_latest,
-    _invoke_async_safe,
-    _x11_windows_for_pid,
-    _read_program_output_text,
-    _read_variables_focused_rank_text,
-    _wait_for_rank1_paused_in_mpi_diag,
-    _live_prereqs,
+    generate_bulk_breakpoints_list,
+    gutter_remove_menu_step,
+    is_reverse_recording_unsupported_error,
+    REVERSE_UNSUPPORTED_ERROR_PHRASES,
+    verify_ip_changed,
 )
 from e2e.debugger.debugger_edge_ui_helpers import (  # noqa: E402, F401
-    _remove_line_bp_via_gutter,
-    open_x11_popup_menu_with_retry,
-    _right_click_editor_gutter_at_line,
-    _insert_temporary_bp_via_gutter_menu,
-    _configure_line_bp_via_dialog,
     _add_rbreak_via_dialog,
+    _configure_line_bp_via_dialog,
     _create_watchpoint_via_ecc_dialog,
-    _trigger_jump_via_dialog,
-    _trigger_force_early_return_via_dialog,
-    compute_disasm_row_click_y,
-    _x11_send_keysym,
+    _insert_temporary_bp_via_gutter_menu,
+    _remove_line_bp_via_gutter,
+    _right_click_editor_gutter_at_line,
     _toggle_next_address_bp_via_disasm_ui,
+    _trigger_force_early_return_via_dialog,
+    _trigger_jump_via_dialog,
+    _x11_send_keysym,
+    compute_disasm_row_click_y,
+    open_x11_popup_menu_with_retry,
 )
-from e2e.debugger.debugger_edge_extra_cases import DebuggerEdgeExtraCasesMixin  # noqa: E402
+from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
+    _add_function_breakpoint,
+    _stop_session_if_active,
+    HEX_ADDR_RE,
+    parse_disasm_address_header,
+    verify_call_stack_has_frame,
+    verify_registers_populated,
+)
+from e2e.editor.test_gui_explorer_and_editor_safety import (  # noqa: E402
+    _find_x11_window_id,
+    _go_to_line,
+    _window_relative_coords,
+)
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_children,
+    _safe_node_name,
+    _safe_node_role,
+    resolve_gridlock_bin,
+)
+from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
+
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
+
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase):
@@ -125,7 +133,9 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
         cls.gridlock_bin = str(resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT))
 
     def test_01_conditional_bp_hit_logpoint_watchpoint_and_stepping_depth(self) -> None:
-        """Drive conditional/hit/logpoint/tbreak/rbreak/*0x... BPs, watchpoint, and stepping variants via GridLock UI."""
+        """Drive conditional/hit/logpoint/tbreak/rbreak/*0x... BPs, watchpoint,
+        and stepping variants via GridLock UI.
+        """
         if not shutil.which("xdotool"):
             self.skipTest("xdotool is required to invoke editor gutter and disassembly context menus")
         rows: list[dict[str, Any]] = []
@@ -175,7 +185,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                         verify_registers_populated(session.frame)
                         verify_call_stack_has_frame(session.frame, "main")
 
-                        # Wait for c/c17/main.c tab to open in editor after hitting main
+                        # Wait for c/c17/main.c tab to open in editor after
+                        # hitting main
                         wait_for(
                             lambda: next(
                                 (
@@ -190,7 +201,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                             description="main.c editor tab opened at main",
                         )
 
-                        # 1. Logpoint at main.c:63 ('LP_STEP={step}') + Conditional BP at main.c:64 ('step == 3') via UI
+                        # 1. Logpoint at main.c:63 ('LP_STEP={step}') +
+                        # Conditional BP at main.c:64 ('step == 3') via UI
                         _configure_line_bp_via_dialog(
                             session, "main.c", 63, logpoint_msg="LP_STEP={step}"
                         )
@@ -229,7 +241,9 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                             }
                         )
 
-                        # 2. Stepping variants via UI: Step Into -> Force Early Return... -> Step Over -> stepi -> nexti -> Run to Cursor -> Jump...
+                        # 2. Stepping variants via UI: Step Into -> Force Early
+                        # Return... -> Step Over -> stepi -> nexti -> Run to
+                        # Cursor -> Jump...
                         step_into_act = _find_debug_menu_item(session.frame, "Step Into")
                         invoke_action(step_into_act)
                         time.sleep(0.4)
@@ -268,7 +282,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                         ip_nexti = _read_live_pc_hex(session.frame)
                         verify_ip_changed(ip_stepi, ip_nexti)
 
-                        # Remove logpoint (line 63) and conditional BP (line 64) via gutter context menu
+                        # Remove logpoint (line 63) and conditional BP (line
+                        # 64) via gutter context menu
                         _remove_line_bp_via_gutter(session, "main.c", 63)
                         _remove_line_bp_via_gutter(session, "main.c", 64)
 
@@ -282,7 +297,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                         ip_rtc = _read_live_pc_hex(session.frame)
                         verify_ip_changed(ip_nexti, ip_rtc)
 
-                        # Set Next Statement / Jump... -> set tbreak on line 63 so GDB stops right at jump target (0x4007d1)
+                        # Set Next Statement / Jump... -> set tbreak on line 63
+                        # so GDB stops right at jump target (0x4007d1)
                         _insert_temporary_bp_via_gutter_menu(session, "main.c", 63)
                         bp_jump_pre = _gdb_info_breakpoints_latest(session.frame)
                         self.assertRegex(
@@ -304,7 +320,9 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                             }
                         )
 
-                        # 3. Hit-count (Ignore) BP via ConditionalBreakpointDialog at main.c:61 (Ignore: 2 hits)
+                        # 3. Hit-count (Ignore) BP via
+                        # ConditionalBreakpointDialog at main.c:61 (Ignore: 2
+                        # hits)
                         cur_step_m = re.findall(
                             r"\$\d+\s*=\s*(\d+)\b", _send_gdb_cmd(session.frame, "print step", wait_s=0.35)
                         )
@@ -330,7 +348,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                             }
                         )
 
-                        # 4. Temporary BP (tbreak) via gutter context menu at main.c:62 -> auto-deletes after 1 hit
+                        # 4. Temporary BP (tbreak) via gutter context menu at
+                        # main.c:62 -> auto-deletes after 1 hit
                         _configure_line_bp_via_dialog(session, "main.c", 62, temporary=True)
                         bp_before_tbreak = _gdb_info_breakpoints_latest(session.frame)
                         self.assertRegex(
@@ -354,7 +373,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                             }
                         )
 
-                        # 5. Regex BP (rbreak) via Debug -> Break on Function Regex (rbreak)... + Step Out
+                        # 5. Regex BP (rbreak) via Debug -> Break on Function
+                        # Regex (rbreak)... + Step Out
                         _add_rbreak_via_dialog(session, "hash_double_.*")
                         bp_rbreak = _gdb_info_breakpoints_latest(session.frame)
                         self.assertIn(
@@ -379,7 +399,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                             }
                         )
 
-                        # 6. Address BP (*0x...) via DisassemblyView context menu Toggle Breakpoint (0x...)
+                        # 6. Address BP (*0x...) via DisassemblyView context
+                        # menu Toggle Breakpoint (0x...)
                         with self.subTest("ui_address_bp_disasm"):
                             addr_bp_hex = _toggle_next_address_bp_via_disasm_ui(session, ip_out)
                             bp_addr_out = _gdb_info_breakpoints_latest(session.frame)
@@ -403,7 +424,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                                 }
                             )
 
-                        # 7. Hardware write watchpoint on watched_counter via Execution Control Center dialog
+                        # 7. Hardware write watchpoint on watched_counter via
+                        # Execution Control Center dialog
                         with self.subTest("ui_hardware_write_watchpoint"):
                             wc_before_m = re.findall(
                                 r"\$\d+\s*=\s*(\d+)\b",
@@ -444,7 +466,9 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
         print("\n" + format_debugger_edge_report(rows))
 
     def test_02_mpi_differential_grid_and_auto_focus_rank(self) -> None:
-        """Verify 2-rank MPI DifferentialGrid divergence and auto_focus_stopped_rank true vs false behavior."""
+        """Verify 2-rank MPI DifferentialGrid divergence and
+        auto_focus_stopped_rank true vs false behavior.
+        """
         rows: list[dict[str, Any]] = []
         with tempfile.TemporaryDirectory(prefix="gl_dbg_edge_02_") as td:
             ws = Path(td) / "ws"
@@ -466,7 +490,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                     tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
                     _add_function_breakpoint(session.frame, "main")
 
-                    # Add 'rank' watch expression in DifferentialGrid (Watch dock)
+                    # Add 'rank' watch expression in DifferentialGrid (Watch
+                    # dock)
                     watch_panel = find_first(session.frame, role="panel", name="Watch", max_depth=3)
                     watch_edit = find_first(watch_panel, role="text", name="Watch expression", max_depth=6)
                     add_watch = find_first(watch_panel, role="button", name="+ Watch", max_depth=6)
@@ -482,13 +507,15 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                     invoke_action(run_btn, "Press")
                     _wait_for_stopped(session.frame, timeout=18.0)
 
-                    # Advance both ranks past MPI_Comm_rank (line 35) to MPI_Barrier (line 70)
+                    # Advance both ranks past MPI_Comm_rank (line 35) to
+                    # MPI_Barrier (line 70)
                     _send_gdb_cmd(session.frame, "break mpi_halo.c:70", wait_s=0.4)
                     invoke_action(cont_btn if cont_btn and is_enabled(cont_btn) else run_btn, "Press")
                     time.sleep(0.8)
                     _wait_for_stopped(session.frame, timeout=15.0)
 
-                    # Verify DifferentialGrid (Watch expressions) displays divergent values '0' and '1'
+                    # Verify DifferentialGrid (Watch expressions) displays
+                    # divergent values '0' and '1'
                     def _divergent_ranks_shown() -> list[str] | None:
                         cells = [
                             _safe_node_name(c).strip()
@@ -519,7 +546,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                 }
             )
 
-            # Part B: Verify auto_focus_stopped_rank = true switches focus to Rank 1, while false keeps Rank 0
+            # Part B: Verify auto_focus_stopped_rank = true switches focus to
+            # Rank 1, while false keeps Rank 0
             mpicc = shutil.which("mpicc")
             if not mpicc:
                 for cand in ("/usr/lib64/openmpi/bin/mpicc", "/usr/lib64/mpich/bin/mpicc"):
@@ -587,7 +615,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                         )
                         self.assertIn("rank 0", initial_rank_lbl.lower())
 
-                        # Wait until both ranks settle at main and Continue is enabled
+                        # Wait until both ranks settle at main and Continue is
+                        # enabled
                         wait_for(
                             lambda: cont_btn is not None and is_enabled(cont_btn),
                             timeout=6.0,
@@ -596,7 +625,8 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                         )
                         time.sleep(0.8)
 
-                        # Continue all ranks: Rank 0 blocks in MPI_Barrier (Running), Rank 1 hits rank1_only_stop
+                        # Continue all ranks: Rank 0 blocks in MPI_Barrier
+                        # (Running), Rank 1 hits rank1_only_stop
                         invoke_action(cont_btn, "Press")
                         if af_enabled:
                             focused_after = wait_for(
@@ -653,6 +683,7 @@ class DebuggerEdgeCasesLiveTests(DebuggerEdgeExtraCasesMixin, unittest.TestCase)
                 self.assertEqual(find_child_debugger_pids(af_sess.pid, direct_only=False), [])
 
         print("\n" + format_debugger_edge_report(rows))
+
 
 if __name__ == "__main__":
     unittest.main()

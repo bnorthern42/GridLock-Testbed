@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_resolutions_and_ocr.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_resolutions_and_ocr.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -32,7 +34,9 @@ from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
 
 
 class TestGuiResolutionsAndOcrOffline(unittest.TestCase):
-    """Covers resolution parsing, widget geometry clipping audit, OCR matching, tool detection, and table rendering."""
+    """Covers resolution parsing, widget geometry clipping audit, OCR matching,
+    tool detection, and table rendering.
+    """
 
     def test_parse_resolutions_valid_and_invalid(self) -> None:
         self.assertEqual(parse_resolutions("1280x720,1920x1080"), [(1280, 720), (1920, 1080)])

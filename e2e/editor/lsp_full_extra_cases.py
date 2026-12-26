@@ -5,57 +5,61 @@ from __future__ import annotations
 import os
 import re
 import signal
+import sys
 import tempfile
 import time
 from pathlib import Path
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
+    _find_x11_window_id,
+    _resize_x11_window,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     set_text,
     wait_for,
+)
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+)
+from e2e.editor.lsp_full_helpers import (  # noqa: E402
+    _close_command_palette,
+    _find_child_pids_by_name,
+    _find_editor_tab,
+    _find_hover_tooltip_popup,
+    _focus_editor_for_tab,
+    _invoke_menu,
+    _navigate_to_line_dialog,
+    _open_command_palette,
+    _open_file_in_editor,
+    _read_code_diagnostics_rows,
+    _select_code_diagnostics_panel,
+    _write_compile_commands,
+    _xdo,
+    detect_lsp_servers,
+    write_lsp_config,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
 )
-from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
-    _find_x11_window_id,
-    _resize_x11_window,
-)
-from e2e.config.test_gui_sessions_and_resilience import _assert_frame_responsive  # noqa: E402
 
-from e2e.editor.lsp_full_helpers import (  # noqa: E402
-    detect_lsp_servers,
-    write_lsp_config,
-    _find_child_pids_by_name,
-    _write_compile_commands,
-    _xdo,
-    _invoke_menu,
-    _find_editor_tab,
-    _navigate_to_line_dialog,
-    _open_file_in_editor,
-    _focus_editor_for_tab,
-    _open_command_palette,
-    _close_command_palette,
-    _find_hover_tooltip_popup,
-    _select_code_diagnostics_panel,
-    _read_code_diagnostics_rows,
-)
 
 class LspFullExtraCasesMixin:
     """Additional live test cases mixed into TestGuiLspFullLive."""
 
     def test_03_optional_non_clangd_lsp_servers(self) -> None:
-        """Verify clangd emits zero bogus C++ errors on .rs/.zig/.odin files and smoke-check optional LSP servers."""
+        """Verify clangd emits zero bogus C++ errors on .rs/.zig/.odin files and
+        smoke-check optional LSP servers.
+        """
         servers = detect_lsp_servers()
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
@@ -66,8 +70,10 @@ class LspFullExtraCasesMixin:
             ("ols", "sample.odin", "package main\nmain :: proc() {\n    x := 1\n    _ = x\n}\n"),
         )
 
-        # 1. Mixed-workspace clangd isolation: even with clangd running for a C file,
-        # opening .rs, .zig, and .odin must produce zero clangd / C++ diagnostics on them.
+        # 1. Mixed-workspace clangd isolation: even with clangd running for a C
+        # file,
+        # opening .rs, .zig, and .odin must produce zero clangd / C++
+        # diagnostics on them.
         with tempfile.TemporaryDirectory(prefix="gridlock-lsp-noncpp-iso-") as tmp:
             tmp_path = Path(tmp)
             cfg_dir = tmp_path / "cfg"
@@ -178,7 +184,9 @@ class LspFullExtraCasesMixin:
                 )
 
     def test_04_clangd_crash_restart_and_missing_binary_fallback(self) -> None:
-        """Kill child clangd mid-session to verify crash recovery, and launch with nonexistent clangd_path."""
+        """Kill child clangd mid-session to verify crash recovery, and launch with
+        nonexistent clangd_path.
+        """
         servers = detect_lsp_servers()
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
@@ -191,7 +199,8 @@ class LspFullExtraCasesMixin:
             src.write_text("int probe_fn(int x) { return x + 2; }\nint main(void) { return probe_fn(1); }\n", encoding="utf-8")
             _write_compile_commands(ws_dir, [src])
 
-            # 1. Mid-session SIGKILL of child clangd -> verify GridLock stays responsive & restarts clangd
+            # 1. Mid-session SIGKILL of child clangd -> verify GridLock stays
+            # responsive & restarts clangd
             if servers["clangd"]:
                 cfg_ok = tmp_path / "cfg_ok"
                 write_lsp_config(cfg_ok, completion_preview_mode="always", min_chars=2, format_on_save=False)
@@ -238,7 +247,8 @@ class LspFullExtraCasesMixin:
                         }
                     )
 
-            # 2. Nonexistent clangd binary path -> graceful fallback without crash
+            # 2. Nonexistent clangd binary path -> graceful fallback without
+            # crash
             cfg_missing = tmp_path / "cfg_missing"
             write_lsp_config(
                 cfg_missing,
@@ -267,7 +277,9 @@ class LspFullExtraCasesMixin:
                 )
 
     def test_05_lsp_symbol_hover_tooltip(self) -> None:
-        """Verify hovering a documented C++ symbol renders an LSP hover tooltip with type/doc text."""
+        """Verify hovering a documented C++ symbol renders an LSP hover tooltip
+        with type/doc text.
+        """
         servers = detect_lsp_servers()
         if not servers["clangd"]:
             self.skipTest("clangd binary not installed on host")
@@ -315,7 +327,8 @@ class LspFullExtraCasesMixin:
                     interval=0.2,
                     description="clangd active for hover",
                 )
-                # Wait until clangd finishes parsing (diagnostic on line 6 published)
+                # Wait until clangd finishes parsing (diagnostic on line 6
+                # published)
                 diag_tree = _select_code_diagnostics_panel(sess.frame)
                 wait_for(
                     lambda: _read_code_diagnostics_rows(diag_tree)[0] > 0,
@@ -335,10 +348,12 @@ class LspFullExtraCasesMixin:
                 text_ext = tab.queryComponent().getExtents(0)
                 base_rx = max(1, int(text_ext.x) - int(fext.x))
                 # Editor viewport starts below tab bar + breadcrumb bar (~30px).
-                # Line 7 ('    return compute_hover_sum(3, 4);') is ~6 line heights below line 1.
+                # Line 7 ('    return compute_hover_sum(3, 4);') is ~6 line
+                # heights below line 1.
                 base_ry = max(1, int(text_ext.y) + int(text_ext.height) - int(fext.y))
 
-                # 1. Calibrate mouse hover on diagnostic line 6 ('unused_diag_probe') so we know coordinates hit text
+                # 1. Calibrate mouse hover on diagnostic line 6
+                # ('unused_diag_probe') so we know coordinates hit text
                 diag_hover_y: int | None = None
                 for dy in range(115, 195, 10):
                     _xdo("mousemove", "--window", wid, str(base_rx + 150), str(base_ry + dy))
@@ -357,7 +372,8 @@ class LspFullExtraCasesMixin:
                 _xdo("mousemove", "--window", wid, "500", "40")
                 time.sleep(0.35)
 
-                # 2. Hover clean documented symbol 'compute_hover_sum' on line 7 (1 line below line 6)
+                # 2. Hover clean documented symbol 'compute_hover_sum' on line
+                # 7 (1 line below line 6)
                 symbol_hover_texts: list[str] = []
                 for dy in (diag_hover_y + 16, diag_hover_y + 20, diag_hover_y + 24):
                     for dx in (165, 200, 235):
@@ -389,7 +405,9 @@ class LspFullExtraCasesMixin:
                 )
 
     def test_06_lsp_find_references_ui(self) -> None:
-        """Verify GridLock exposes and executes an LSP Find References UI action backed by textDocument/references."""
+        """Verify GridLock exposes and executes an LSP Find References UI action
+        backed by textDocument/references.
+        """
         servers = detect_lsp_servers()
         if not servers["clangd"]:
             self.skipTest("clangd binary not installed on host")
@@ -444,7 +462,8 @@ class LspFullExtraCasesMixin:
                     _xdo("key", "Right")
                 time.sleep(0.15)
 
-                # Probe Command Palette for a real LSP Find References command (distinct from text grep '/symbol')
+                # Probe Command Palette for a real LSP Find References command
+                # (distinct from text grep '/symbol')
                 _dlg, fedit, plist, esc_btn = _open_command_palette(sess)
                 try:
                     set_text(fedit, ">References")
@@ -457,7 +476,8 @@ class LspFullExtraCasesMixin:
                 finally:
                     _close_command_palette(sess, esc_btn)
 
-                # Probe Edit / Refactor / View top-level menus for any Find References item
+                # Probe Edit / Refactor / View top-level menus for any Find
+                # References item
                 mb = find_first(sess.frame, role="menu bar", max_depth=3)
                 ref_word_re = re.compile(r"\breferences?\b", re.IGNORECASE)
                 menu_ref_hits: list[str] = []
@@ -482,8 +502,10 @@ class LspFullExtraCasesMixin:
                     "ClangdLspClient::findReferences is not yet wired to a UI action/panel)",
                 )
 
-                # Actually invoke Edit -> Find References on 'ref_target_fn' and assert
-                # ReferencesResultsWidget ("References Results" tree) populates all 3 occurrences.
+                # Actually invoke Edit -> Find References on 'ref_target_fn'
+                # and assert
+                # ReferencesResultsWidget ("References Results" tree) populates
+                # all 3 occurrences.
                 _navigate_to_line_dialog(sess, 1)
                 _xdo("windowactivate", wid)
                 time.sleep(0.1)

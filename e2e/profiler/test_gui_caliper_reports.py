@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for Caliper Report (.cali): Table, Flamegraph/Icicle, Timeline, Run Comparison, and resilience."""
+"""Live pyatspi GUI tests for Caliper Report (.cali): Table, Flamegraph/Icicle,
+Timeline, Run Comparison, and resilience.
+"""
 
 from __future__ import annotations
 
@@ -18,21 +20,6 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
-    find_all,
-    find_first,
-    get_state_names,
-    invoke_action,
-    is_checked,
-    is_enabled,
-    set_text,
-    wait_for,
-)
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
-)
 from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
     _capture_window_screenshot,
     _find_x11_window_id,
@@ -41,43 +28,61 @@ from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
     check_ocr_anchors,
     detect_capture_and_ocr_tools,
 )
+from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
+from e2e.common.pyatspi_harness import (  # noqa: E402
+    find_all,
+    find_first,
+    get_state_names,
+    GridLockSession,
+    invoke_action,
+    is_checked,
+    is_enabled,
+    set_text,
+    wait_for,
+)
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
     _find_visible_dialogs,
     _finish_helper,
     _open_menu_dialog,
 )
-from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
-
 from e2e.profiler.caliper_reports_helpers import (  # noqa: E402, F401
-    EXPECTED_CALIPER_REGIONS,
-    DELTA_PCT_RE,
-    PNG_MAGIC,
-    DOCKED_CANVAS_MIN_WIDTH,
-    DOCKED_CANVAS_MIN_HEIGHT,
     _build_spot_caliper_text,
-    MALFORMED_CALIPER_FIXTURE,
-    write_sample_caliper_file,
-    verify_caliper_tab_populated,
-    verify_caliper_compare_deltas,
-    classify_docked_caliper_canvas,
-    verify_exported_caliper_csv,
-    verify_exported_png,
-    try_generate_live_caliper_capture,
+    _click_button_async,
+    _complete_open_file_dialog,
     _complete_save_file_dialog,
     _find_caliper_profiler_root_and_canvas,
-    _complete_open_file_dialog,
-    _load_caliper_file_via_menu,
-    _click_button_async,
     _find_popout_caliper_root,
     _live_prereqs,
+    _load_caliper_file_via_menu,
+    classify_docked_caliper_canvas,
+    DELTA_PCT_RE,
+    DOCKED_CANVAS_MIN_HEIGHT,
+    DOCKED_CANVAS_MIN_WIDTH,
+    EXPECTED_CALIPER_REGIONS,
+    MALFORMED_CALIPER_FIXTURE,
+    PNG_MAGIC,
+    try_generate_live_caliper_capture,
+    verify_caliper_compare_deltas,
+    verify_caliper_tab_populated,
+    verify_exported_caliper_csv,
+    verify_exported_png,
+    write_sample_caliper_file,
 )
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
+)
+
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiCaliperReportsLive(unittest.TestCase):
-    """Live AT-SPI2 tests for Caliper Table, Flamegraph/Icicle, Timeline, Run Comparison, OCR, and resilience."""
+    """Live AT-SPI2 tests for Caliper Table, Flamegraph/Icicle, Timeline, Run
+    Comparison, OCR, and resilience.
+    """
 
     def test_valid_flamegraph_timeline_compare_and_malformed_caliper_reports(self) -> None:
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
@@ -121,7 +126,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                         _resize_x11_window(wid, 1920, 1080)
                         time.sleep(0.3)
 
-                    # 1. Load baseline timestamped Spot .cali capture via Tools -> Open Caliper Report (.cali)...
+                    # 1. Load baseline timestamped Spot .cali capture via Tools
+                    # -> Open Caliper Report (.cali)...
                     _load_caliper_file_via_menu(session, baseline_cali)
                     select_bottom_tab(session.frame, "Caliper Report", timeout=4.0)
 
@@ -180,7 +186,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                             table_png, wid, ["Caliper", "mpi_halo_exchange", "compute_stencil"], "table"
                         )
 
-                        # 2. Open Timeline & Flamegraph sub-tab; measure DOCKED canvas usability at 1920x1080 & 1280x720
+                        # 2. Open Timeline & Flamegraph sub-tab; measure DOCKED
+                        # canvas usability at 1920x1080 & 1280x720
                         import pyatspi  # type: ignore[import-not-found]
 
                         fg_tab = find_first(session.frame, role="page tab", name="Timeline & Flamegraph", max_depth=12)
@@ -253,7 +260,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                         time.sleep(0.35)
 
                         try:
-                            # Verify Run Metadata Inspector shows Timestamped Trace and non-zero Total Time
+                            # Verify Run Metadata Inspector shows Timestamped
+                            # Trace and non-zero Total Time
                             meta_cells = [
                                 _safe_node_name(c).strip()
                                 for c in find_all(pop_root, role="table cell", max_depth=14)
@@ -276,7 +284,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                 "timeline",
                             )
 
-                            # 2b. Add Compare... second .cali capture (regression_run.cali)
+                            # 2b. Add Compare... second .cali capture
+                            # (regression_run.cali)
                             cmp_helper = _click_button_async(session.pid, "Add Compare...")
                             try:
                                 fdlg = wait_for(
@@ -296,7 +305,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                             finally:
                                 _finish_helper(cmp_helper)
 
-                            # Wait for Color by Delta to become enabled once 2 runs are loaded
+                            # Wait for Color by Delta to become enabled once 2
+                            # runs are loaded
                             delta_btn = wait_for(
                                 lambda: (
                                     b
@@ -310,7 +320,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                 description="Color by Delta enabled after loading comparison .cali",
                             )
 
-                            # 2c. Switch to Compare mode and verify delta comparison table & bar chart
+                            # 2c. Switch to Compare mode and verify delta
+                            # comparison table & bar chart
                             cmp_btn = find_first(pop_root, role="check box", name="Compare", max_depth=14)
                             self.assertIsNotNone(cmp_btn, "Compare mode button missing")
                             invoke_action(cmp_btn, "Press")
@@ -339,7 +350,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                 "compare",
                             )
 
-                            # 2d. Switch to Flamegraph + Color by Delta + Icicle + Search regions + Fit
+                            # 2d. Switch to Flamegraph + Color by Delta +
+                            # Icicle + Search regions + Fit
                             fg_btn = find_first(pop_root, role="check box", name="Flamegraph", max_depth=14)
                             self.assertIsNotNone(fg_btn, "Flamegraph mode button missing")
                             invoke_action(fg_btn, "Press")
@@ -354,7 +366,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                 ["Loaded Runs", ("2380", "2300"), "Timestamped"],
                                 "flamegraph_delta",
                             )
-                            # Verify delta flamegraph bars actually rendered colored (red-dominant) pixels on canvas
+                            # Verify delta flamegraph bars actually rendered
+                            # colored (red-dominant) pixels on canvas
                             if delta_fg_png.is_file():
                                 try:
                                     from PIL import Image  # type: ignore[import-not-found]
@@ -377,9 +390,12 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                             f"Expected visible red delta flamegraph bars in {delta_fg_png}, found {red_pixels} red px",
                                         )
                                 except ImportError:
+                                    # Optional dependency absent; skip optional
+                                    # assertion path.
                                     pass
 
-                            # 2e. Explicitly toggle Icicle ON and back to Flamegraph (OFF)
+                            # 2e. Explicitly toggle Icicle ON and back to
+                            # Flamegraph (OFF)
                             icicle_btn = find_first(pop_root, role="check box", name="Icicle", max_depth=14)
                             self.assertIsNotNone(icicle_btn, "Icicle toggle button missing")
                             self.assertTrue(is_enabled(icicle_btn), "Icicle toggle button disabled")
@@ -400,7 +416,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                 description="Icicle toggled back to Flamegraph",
                             )
 
-                            # 2f. Search / filter regions and verify match percentage readout
+                            # 2f. Search / filter regions and verify match
+                            # percentage readout
                             prof_root_pop, canvas_pop = _find_caliper_profiler_root_and_canvas(pop_root, pyatspi)
                             search_root = prof_root_pop or pop_root
                             search_edits = [
@@ -433,12 +450,14 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                             set_text(search_edits[0], "")
                             time.sleep(0.15)
 
-                            # 2g. Hover tooltip/inspector update + click-to-zoom + Fit reset
+                            # 2g. Hover tooltip/inspector update +
+                            # click-to-zoom + Fit reset
                             if use_xcb and pop_wid and canvas_pop is not None:
                                 pext = pop_root.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
                                 cext = canvas_pop.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
                                 if cext.width > 60 and cext.height > 40:
-                                    # Hover over a flamegraph bar near the bottom of the Flamegraph canvas
+                                    # Hover over a flamegraph bar near the
+                                    # bottom of the Flamegraph canvas
                                     hover_x = int((cext.x - pext.x) + int(cext.width * 0.25))
                                     hover_y = int((cext.y - pext.y) + max(16, cext.height - 32))
                                     subprocess.run(
@@ -456,7 +475,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                         check=False,
                                     )
                                     time.sleep(0.25)
-                                    # Verify hover populated the Selected Region Inspector (wired to frameHovered)
+                                    # Verify hover populated the Selected
+                                    # Region Inspector (wired to frameHovered)
                                     wait_for(
                                         lambda: any(
                                             tok in _safe_node_name(c).lower()
@@ -467,7 +487,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                         interval=0.1,
                                         description="Selected Region Inspector updated on Flamegraph hover",
                                     )
-                                    # Click the hovered flame bar to zoom in and verify breadcrumb appears
+                                    # Click the hovered flame bar to zoom in
+                                    # and verify breadcrumb appears
                                     subprocess.run(
                                         ["xdotool", "click", "1"],
                                         capture_output=True,
@@ -497,7 +518,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                     description="Zoom reset (breadcrumb cleared) after clicking Fit",
                                 )
 
-                            # 2h. Export CSV and PNG via toolbar buttons and assert valid non-empty files
+                            # 2h. Export CSV and PNG via toolbar buttons and
+                            # assert valid non-empty files
                             export_csv_path = tmp_path / "exported_caliper.csv"
                             csv_helper = _click_button_async(session.pid, "CSV")
                             try:
@@ -560,7 +582,8 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                         _assert_frame_responsive(session.frame)
                         _capture_and_check_ocr(table_png, wid, ["Caliper", "File"], "table")
 
-                    # 3. Malformed .cali resilience: load corrupted file and verify no crash/hang
+                    # 3. Malformed .cali resilience: load corrupted file and
+                    # verify no crash/hang
                     _load_caliper_file_via_menu(session, malformed_cali)
                     time.sleep(0.6)
                     self.assertIsNone(
@@ -603,7 +626,9 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                 os.environ["QT_QPA_PLATFORM"] = prev_qpa
 
     def test_02_live_caliper_capture_ingestion_or_explicit_skip(self) -> None:
-        """Ingest a live CALI_CONFIG-generated .cali from hpc_c_caliper_matmul, or record explicit SKIP."""
+        """Ingest a live CALI_CONFIG-generated .cali from hpc_c_caliper_matmul, or
+        record explicit SKIP.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         if not shutil.which("cali-query"):
@@ -649,6 +674,7 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                     description="live hpc_c_caliper_matmul regions (matmul_ijk, matmul_ikj) in Caliper table",
                 )
                 self.assertGreater(len(cells), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

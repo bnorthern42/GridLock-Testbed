@@ -1,4 +1,6 @@
-"""Live pyatspi theme sweep verifying widget visibility, contrast, and OCR legibility across all GridLock themes."""
+"""Live pyatspi theme sweep verifying widget visibility, contrast, and OCR
+legibility across all GridLock themes.
+"""
 
 from __future__ import annotations
 
@@ -19,21 +21,6 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
-    find_all,
-    find_first,
-    get_state_names,
-    invoke_action,
-    is_checked,
-    is_enabled,
-    set_text,
-    wait_for,
-)
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
-)
 from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
     _capture_window_screenshot,
     _find_x11_window_id,
@@ -43,50 +30,68 @@ from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
     check_ocr_anchors,
     detect_capture_and_ocr_tools,
 )
+from e2e.chrome.themes_helpers import (  # noqa: E402, F401
+    _enumerate_themes_from_preferences,
+    _live_prereqs,
+    _verify_core_chrome_visible,
+    _verify_theme_applied,
+    _write_theme_config,
+    analyze_image_contrast,
+    audit_qss_widget_wcag,
+    check_contrast_stats,
+    COLOR_SCHEME_MODE_CASES,
+    compute_pixel_crop_wcag,
+    DISPLAY_NAME_TO_THEME_ID,
+    evaluate_theme_ocr,
+    find_compiled_qss_for_theme_or_alias,
+    find_compiled_qss_path,
+    find_legacy_theme_artifacts,
+    format_theme_report,
+    hex_to_rgb,
+    HIDDEN_BUILTIN_THEMES,
+    LEGACY_ALIAS_EXPECTED_SWATCHES,
+    LEGACY_THEME_ALIASES,
+    measure_region_wcag_contrast,
+    relative_luminance,
+    require_pillow_for_crop_audit,
+    resolve_theme_id,
+    slugify_theme_name,
+    THEME_OCR_ANCHORS,
+    WCAG_AA_MIN_RATIO,
+    wcag_contrast_ratio,
+    WCAG_RENDERED_CROP_MIN_RATIO,
+    write_appearance_config_toml,
+)
+from e2e.common.pyatspi_harness import (  # noqa: E402
+    find_all,
+    find_first,
+    get_state_names,
+    GridLockSession,
+    invoke_action,
+    is_checked,
+    is_enabled,
+    set_text,
+    wait_for,
+)
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _dismiss_dialogs,
     _finish_helper,
     _open_menu_dialog,
 )
-
-from e2e.chrome.themes_helpers import (  # noqa: E402, F401
-    THEME_OCR_ANCHORS,
-    DISPLAY_NAME_TO_THEME_ID,
-    HIDDEN_BUILTIN_THEMES,
-    LEGACY_THEME_ALIASES,
-    LEGACY_ALIAS_EXPECTED_SWATCHES,
-    COLOR_SCHEME_MODE_CASES,
-    require_pillow_for_crop_audit,
-    slugify_theme_name,
-    resolve_theme_id,
-    evaluate_theme_ocr,
-    analyze_image_contrast,
-    check_contrast_stats,
-    format_theme_report,
-    WCAG_AA_MIN_RATIO,
-    WCAG_RENDERED_CROP_MIN_RATIO,
-    hex_to_rgb,
-    relative_luminance,
-    wcag_contrast_ratio,
-    audit_qss_widget_wcag,
-    compute_pixel_crop_wcag,
-    measure_region_wcag_contrast,
-    write_appearance_config_toml,
-    find_compiled_qss_path,
-    find_compiled_qss_for_theme_or_alias,
-    find_legacy_theme_artifacts,
-    _enumerate_themes_from_preferences,
-    _write_theme_config,
-    _verify_theme_applied,
-    _verify_core_chrome_visible,
-    _live_prereqs,
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
 )
+
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiThemesLive(unittest.TestCase):
-    """Live AT-SPI2 + Tesseract OCR theme visibility sweep across every theme in GridLock."""
+    """Live AT-SPI2 + Tesseract OCR theme visibility sweep across every theme in
+    GridLock.
+    """
 
     def test_all_themes_visibility_and_ocr(self) -> None:
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
@@ -103,7 +108,8 @@ class TestGuiThemesLive(unittest.TestCase):
         rows: list[dict[str, Any]] = []
         failures: list[str] = []
         try:
-            # 1. Enumerate every available theme directly from Edit -> Preferences...
+            # 1. Enumerate every available theme directly from Edit ->
+            # Preferences...
             with tempfile.TemporaryDirectory(prefix="gridlock-theme-enum-") as enum_tmp:
                 enum_cfg = Path(enum_tmp) / "cfg"
                 enum_ws = Path(enum_tmp) / "ws"
@@ -124,7 +130,8 @@ class TestGuiThemesLive(unittest.TestCase):
                 f"Expected >= 5 themes in Preferences, discovered: {discovered_themes}",
             )
 
-            # Optional explicit filter for targeted debugging; default sweeps every discovered theme
+            # Optional explicit filter for targeted debugging; default sweeps
+            # every discovered theme
             raw_filter = os.environ.get("GRIDLOCK_THEME_FILTER", "").strip()
             if raw_filter:
                 wanted = {tok.strip().lower() for tok in raw_filter.split(",") if tok.strip()}
@@ -140,7 +147,8 @@ class TestGuiThemesLive(unittest.TestCase):
             else:
                 themes_to_test = discovered_themes
 
-            # 2. Launch each theme in an isolated temp --config-dir and audit visibility + OCR + contrast
+            # 2. Launch each theme in an isolated temp --config-dir and audit
+            # visibility + OCR + contrast
             for display_name in themes_to_test:
                 theme_id = resolve_theme_id(display_name)
                 slug = slugify_theme_name(display_name)
@@ -261,7 +269,9 @@ class TestGuiThemesLive(unittest.TestCase):
         )
 
     def test_02_wcag_widget_contrast_inputs_tables_selection_and_badges(self) -> None:
-        """Verify WCAG 2.1 contrast on input boxes, tables, selected rows, and diagnostic badges."""
+        """Verify WCAG 2.1 contrast on input boxes, tables, selected rows, and
+        diagnostic badges.
+        """
         import pyatspi  # type: ignore[import-not-found]
 
         require_strict_pillow = os.environ.get("GRIDLOCK_REQUIRE_PILLOW") == "1"
@@ -308,7 +318,8 @@ class TestGuiThemesLive(unittest.TestCase):
                             _resize_x11_window(wid, 1440, 900)
                             time.sleep(0.25)
 
-                        # 1. Compiled QSS WCAG AA check across input, table, selected_row, item_selected, header
+                        # 1. Compiled QSS WCAG AA check across input, table,
+                        # selected_row, item_selected, header
                         legacy_artifacts = find_legacy_theme_artifacts(cfg_dir, ws_dir)
                         self.assertEqual(
                             legacy_artifacts,
@@ -325,7 +336,8 @@ class TestGuiThemesLive(unittest.TestCase):
                         if not qss_audit["ok"]:
                             failures.append(f"{theme_id}: QSS WCAG AA failures: {qss_audit['failures']}")
 
-                        # 2. Activate Find in Files (exact FindInFilesDockWidget solarized_light bug class)
+                        # 2. Activate Find in Files (exact
+                        # FindInFilesDockWidget solarized_light bug class)
                         _select_bottom_tab_with_category(sess.frame, "Find in Files", "Build")
 
                         def _locate_find_in_files() -> dict[str, Any] | None:
@@ -367,10 +379,13 @@ class TestGuiThemesLive(unittest.TestCase):
                             try:
                                 invoke_action(case_btn, "Press")
                             except Exception:
+                                # Best-effort AT-SPI2/UI probe; continue on
+                                # transient error.
                                 pass
                         invoke_action(search_btn, "Press")
 
-                        # Select a populated match row so selected-row styling is rendered on screen
+                        # Select a populated match row so selected-row styling
+                        # is rendered on screen
                         match_cell = wait_for(
                             lambda: next(
                                 (
@@ -421,7 +436,8 @@ class TestGuiThemesLive(unittest.TestCase):
                             sess.frame, role="button", name_regex=r"Errors.*Warnings", max_depth=6
                         )
 
-                        # 3. Capture screenshot and measure rendered pixel WCAG contrast on each widget crop
+                        # 3. Capture screenshot and measure rendered pixel WCAG
+                        # contrast on each widget crop
                         png_path = out_dir / f"wcag_widgets_{theme_id}.png"
                         cap_ok, cap_note = _capture_window_screenshot(png_path, wid=wid, tools=tools)
                         if not cap_ok:
@@ -492,7 +508,9 @@ class TestGuiThemesLive(unittest.TestCase):
         )
 
     def test_03_color_scheme_mode_and_palette_overrides_in_config_toml(self) -> None:
-        """Verify color_scheme_mode and [appearance.palette_overrides.<theme>] in isolated config.toml."""
+        """Verify color_scheme_mode and [appearance.palette_overrides.<theme>] in
+        isolated config.toml.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         tools = detect_capture_and_ocr_tools()
@@ -505,7 +523,8 @@ class TestGuiThemesLive(unittest.TestCase):
             os.environ["QT_QPA_PLATFORM"] = "xcb"
 
         try:
-            # 1. Verify matched AND mismatched color_scheme_mode overrides start cleanly with WCAG AA QSS
+            # 1. Verify matched AND mismatched color_scheme_mode overrides
+            # start cleanly with WCAG AA QSS
             for mode, theme_id in COLOR_SCHEME_MODE_CASES:
                 with tempfile.TemporaryDirectory(prefix=f"gridlock-csm-{mode}-{theme_id}-") as tmp:
                     cfg_dir = Path(tmp) / "cfg"
@@ -549,7 +568,8 @@ class TestGuiThemesLive(unittest.TestCase):
                             f"Chrome visibility issues under color_scheme_mode='{mode}' + '{theme_id}': {chrome_issues}",
                         )
 
-            # 2. Verify [appearance.palette_overrides.<theme>] applies all 5 custom hex swatches into QSS
+            # 2. Verify [appearance.palette_overrides.<theme>] applies all 5
+            # custom hex swatches into QSS
             custom_swatches = {
                 "canvas": "#101820",
                 "header": "#1b2836",
@@ -626,7 +646,9 @@ class TestGuiThemesLive(unittest.TestCase):
                 os.environ["QT_QPA_PLATFORM"] = prev_qpa
 
     def test_04_hidden_builtin_themes_and_legacy_aliases_wcag(self) -> None:
-        """Sweep all 7 hidden built-in themes and 4 legacy aliases, asserting QSS WCAG AA >= 4.5:1 and zero legacy files."""
+        """Sweep all 7 hidden built-in themes and 4 legacy aliases, asserting QSS
+        WCAG AA >= 4.5:1 and zero legacy files.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
 
@@ -724,6 +746,7 @@ class TestGuiThemesLive(unittest.TestCase):
             [],
             "Hidden theme / legacy alias audit failed:\n  - " + "\n  - ".join(failures),
         )
+
 
 if __name__ == "__main__":
     unittest.main()

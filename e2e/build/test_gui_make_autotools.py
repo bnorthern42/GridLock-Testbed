@@ -25,15 +25,25 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_spin_value,
     set_text,
     wait_for,
+)
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
+)
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+    _collect_container_item_texts,
+)
+from e2e.plugins.test_gui_workspace_trust import (  # noqa: E402
+    write_trust_config,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_children,
@@ -41,18 +51,15 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _assert_frame_responsive,
-    _collect_container_item_texts,
-)
-from e2e.plugins.test_gui_workspace_trust import write_trust_config  # noqa: E402
+
 
 BROKEN_SUB_C_ERROR_LINE: int = 5
 
 
 def detect_optional_make_tools() -> dict[str, bool]:
-    """Return availability flags for Make, Autotools, and compile_commands.json CLI tools."""
+    """Return availability flags for Make, Autotools, and compile_commands.json
+    CLI tools.
+    """
     return {
         "make": shutil.which("make") is not None,
         "cc": (shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")) is not None,
@@ -123,7 +130,8 @@ def write_plain_make_project(
         "}\n"
     )
 
-    # Line 5 intentionally references an undeclared identifier for deterministic compiler diagnostics.
+    # Line 5 intentionally references an undeclared identifier for
+    # deterministic compiler diagnostics.
     broken_c_src = (
         "/* Recursive Make diagnostic fixture */\n"
         "#include <stdio.h>\n\n"
@@ -147,7 +155,9 @@ def write_plain_make_project(
 
 
 def write_autotools_project(tmp_dir: str | Path) -> dict[str, Path]:
-    """Create a minimal disposable GNU Autotools project (configure.ac, Makefile.am, main.c)."""
+    """Create a minimal disposable GNU Autotools project (configure.ac,
+    Makefile.am, main.c).
+    """
     ws = Path(tmp_dir).resolve()
     ws.mkdir(parents=True, exist_ok=True)
 
@@ -184,7 +194,9 @@ def verify_make_settings_persisted(
     *,
     expected: Mapping[str, Any] | None = None,
 ) -> bool:
-    """Parse <ws_dir>/.gridlock/settings.toml and verify the [make_autotools] table and optional key expectations."""
+    """Parse <ws_dir>/.gridlock/settings.toml and verify the [make_autotools]
+    table and optional key expectations.
+    """
     settings_path = Path(ws_dir) / ".gridlock" / "settings.toml"
     if not settings_path.is_file():
         return False
@@ -215,7 +227,9 @@ def format_make_autotools_report(rows: Sequence[Mapping[str, Any]]) -> str:
 
 
 def _open_make_autotools_dialog(session: GridLockSession) -> Any:
-    """Open modeless Tools -> Make & Autotools Project... and return its dialog node."""
+    """Open modeless Tools -> Make & Autotools Project... and return its dialog
+    node.
+    """
     mb = find_first(session.frame, role="menu bar", max_depth=3)
     if mb is None:
         raise AssertionError("Main menu bar not found")
@@ -254,6 +268,7 @@ def _close_make_autotools_dialog(session: GridLockSession, dlg: Any) -> None:
         try:
             invoke_action(close_btn)
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     wait_for(
         lambda: all(
@@ -290,12 +305,15 @@ def _collect_dialog_labels(dlg: Any, *, showing_only: bool = True) -> list[str]:
                 if txt and txt not in texts:
                     texts.append(txt)
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     return texts
 
 
 def _select_build_bottom_tab(frame: Any, timeout: float = 6.0) -> Any:
-    """Locate and select the Build bottom tab, tolerating dynamic count badges like 'Build (1)'."""
+    """Locate and select the Build bottom tab, tolerating dynamic count badges
+    like 'Build (1)'.
+    """
     tab = wait_for(
         lambda: find_first(frame, role="page tab", name_regex=r"^Build(\s*\(\d+\))?$", max_depth=10),
         timeout=timeout,
@@ -373,7 +391,9 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
             print(f"\n[make_autotools] Coverage Summary:\n{format_make_autotools_report(cls._rows)}\n", flush=True)
 
     def test_01_untrusted_workspace_uses_static_parser_no_make_exec(self) -> None:
-        """Untrusted PlainMake workspace must parse targets statically and never execute make -rRp -n."""
+        """Untrusted PlainMake workspace must parse targets statically and never
+        execute make -rRp -n.
+        """
         with tempfile.TemporaryDirectory(prefix="gl_make_untrusted_") as td:
             root = Path(td)
             cfg_dir = root / "cfg"
@@ -409,7 +429,8 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                         f"Expected showing untrusted workspace warning banner, got: {labels}",
                     )
 
-                    # Static Makefile parser must still populate targets safely without running make.
+                    # Static Makefile parser must still populate targets safely
+                    # without running make.
                     targets_tbl = find_first(dlg, role="table", name="Discovered Make targets table", max_depth=10)
                     self.assertIsNotNone(targets_tbl, "Discovered Make targets table not found")
                     cells = _collect_table_texts(targets_tbl)
@@ -420,7 +441,8 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                             f"Static Makefile parser missing '{target_name}' in targets table: {cells}",
                         )
 
-                    # Subprocess action buttons must be disabled while untrusted.
+                    # Subprocess action buttons must be disabled while
+                    # untrusted.
                     introspect_btn = find_first(dlg, role="button", name="Introspect Make database", max_depth=10)
                     build_btn = find_first(dlg, role="button", name="Build selected Make goal", max_depth=10)
                     self.assertIsNotNone(introspect_btn)
@@ -446,7 +468,9 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
         )
 
     def test_02_trusted_introspection_recursive_make_jump_and_settings(self) -> None:
-        """Trusted PlainMake: run make -rRp -n introspection, save [make_autotools], run recursive make -w, and jump to sub/broken.c:5."""
+        """Trusted PlainMake: run make -rRp -n introspection, save
+        [make_autotools], run recursive make -w, and jump to sub/broken.c:5.
+        """
         tools = detect_optional_make_tools()
         if not tools["make"] or not tools["cc"]:
             self.skipTest("GNU make and a C compiler are required for trusted PlainMake build test")
@@ -472,7 +496,8 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                 _assert_frame_responsive(session.frame)
                 dlg = _open_make_autotools_dialog(session)
                 try:
-                    # 0. Verify workspace is trusted (trust banner hidden) and PlainMake mode (autoreconf disabled).
+                    # 0. Verify workspace is trusted (trust banner hidden) and
+                    # PlainMake mode (autoreconf disabled).
                     labels = _collect_dialog_labels(dlg, showing_only=True)
                     self.assertFalse(
                         any("untrusted" in lbl.lower() for lbl in labels),
@@ -485,7 +510,8 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                             "Run autoreconf must remain disabled for PlainMake projects",
                         )
 
-                    # 1. Configure jobs=2 and extra_make_vars="V=1" and click Save -> verify [make_autotools] persisted!
+                    # 1. Configure jobs=2 and extra_make_vars="V=1" and click
+                    # Save -> verify [make_autotools] persisted!
                     jobs_spin = find_first(dlg, role="spin button", name="Parallel make jobs", max_depth=10)
                     vars_edit = find_first(dlg, role="text", name="Make variable overrides", max_depth=10)
                     self.assertIsNotNone(jobs_spin, "Parallel make jobs spin box missing")
@@ -521,7 +547,8 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                         description="make -rRp -n introspected targets populated",
                     )
 
-                    # 3. Trigger make -w build (default goal 'all' -> $(MAKE) -C sub broken -> error in sub/broken.c:5).
+                    # 3. Trigger make -w build (default goal 'all' -> $(MAKE)
+                    # -C sub broken -> error in sub/broken.c:5).
                     build_btn = find_first(dlg, role="button", name="Build selected Make goal", max_depth=10)
                     self.assertIsNotNone(build_btn)
                     self.assertTrue(is_enabled(build_btn))
@@ -530,7 +557,8 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                 finally:
                     _close_make_autotools_dialog(session, dlg)
 
-                # 4. Verify Build bottom dock received make[1]: Entering directory + broken.c:5 diagnostic.
+                # 4. Verify Build bottom dock received make[1]: Entering
+                # directory + broken.c:5 diagnostic.
                 _select_build_bottom_tab(session.frame, timeout=6.0)
                 wait_for(
                     lambda: "Entering directory" in _read_build_raw_log(session.frame)
@@ -553,7 +581,8 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                     interval=0.15,
                     description="Build diagnostics table row referencing broken.c",
                 )
-                # Confirm the line column cell ('5') is present in the same diagnostics table.
+                # Confirm the line column cell ('5') is present in the same
+                # diagnostics table.
                 all_diag_cells = [
                     _safe_node_name(c).strip()
                     for c in find_all(session.frame, role="table cell", max_depth=14)
@@ -565,7 +594,8 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                     f"Expected line '{BROKEN_SUB_C_ERROR_LINE}' in Build diagnostics table, got: {all_diag_cells[:25]}",
                 )
 
-                # 5. Double-click/activate the broken.c diagnostic row -> verify editor opens sub/broken.c at line 5!
+                # 5. Double-click/activate the broken.c diagnostic row ->
+                # verify editor opens sub/broken.c at line 5!
                 xdotool = shutil.which("xdotool")
                 if xdotool:
                     cbb = diag_cell.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
@@ -577,8 +607,10 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                         check=False,
                         timeout=4.0,
                     )
-                    # Only press Return if double-click did not already open broken.c;
-                    # sending Return after broken.c receives focus would insert a newline and shift line 5 -> 6!
+                    # Only press Return if double-click did not already open
+                    # broken.c;
+                    # sending Return after broken.c receives focus would insert
+                    # a newline and shift line 5 -> 6!
                     try:
                         wait_for(
                             lambda: find_first(session.frame, role="page tab", name_regex=r"broken\.c", max_depth=10)
@@ -604,7 +636,8 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                     f"broken.c tab should be unmodified after diagnostic jump, got: {_safe_node_name(broken_tab)!r}",
                 )
 
-                # Verify exact jump line (5) by toggling a line breakpoint (Alt+B) at the landed cursor position
+                # Verify exact jump line (5) by toggling a line breakpoint
+                # (Alt+B) at the landed cursor position
                 # and confirming 'broken.c:5' registers in the Breakpoints dock.
                 if xdotool:
                     time.sleep(0.25)
@@ -637,7 +670,9 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
         )
 
     def test_03_autotools_detection_and_settings_persistence(self) -> None:
-        """Verify Autotools project detection, Autotools tab controls, and configure_args persistence."""
+        """Verify Autotools project detection, Autotools tab controls, and
+        configure_args persistence.
+        """
         with tempfile.TemporaryDirectory(prefix="gl_autotools_det_") as td:
             root = Path(td)
             cfg_dir = root / "cfg"
@@ -722,7 +757,9 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
         )
 
     def test_04_autotools_autoreconf_and_configure_or_skip(self) -> None:
-        """Run autoreconf --install + ./configure on a disposable Autotools project (skip gracefully if tools missing)."""
+        """Run autoreconf --install + ./configure on a disposable Autotools
+        project (skip gracefully if tools missing).
+        """
         tools = detect_optional_make_tools()
         missing = [t for t in ("autoconf", "automake", "autoreconf") if not tools[t]]
         if missing:
@@ -784,7 +821,9 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
         )
 
     def test_05_compile_commands_bear_or_compiledb_or_skip(self) -> None:
-        """Generate compile_commands.json via bear or compiledb (skip gracefully if both are absent)."""
+        """Generate compile_commands.json via bear or compiledb (skip gracefully
+        if both are absent).
+        """
         tools = detect_optional_make_tools()
         if not tools["bear"] and not tools["compiledb"]:
             msg = "Neither 'bear' nor 'compiledb' is installed on PATH"
@@ -797,7 +836,8 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
             ws_dir = root / "ws_cdb"
             cfg_dir.mkdir(parents=True, exist_ok=True)
             write_plain_make_project(ws_dir, root / "unused.sentinel", include_shell_canary=False)
-            # Point default goal to ok_app so compile_commands.json captures a clean C compile command.
+            # Point default goal to ok_app so compile_commands.json captures a
+            # clean C compile command.
             atomic_write_text(
                 ws_dir / ".gridlock" / "settings.toml",
                 '[make_autotools]\nactive_goal = "ok_app"\nbuild_directory = "."\n',

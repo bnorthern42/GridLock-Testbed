@@ -17,9 +17,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
@@ -35,6 +35,7 @@ from e2e.vcs.test_gui_git_vcs import (  # noqa: E402
     _wait_dialog,
     _wait_dialog_gone,
 )
+
 
 DIALOG_ROLES: tuple[str, ...] = ("dialog", "alert", "frame", "window")
 
@@ -55,7 +56,13 @@ INITIAL_APP_C = (
     "}\n"
 )
 
-def _run_git(repo: Path, args: Sequence[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
+
+def _run_git(
+    repo: Path,
+    args: Sequence[str],
+    *,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "GIT_PAGER": "cat", "CI": "true"}
     return subprocess.run(
         ["git", *args],
@@ -67,8 +74,11 @@ def _run_git(repo: Path, args: Sequence[str], *, check: bool = True) -> subproce
         check=check,
     )
 
+
 def create_disposable_git_repo(tmp_dir: str | Path) -> dict[str, Any]:
-    """Initialize a clean disposable Git repo on branch 'main' with user.name/email and initial commit."""
+    """Initialize a clean disposable Git repo on branch 'main' with
+    user.name/email and initial commit.
+    """
     root = Path(tmp_dir).resolve()
     repo = root / "disposable_repo"
     repo.mkdir(parents=True, exist_ok=True)
@@ -91,8 +101,11 @@ def create_disposable_git_repo(tmp_dir: str | Path) -> dict[str, Any]:
         "head_short": head_short,
     }
 
+
 def create_merge_conflict_repo(tmp_dir: str | Path) -> dict[str, Any]:
-    """Seed a deterministic 2-branch Git merge conflict inside a disposable temp repository."""
+    """Seed a deterministic 2-branch Git merge conflict inside a disposable temp
+    repository.
+    """
     info = create_disposable_git_repo(tmp_dir)
     repo = Path(info["repo_dir"])
     conflict_file = repo / "conflict.c"
@@ -121,6 +134,7 @@ def create_merge_conflict_repo(tmp_dir: str | Path) -> dict[str, Any]:
     info["incoming_branch"] = "feature-conflict"
     return info
 
+
 def create_corrupt_git_dir(tmp_dir: str | Path) -> Path:
     """Create a disposable directory with an invalid/corrupted .git/HEAD file."""
     root = Path(tmp_dir).resolve()
@@ -130,6 +144,7 @@ def create_corrupt_git_dir(tmp_dir: str | Path) -> Path:
     (git_dir / "HEAD").write_text("CORRUPT_NOT_A_VALID_REF_!!!\n", encoding="utf-8")
     (corrupt / "notes.txt").write_text("plain file in corrupt repo\n", encoding="utf-8")
     return corrupt
+
 
 def format_git_workflow_report(rows: Sequence[Mapping[str, Any]]) -> str:
     """Render a compact summary table for Git/VCS workflow checks."""
@@ -142,6 +157,7 @@ def format_git_workflow_report(rows: Sequence[Mapping[str, Any]]) -> str:
         lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
     return "\n".join(lines)
 
+
 def _trigger_vcs_nonmodal(frame: Any, item_name: str) -> None:
     mb = find_first(frame, role="menu bar", max_depth=3)
     vcs = find_first(mb, role="menu item", name="VCS", max_depth=2) if mb else None
@@ -150,8 +166,14 @@ def _trigger_vcs_nonmodal(frame: Any, item_name: str) -> None:
         raise AssertionError(f"VCS menu item {item_name!r} not found")
     invoke_action(item)
 
-def _trigger_button_subprocess(target_pid: int, button_name: str) -> subprocess.Popen[str]:
-    """Invoke a modal-launching push button across GridLock windows (main + floated docks) from a helper subprocess."""
+
+def _trigger_button_subprocess(
+    target_pid: int,
+    button_name: str,
+) -> subprocess.Popen[str]:
+    """Invoke a modal-launching push button across GridLock windows (main +
+    floated docks) from a helper subprocess.
+    """
     snippet = (
         "import sys, pyatspi; "
         "from e2e.pyatspi_smoke import _poll_gridlock_app; "
@@ -170,6 +192,7 @@ def _trigger_button_subprocess(target_pid: int, button_name: str) -> subprocess.
         text=True,
         shell=False,
     )
+
 
 def _activate_floating_pane_window(pid: int, pane_title: str) -> None:
     """Best-effort X11 window raise for a popped-out Git pane window."""
@@ -195,10 +218,17 @@ def _activate_floating_pane_window(pid: int, pane_title: str) -> None:
                 timeout=5,
             )
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
 
-def _pop_out_git_dock(session: GridLockSession, pane_title: str = "Git Changes") -> Any:
-    """Pop out the active split Git pane into a full-height window so tables are not clipped."""
+
+def _pop_out_git_dock(
+    session: GridLockSession,
+    pane_title: str = "Git Changes",
+) -> Any:
+    """Pop out the active split Git pane into a full-height window so tables are
+    not clipped.
+    """
     expected_name = f"Pop Out {pane_title}"
     pop_btn = wait_for(
         lambda: (
@@ -219,7 +249,8 @@ def _pop_out_git_dock(session: GridLockSession, pane_title: str = "Git Changes")
             invoke_action(pop_btn, "Press")
         except LookupError:
             invoke_action(pop_btn)
-        # Qt6 DetachablePaneHost floating QWidget windows expose AT-SPI2 role 'filler' or 'window'/'frame'.
+        # Qt6 DetachablePaneHost floating QWidget windows expose AT-SPI2 role
+        # 'filler' or 'window'/'frame'.
         floating = wait_for(
             lambda: next(
                 (
@@ -238,8 +269,16 @@ def _pop_out_git_dock(session: GridLockSession, pane_title: str = "Git Changes")
         return floating
     return session.app
 
-def _find_table_by_header(container: Any, header_name: str, *, max_depth: int = 20) -> Any | None:
-    """Locate a QTableWidget/table node by accessible name or table column header text."""
+
+def _find_table_by_header(
+    container: Any,
+    header_name: str,
+    *,
+    max_depth: int = 20,
+) -> Any | None:
+    """Locate a QTableWidget/table node by accessible name or table column header
+    text.
+    """
     for tbl in find_all(container, role="table", max_depth=max_depth):
         if _safe_node_name(tbl).strip() == header_name:
             return tbl
@@ -247,6 +286,7 @@ def _find_table_by_header(container: Any, header_name: str, *, max_depth: int = 
             if find_first(tbl, role=role_name, name=header_name, max_depth=3) is not None:
                 return tbl
     return None
+
 
 def _select_table_row_containing(
     container: Any,
@@ -261,7 +301,8 @@ def _select_table_row_containing(
         scope = _find_table_by_header(container, table_header, max_depth=max_depth) if table_header else container
         if scope is None:
             return None
-        # Prefer AT-SPI2 Table interface so we know exact (row, col) coordinates.
+        # Prefer AT-SPI2 Table interface so we know exact (row, col)
+        # coordinates.
         try:
             ti = scope.queryTable()
             n_rows = int(ti.nRows)
@@ -281,6 +322,7 @@ def _select_table_row_containing(
                     if matched:
                         return scope, cell, r
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
         for cell in find_all(scope, role="table cell", max_depth=max_depth):
             nm = _safe_node_name(cell).strip()
@@ -304,6 +346,7 @@ def _select_table_row_containing(
                 ti.removeRowSelection(sel_r)
             ti.addRowSelection(row_idx)
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     try:
         tbl = cell.parent
@@ -312,9 +355,11 @@ def _select_table_row_containing(
         if sel is not None and idx >= 0:
             sel.selectChild(idx)
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
 
-    # Click column 0 of the matched row, clamped inside the table's visible bounds, so Qt emits cellClicked & currentRow.
+    # Click column 0 of the matched row, clamped inside the table's visible
+    # bounds, so Qt emits cellClicked & currentRow.
     xdotool = shutil.which("xdotool")
     if xdotool:
         try:
@@ -325,12 +370,18 @@ def _select_table_row_containing(
                 cx = int(tbl_ext.x + min(25, max(5, tbl_ext.width // 4)))
                 cy = int(cext.y + cext.height // 2)
                 subprocess.run([xdotool, "mousemove", str(cx), str(cy), "click", "1"], check=False, timeout=5)
-        except Exception:
+        except (OSError, subprocess.SubprocessError):
+            # Best-effort process cleanup; ignore exit/timeout race.
             pass
     time.sleep(0.25)
     return cell
 
-def _find_visible_dialog(app: Any, main_frame: Any, title_regex: str) -> Any | None:
+
+def _find_visible_dialog(
+    app: Any,
+    main_frame: Any,
+    title_regex: str,
+) -> Any | None:
     pat = re.compile(title_regex, re.IGNORECASE)
     for w in _safe_children(app):
         if w == main_frame:
@@ -339,8 +390,11 @@ def _find_visible_dialog(app: Any, main_frame: Any, title_regex: str) -> Any | N
             return w
     return None
 
+
 def _run_plumbing_command(session: GridLockSession, git_args: str) -> str:
-    """Execute a Git command through GridLock's VCS -> Plumbing Inspector dialog and return output."""
+    """Execute a Git command through GridLock's VCS -> Plumbing Inspector dialog
+    and return output.
+    """
     _trigger_vcs_nonmodal(session.frame, "Plumbing Inspector / Run Git Command...")
     dlg = _wait_dialog(session.app, session.frame, "Git Plumbing Inspector", timeout=6.0)
     try:

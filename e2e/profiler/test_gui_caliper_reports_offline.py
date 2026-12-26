@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_caliper_reports.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_caliper_reports.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -24,7 +26,12 @@ from e2e.profiler.test_gui_caliper_reports import (  # noqa: E402
 
 
 class _MockNode:
-    def __init__(self, name: str, role: str, children: list[_MockNode] | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        role: str,
+        children: list[_MockNode] | None = None,
+    ) -> None:
         self.name = name
         self._role = role
         self._children = children or []
@@ -44,7 +51,9 @@ class _MockNode:
 
 
 class TestGuiCaliperReportsOffline(unittest.TestCase):
-    """Covers synthetic .cali fixture generation (valid + malformed) and Caliper tab table verification."""
+    """Covers synthetic .cali fixture generation (valid + malformed) and Caliper
+    tab table verification.
+    """
 
     def test_write_sample_caliper_file_valid_and_malformed(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-cali-offline-") as tmp:

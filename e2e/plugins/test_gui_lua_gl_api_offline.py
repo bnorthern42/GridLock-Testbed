@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Offline unit tests for e2e/test_gui_lua_gl_api.py (no display or GridLock binary required)."""
+"""Offline unit tests for e2e/test_gui_lua_gl_api.py (no display or GridLock
+binary required).
+"""
 
 from __future__ import annotations
 
@@ -15,16 +17,18 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.plugins.test_gui_lua_gl_api import (  # noqa: E402
-    LUA_GL_NAMESPACES,
     find_mpi_workflow_example,
     format_lua_gl_report,
     generate_gl_probe_script,
+    LUA_GL_NAMESPACES,
     parse_gl_probe_report,
 )
 
 
 class TestGuiLuaGlApiOffline(unittest.TestCase):
-    """Verify Lua gl.* 14-namespace registry, probe generator, report parser, and example discovery."""
+    """Verify Lua gl.* 14-namespace registry, probe generator, report parser, and
+    example discovery.
+    """
 
     def test_lua_gl_namespaces_cover_all_14_namespaces_and_apis(self) -> None:
         expected_ns = {
@@ -110,7 +114,8 @@ class TestGuiLuaGlApiOffline(unittest.TestCase):
             self.assertEqual(parsed["missing_namespaces"], [])
             self.assertEqual(parsed["missing_apis"], [])
 
-            # 2. Partial report with one missing namespace, one missing API, and one call error.
+            # 2. Partial report with one missing namespace, one missing API,
+            # and one call error.
             broken_ns = dict(full_payload["namespaces"])
             broken_ns.pop("layout")
             broken_ns["mcp"] = {

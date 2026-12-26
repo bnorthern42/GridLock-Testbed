@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_catchpoints_and_timepoints.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_catchpoints_and_timepoints.py (no live
+display required).
+"""
 
 from __future__ import annotations
 
@@ -21,7 +23,12 @@ from e2e.debugger.test_gui_catchpoints_and_timepoints import (  # noqa: E402
 
 
 class _MockNode:
-    def __init__(self, name: str, role: str, children: list[_MockNode] | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        role: str,
+        children: list[_MockNode] | None = None,
+    ) -> None:
         self.name = name
         self._role = role
         self._children = children or []
@@ -41,7 +48,9 @@ class _MockNode:
 
 
 class TestGuiCatchpointsAndTimepointsOffline(unittest.TestCase):
-    """Covers catchpoint table verification, timepoint/tracepoint/checkpoint discovery, and report formatting."""
+    """Covers catchpoint table verification, timepoint/tracepoint/checkpoint
+    discovery, and report formatting.
+    """
 
     def test_verify_catchpoint_entry_present_matches_and_raises_on_missing(self) -> None:
         table = _MockNode(

@@ -1,4 +1,6 @@
-"""Offline behavioral unit tests for e2e/pyatspi_smoke.py (no live display required)."""
+"""Offline behavioral unit tests for e2e/pyatspi_smoke.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -8,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -61,12 +65,14 @@ class _MockNode:
     def __getitem__(self, idx: int) -> _MockNode:
         return self._children[idx]
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[_MockNode]:
         return iter(self._children)
 
 
 class TestPyatspiSmoke(unittest.TestCase):
-    """Validates tree traversal, main-window verification, binary resolution, and dry-run persistence."""
+    """Validates tree traversal, main-window verification, binary resolution, and
+    dry-run persistence.
+    """
 
     def test_dump_tree_respects_max_depth_and_counts_unnamed_nodes(self) -> None:
         deep_leaf = _MockNode("DeepLeaf", "label")
@@ -75,7 +81,8 @@ class TestPyatspiSmoke(unittest.TestCase):
         unnamed_bar = _MockNode("   ", "tool bar")
         frame = _MockNode("GridLock", "frame", [unnamed_panel, unnamed_bar])
 
-        # max_depth=2 visits frame (0) -> unnamed_panel (1), unnamed_bar (1) -> btn (2), skipping deep_leaf (3)
+        # max_depth=2 visits frame (0) -> unnamed_panel (1), unnamed_bar (1) ->
+        # btn (2), skipping deep_leaf (3)
         tree, stats = dump_tree(frame, max_depth=2)
         self.assertEqual(tree["name"], "GridLock")
         self.assertEqual(tree["role"], "frame")
@@ -193,12 +200,12 @@ class TestPyatspiSmoke(unittest.TestCase):
                 self.assertIsInstance(tc["stdout"], str)
                 self.assertIsInstance(tc["stderr"], str)
 
-    def _make_mock_pyatspi(self, apps: list[_MockNode]):
+    def _make_mock_pyatspi(self, apps: list[_MockNode]) -> Any:
         desktop = _MockNode("desktop", "desktop frame", apps)
 
         class _Registry:
             @staticmethod
-            def getDesktop(_idx: int):
+            def getDesktop(_idx: int) -> _MockNode:
                 return desktop
 
         class _Mod:

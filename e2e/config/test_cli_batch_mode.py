@@ -1,4 +1,6 @@
-"""Headless CLI --batch (SARIF/JUnit/JSON) and --batch-script Lua verification suite."""
+"""Headless CLI --batch (SARIF/JUnit/JSON) and --batch-script Lua verification
+suite.
+"""
 
 from __future__ import annotations
 
@@ -19,11 +21,11 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from e2e.pyatspi_smoke import resolve_gridlock_bin  # noqa: E402
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _snapshot_child_pids,
     detect_child_orphans,
 )
+from e2e.pyatspi_smoke import resolve_gridlock_bin  # noqa: E402
 
 
 def _read_payload_text(path_or_text: str | Path) -> str:
@@ -33,7 +35,9 @@ def _read_payload_text(path_or_text: str | Path) -> str:
 
 
 def validate_sarif_report(path_or_text: str | Path) -> dict[str, Any]:
-    """Validate SARIF 2.1.0 report JSON schema (version, runs, tool driver, invocations, results)."""
+    """Validate SARIF 2.1.0 report JSON schema (version, runs, tool driver,
+    invocations, results).
+    """
     try:
         raw = _read_payload_text(path_or_text)
         data = json.loads(raw)
@@ -75,7 +79,9 @@ def validate_sarif_report(path_or_text: str | Path) -> dict[str, Any]:
 
 
 def validate_junit_report(path_or_text: str | Path) -> dict[str, Any]:
-    """Validate JUnit XML report schema (testsuites/testsuite/testcase parseable via ElementTree)."""
+    """Validate JUnit XML report schema (testsuites/testsuite/testcase parseable
+    via ElementTree).
+    """
     try:
         raw = _read_payload_text(path_or_text)
         root = ET.fromstring(raw)
@@ -116,7 +122,9 @@ def validate_junit_report(path_or_text: str | Path) -> dict[str, Any]:
 
 
 def validate_gridlock_json_report(path_or_text: str | Path) -> dict[str, Any]:
-    """Validate GridLock batch JSON 1.0 schema with non-empty check/eventpoint results."""
+    """Validate GridLock batch JSON 1.0 schema with non-empty check/eventpoint
+    results.
+    """
     try:
         raw = _read_payload_text(path_or_text)
         data = json.loads(raw)
@@ -159,7 +167,9 @@ def validate_gridlock_json_report(path_or_text: str | Path) -> dict[str, Any]:
 
 
 def inspect_batch_smoke_lua_contract(lua_source: str) -> dict[str, Any]:
-    """Verify batch_smoke.lua uses BatchLuaRunner batch/ctx APIs and fails when batch table is absent."""
+    """Verify batch_smoke.lua uses BatchLuaRunner batch/ctx APIs and fails when
+    batch table is absent.
+    """
     required_patterns = (
         r'type\s*\(\s*batch\s*\)\s*~=\s*"table"',
         r"\bbatch\.launch\s*\(",
@@ -185,8 +195,13 @@ def inspect_batch_smoke_lua_contract(lua_source: str) -> dict[str, Any]:
     }
 
 
-def write_canonical_batch_pipeline_toml(out_path: Path, symbol: str = "main") -> Path:
-    """Write a canonical schema_version = 1 [[event_points]] TOML preset for --batch verification."""
+def write_canonical_batch_pipeline_toml(
+    out_path: Path,
+    symbol: str = "main",
+) -> Path:
+    """Write a canonical schema_version = 1 [[event_points]] TOML preset for
+    --batch verification.
+    """
     out_path.parent.mkdir(parents=True, exist_ok=True)
     esc_sym = symbol.replace("\\", "\\\\").replace('"', '\\"')
     content = (
@@ -205,7 +220,9 @@ def write_canonical_batch_pipeline_toml(out_path: Path, symbol: str = "main") ->
 
 
 class TestCliBatchSchemaValidatorsOffline(unittest.TestCase):
-    """Offline unit tests verifying SARIF/JUnit/JSON validators and batch_smoke.lua contract."""
+    """Offline unit tests verifying SARIF/JUnit/JSON validators and
+    batch_smoke.lua contract.
+    """
 
     def test_validate_sarif_accepts_valid_and_rejects_malformed(self) -> None:
         valid_sarif = json.dumps(
@@ -302,7 +319,8 @@ class TestCliBatchSchemaValidatorsOffline(unittest.TestCase):
         res = inspect_batch_smoke_lua_contract(lua_text)
         self.assertTrue(res["ok"], f"batch_smoke.lua failed contract: {res}")
 
-        # If standalone lua interpreter is installed, verify running without `batch` fails explicitly.
+        # If standalone lua interpreter is installed, verify running without
+        # `batch` fails explicitly.
         lua_bin = shutil.which("lua") or shutil.which("luajit")
         if lua_bin:
             proc = subprocess.run(
@@ -325,7 +343,9 @@ class TestCliBatchSchemaValidatorsOffline(unittest.TestCase):
 
 
 class TestCliBatchModeLive(unittest.TestCase):
-    """Live headless CLI tests for gridlock --batch (SARIF/JUnit/JSON) and --batch-script."""
+    """Live headless CLI tests for gridlock --batch (SARIF/JUnit/JSON) and
+    --batch-script.
+    """
 
     gridlock_bin: str = ""
     c17_demo: Path = REPO_ROOT / "build" / "bin" / "c17_demo"
@@ -341,7 +361,12 @@ class TestCliBatchModeLive(unittest.TestCase):
         if not cls.c17_demo.is_file():
             raise unittest.SkipTest(f"Compiled fixture missing: {cls.c17_demo}")
 
-    def _run_headless_cli(self, args: list[str], *, timeout: float = 40.0) -> subprocess.CompletedProcess[str]:
+    def _run_headless_cli(
+        self,
+        args: list[str],
+        *,
+        timeout: float = 40.0,
+    ) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ)
         env["CI"] = "true"
         env["QT_QPA_PLATFORM"] = "offscreen"
@@ -357,7 +382,9 @@ class TestCliBatchModeLive(unittest.TestCase):
         )
 
     def test_01_batch_sarif_junit_json_canonical_pipeline(self) -> None:
-        """Run --batch on build/bin/c17_demo across sarif, junit, and json formats and validate schemas."""
+        """Run --batch on build/bin/c17_demo across sarif, junit, and json formats
+        and validate schemas.
+        """
         before_pids = _snapshot_child_pids()
         with tempfile.TemporaryDirectory(prefix="gl_cli_batch_") as td:
             root = Path(td).resolve()
@@ -420,7 +447,9 @@ class TestCliBatchModeLive(unittest.TestCase):
         self.assertEqual(leaked, [], f"Leaked child processes after --batch canonical pipeline runs: {leaked}")
 
     def test_02_batch_repo_eventpoints_fixture_formats(self) -> None:
-        """Invoke --batch with repo .gridlock/eventpoints.toml across sarif, junit, and json and validate schemas."""
+        """Invoke --batch with repo .gridlock/eventpoints.toml across sarif,
+        junit, and json and validate schemas.
+        """
         eventpoints_path = REPO_ROOT / ".gridlock" / "eventpoints.toml"
         self.assertTrue(eventpoints_path.is_file(), f"Missing fixture: {eventpoints_path}")
 
@@ -468,7 +497,9 @@ class TestCliBatchModeLive(unittest.TestCase):
         self.assertEqual(leaked, [], f"Leaked child processes after --batch repo fixture runs: {leaked}")
 
     def test_03_batch_script_lua_or_skip_when_disabled(self) -> None:
-        """Run --batch-script .gridlock/batch_smoke.lua on Lua-enabled builds, or SKIP cleanly when GRIDLOCK_HAS_LUA=0."""
+        """Run --batch-script .gridlock/batch_smoke.lua on Lua-enabled builds, or
+        SKIP cleanly when GRIDLOCK_HAS_LUA=0.
+        """
         lua_script = REPO_ROOT / ".gridlock" / "batch_smoke.lua"
         self.assertTrue(lua_script.is_file(), f"Missing batch Lua smoke script: {lua_script}")
 

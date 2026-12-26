@@ -5,10 +5,10 @@ from __future__ import annotations
 import ctypes
 import re
 import subprocess
-import time
-from typing import Any
 import sys
+import time
 from pathlib import Path
+from typing import Any
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -16,9 +16,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -26,39 +26,41 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import _safe_node_name  # noqa: E402
-from e2e.editor.test_gui_explorer_and_editor_safety import (  # noqa: E402
-    _find_x11_window_id,
-    _go_to_line,
-    _window_relative_coords,
-)
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _dismiss_dialogs,
     _find_visible_dialogs,
     _finish_helper,
     _open_menu_dialog,
 )
-
 from e2e.debugger.debugger_edge_helpers import (  # noqa: E402
-    gutter_remove_menu_step,
-    count_breakpoints_dock_rows_for_location,
-    _is_showing,
-    _read_text_tail,
-    _find_line_bp_x11_windows,
     _editor_gutter_node_bounds,
-    _read_breakpoints_dock_cells,
+    _find_line_bp_dialog_atspi,
+    _find_line_bp_x11_windows,
     _has_line_bp_in_dock,
     _is_logpoint_in_dock,
-    _find_line_bp_dialog_atspi,
+    _is_showing,
+    _read_breakpoints_dock_cells,
+    _read_text_tail,
     _x11_windows_for_pid,
+    count_breakpoints_dock_rows_for_location,
+    gutter_remove_menu_step,
 )
+from e2e.editor.test_gui_explorer_and_editor_safety import (  # noqa: E402
+    _find_x11_window_id,
+    _go_to_line,
+    _window_relative_coords,
+)
+from e2e.pyatspi_smoke import _safe_node_name  # noqa: E402
+
 
 def _remove_line_bp_via_gutter(
     session: GridLockSession,
     filename: str,
     target_line: int,
 ) -> None:
-    """Remove a regular line BP or logpoint via the gutter context menu and verify removal in Breakpoints dock."""
+    """Remove a regular line BP or logpoint via the gutter context menu and verify
+    removal in Breakpoints dock.
+    """
     is_log = _is_logpoint_in_dock(session.frame, filename, target_line)
     steps = gutter_remove_menu_step(is_log)
     _right_click_editor_gutter_at_line(session, filename, target_line, menu_down_steps=steps)
@@ -80,6 +82,7 @@ def _remove_line_bp_via_gutter(
     )
     time.sleep(0.3)
 
+
 def open_x11_popup_menu_with_retry(
     list_windows: Any,
     trigger_right_click: Any,
@@ -92,7 +95,9 @@ def open_x11_popup_menu_with_retry(
     sleep_fn: Any = time.sleep,
     monotonic_fn: Any = time.monotonic,
 ) -> set[str]:
-    """Retry right-click until a new X11 popup window appears, or raise AssertionError on exhaustion."""
+    """Retry right-click until a new X11 popup window appears, or raise
+    AssertionError on exhaustion.
+    """
     attempts = max(1, int(max_attempts))
     for attempt in range(attempts):
         wins_before = set(list_windows())
@@ -111,6 +116,7 @@ def open_x11_popup_menu_with_retry(
         f"Timed out waiting for X11 popup {description} to open after {attempts} attempt(s)"
     )
 
+
 def _right_click_editor_gutter_at_line(
     session: GridLockSession,
     filename: str,
@@ -118,7 +124,9 @@ def _right_click_editor_gutter_at_line(
     *,
     menu_down_steps: int,
 ) -> str:
-    """Scroll target_line to center, right-click LineNumberArea via XTEST until popup menu opens, choose Nth item."""
+    """Scroll target_line to center, right-click LineNumberArea via XTEST until
+    popup menu opens, choose Nth item.
+    """
     _go_to_line(session, target_line)
     time.sleep(0.25)
     wid = _find_x11_window_id(session.pid)
@@ -154,19 +162,25 @@ def _right_click_editor_gutter_at_line(
     time.sleep(0.25)
     return wid
 
+
 def _insert_temporary_bp_via_gutter_menu(
     session: GridLockSession,
     filename: str,
     target_line: int,
 ) -> None:
-    """Insert a one-shot temporary breakpoint (tbreak) via gutter context menu item 'Insert Temporary Breakpoint (tbreak)'."""
+    """Insert a one-shot temporary breakpoint (tbreak) via gutter context menu
+    item 'Insert Temporary Breakpoint (tbreak)'.
+    """
     has_bp = _has_line_bp_in_dock(session.frame, filename, target_line)
     # Menu order in createBreakpointContextMenuAtLine:
-    # No existing BP: 1=Add Conditional Breakpoint..., 2=Insert Temporary Breakpoint (tbreak)
-    # Existing BP:    1=Disable/Enable Breakpoint, 2=Edit Breakpoint / Condition..., 3=Insert Temporary Breakpoint (tbreak)
+    # No existing BP: 1=Add Conditional Breakpoint..., 2=Insert Temporary
+    # Breakpoint (tbreak)
+    # Existing BP:    1=Disable/Enable Breakpoint, 2=Edit Breakpoint /
+    # Condition..., 3=Insert Temporary Breakpoint (tbreak)
     steps = 3 if has_bp else 2
     _right_click_editor_gutter_at_line(session, filename, target_line, menu_down_steps=steps)
     time.sleep(0.35)
+
 
 def _configure_line_bp_via_dialog(
     session: GridLockSession,
@@ -179,7 +193,9 @@ def _configure_line_bp_via_dialog(
     logpoint_msg: str | None = None,
     remove: bool = False,
 ) -> None:
-    """Open ConditionalBreakpointDialog ('Line Breakpoint') on filename:target_line and apply or remove it."""
+    """Open ConditionalBreakpointDialog ('Line Breakpoint') on
+    filename:target_line and apply or remove it.
+    """
     if remove:
         _remove_line_bp_via_gutter(session, filename, target_line)
         return
@@ -189,11 +205,13 @@ def _configure_line_bp_via_dialog(
         return
 
     has_bp = _has_line_bp_in_dock(session.frame, filename, target_line)
-    # No existing BP: 1=Add Conditional Breakpoint...; Existing BP: 1=Disable, 2=Edit Breakpoint / Condition...
+    # No existing BP: 1=Add Conditional Breakpoint...; Existing BP: 1=Disable,
+    # 2=Edit Breakpoint / Condition...
     steps = 2 if has_bp else 1
     _right_click_editor_gutter_at_line(session, filename, target_line, menu_down_steps=steps)
 
-    # Prefer direct AT-SPI2 interaction (Prompt 645 drops Qt::Popup so child controls are accessible directly)
+    # Prefer direct AT-SPI2 interaction (Prompt 645 drops Qt::Popup so child
+    # controls are accessible directly)
     dlg = wait_for(
         lambda: _find_line_bp_dialog_atspi(session.app, session.frame),
         timeout=5.0,
@@ -261,8 +279,11 @@ def _configure_line_bp_via_dialog(
     )
     time.sleep(0.35)
 
+
 def _add_rbreak_via_dialog(session: GridLockSession, pattern: str) -> None:
-    """Install a function-regex breakpoint via Debug -> Break on Function Regex (rbreak)..."""
+    """Install a function-regex breakpoint via Debug -> Break on Function Regex
+    (rbreak)...
+    """
     dlg, helper = _open_menu_dialog(
         session.app,
         session.frame,
@@ -290,8 +311,14 @@ def _add_rbreak_via_dialog(session: GridLockSession, pattern: str) -> None:
         _finish_helper(helper)
     time.sleep(0.35)
 
-def _create_watchpoint_via_ecc_dialog(session: GridLockSession, expr: str) -> None:
-    """Open Execution Control Center -> + New Event Point -> Data watchpoint for expr."""
+
+def _create_watchpoint_via_ecc_dialog(
+    session: GridLockSession,
+    expr: str,
+) -> None:
+    """Open Execution Control Center -> + New Event Point -> Data watchpoint for
+    expr.
+    """
     import pyatspi  # type: ignore[import-not-found]
 
     ecc_dlg, ecc_h = _open_menu_dialog(
@@ -315,7 +342,8 @@ def _create_watchpoint_via_ecc_dialog(session: GridLockSession, expr: str) -> No
             interval=0.08,
             description="+ New Event Point button in Execution Control Center",
         )
-        # Click via XTEST on button extents so modal EventPointEditorDialog::exec() never blocks pyatspi
+        # Click via XTEST on button extents so modal
+        # EventPointEditorDialog::exec() never blocks pyatspi
         nbb = new_btn.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
         subprocess.run(
             ["xdotool", "mousemove", "--sync", str(int(nbb.x + nbb.width // 2)), str(int(nbb.y + nbb.height // 2)), "click", "1"],
@@ -334,7 +362,8 @@ def _create_watchpoint_via_ecc_dialog(session: GridLockSession, expr: str) -> No
             interval=0.08,
             description="Create Event Point dialog",
         )
-        # Ensure Data watchpoint page is active (Watchpoints nav already selects it, verify combo)
+        # Ensure Data watchpoint page is active (Watchpoints nav already
+        # selects it, verify combo)
         type_combo = find_first(ep_dlg, role="combo box", max_depth=10)
         if type_combo is not None and "watchpoint" not in _safe_node_name(type_combo).lower():
             wp_item = find_first(type_combo, role="list item", name="Data watchpoint", max_depth=4)
@@ -363,8 +392,14 @@ def _create_watchpoint_via_ecc_dialog(session: GridLockSession, expr: str) -> No
         _finish_helper(ecc_h)
     time.sleep(0.35)
 
-def _trigger_jump_via_dialog(session: GridLockSession, target_line: int) -> None:
-    """Invoke Debug -> Set Next Statement / Jump... via subprocess helper, enter target_line, confirm hazard if shown."""
+
+def _trigger_jump_via_dialog(
+    session: GridLockSession,
+    target_line: int,
+) -> None:
+    """Invoke Debug -> Set Next Statement / Jump... via subprocess helper, enter
+    target_line, confirm hazard if shown.
+    """
     dlg, helper = _open_menu_dialog(
         session.app,
         session.frame,
@@ -396,7 +431,8 @@ def _trigger_jump_via_dialog(session: GridLockSession, target_line: int) -> None
                 raise AssertionError("Set Next Statement / Jump dialog missing OK button")
             invoke_action(ok_btn, "Press")
 
-            # Handle optional follow-up lexical-scope Hazard confirmation if shown
+            # Handle optional follow-up lexical-scope Hazard confirmation if
+            # shown
             deadline = time.monotonic() + 2.5
             while time.monotonic() < deadline:
                 dlgs = _find_visible_dialogs(session.app, session.frame)
@@ -419,8 +455,14 @@ def _trigger_jump_via_dialog(session: GridLockSession, target_line: int) -> None
         _finish_helper(helper)
     time.sleep(0.4)
 
-def _trigger_force_early_return_via_dialog(session: GridLockSession, return_expr: str = "42") -> None:
-    """Invoke Debug -> Force Early Return... via subprocess helper, enter return_expr, and confirm warning modal."""
+
+def _trigger_force_early_return_via_dialog(
+    session: GridLockSession,
+    return_expr: str = "42",
+) -> None:
+    """Invoke Debug -> Force Early Return... via subprocess helper, enter
+    return_expr, and confirm warning modal.
+    """
     in_dlg, helper = _open_menu_dialog(
         session.app,
         session.frame,
@@ -466,6 +508,7 @@ def _trigger_force_early_return_via_dialog(session: GridLockSession, return_expr
         _finish_helper(helper)
     time.sleep(0.4)
 
+
 def compute_disasm_row_click_y(
     node_y: int,
     node_height: int,
@@ -473,7 +516,9 @@ def compute_disasm_row_click_y(
     scroll_value: int,
     line_height: int,
 ) -> int:
-    """Compute an in-bounds screen Y coordinate for target_line_idx using QPlainTextEdit vertical scroll offset."""
+    """Compute an in-bounds screen Y coordinate for target_line_idx using
+    QPlainTextEdit vertical scroll offset.
+    """
     if line_height <= 0 or node_height <= 8:
         raise AssertionError(
             f"Invalid DisassemblyTextEdit metrics: node_y={node_y}, node_height={node_height}, line_height={line_height}"
@@ -492,8 +537,11 @@ def compute_disasm_row_click_y(
         )
     return click_y
 
+
 def _x11_send_keysym(win_id: int, keysym: int, *, state: int = 0) -> None:
-    """Send an unmodified X11 KeyPress+KeyRelease directly to win_id via libX11 XSendEvent (avoids xdotool Ctrl+F9)."""
+    """Send an unmodified X11 KeyPress+KeyRelease directly to win_id via libX11
+    XSendEvent (avoids xdotool Ctrl+F9).
+    """
     lib_x11 = ctypes.CDLL("libX11.so.6")
     err_cb_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
     noop_cb = err_cb_type(lambda _dpy, _ev: 0)
@@ -557,8 +605,14 @@ def _x11_send_keysym(win_id: int, keysym: int, *, state: int = 0) -> None:
         lib_x11.XCloseDisplay(dpy)
         lib_x11.XSetErrorHandler(prev_handler)
 
-def _toggle_next_address_bp_via_disasm_ui(session: GridLockSession, current_pc_hex: str) -> str:
-    """Right-click the next instruction after current_pc_hex in DisassemblyView and click Toggle Breakpoint (0x...)."""
+
+def _toggle_next_address_bp_via_disasm_ui(
+    session: GridLockSession,
+    current_pc_hex: str,
+) -> str:
+    """Right-click the next instruction after current_pc_hex in DisassemblyView
+    and click Toggle Breakpoint (0x...).
+    """
     import pyatspi  # type: ignore[import-not-found]
 
     tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
@@ -652,9 +706,11 @@ def _toggle_next_address_bp_via_disasm_ui(session: GridLockSession, current_pc_h
         if 10 <= int(ch) <= 36:
             line_h = int(ch)
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
 
-    # If the first candidate line is scrolled outside the visible viewport, scroll the vertical bar directly via AT-SPI2.
+    # If the first candidate line is scrolled outside the visible viewport,
+    # scroll the vertical bar directly via AT-SPI2.
     if vscroll is not None and candidates:
         first_line_idx = candidates[0][1]
         visible_rows = max(4, int(node_ext.height) // max(1, line_h))
@@ -666,8 +722,10 @@ def _toggle_next_address_bp_via_disasm_ui(session: GridLockSession, current_pc_h
                 time.sleep(0.15)
                 scroll_val = int(round(v_iface.currentValue))
             except Exception:
+                # Best-effort AT-SPI2/UI probe; continue on transient error.
                 pass
-        # Guard against mismatched/stale scrollbar readings when document fits cleanly from line 0.
+        # Guard against mismatched/stale scrollbar readings when document fits
+        # cleanly from line 0.
         if scroll_val >= len(lines):
             scroll_val = 0
 
@@ -695,7 +753,8 @@ def _toggle_next_address_bp_via_disasm_ui(session: GridLockSession, current_pc_h
         )
 
     wid = _find_x11_window_id(session.pid)
-    # Right-click inside the instruction text column (well past the 52px BranchFlowGutter) using popup retry guard
+    # Right-click inside the instruction text column (well past the 52px
+    # BranchFlowGutter) using popup retry guard
     click_x = int(node_ext.x) + min(max(80, int(node_ext.width) // 3), max(80, int(node_ext.width) - 24))
     rx, ry = _window_relative_coords(session.frame, click_x, click_y)
 
@@ -714,7 +773,8 @@ def _toggle_next_address_bp_via_disasm_ui(session: GridLockSession, current_pc_h
         poll_timeout=1.2,
     )
 
-    # Read-only QPlainTextEdit::createStandardContextMenu(): Copy (disabled if n_sel==0), Select All, sep, Toggle Breakpoint (0x...)
+    # Read-only QPlainTextEdit::createStandardContextMenu(): Copy (disabled if
+    # n_sel==0), Select All, sep, Toggle Breakpoint (0x...)
     n_sel = 0
     try:
         n_sel = int(ti.getNSelections())

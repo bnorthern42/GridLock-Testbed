@@ -5,16 +5,17 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Sequence
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
 from e2e.common.pyatspi_harness import (  # noqa: E402
     find_all,
     find_first,
@@ -30,7 +31,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
-from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
+
 
 DESTRUCTIVE_PATTERNS: tuple[tuple[str, str], ...] = (
     ("exit", "exits application"),
@@ -77,8 +78,10 @@ DESTRUCTIVE_PATTERNS: tuple[tuple[str, str], ...] = (
     ("bisect", "mutates git state"),
 )
 
-# Visible non-modal menu actions; note Tools -> UI Control Showcase is hidden in MainWindow
-# (setVisible(false)) and is verified via Command Palette Return execution below.
+# Visible non-modal menu actions; note Tools -> UI Control Showcase is hidden
+# in MainWindow
+# (setVisible(false)) and is verified via Command Palette Return execution
+# below.
 SAFE_NONMODAL_MENU_PATHS: tuple[tuple[str, str, str, str], ...] = (
     ("View", "Command Palette...", "dialog", "Search Everywhere"),
     ("View", "Git Panel", "bottom_tab", "Git"),
@@ -86,7 +89,8 @@ SAFE_NONMODAL_MENU_PATHS: tuple[tuple[str, str, str, str], ...] = (
     ("Tools", "Struct Layout & Cache-Line Inspector...", "dialog", "Struct & Cache-Line Layout Inspector"),
 )
 
-# Curated safe palette commands executed via Return with concrete, observable UI side effects.
+# Curated safe palette commands executed via Return with concrete, observable
+# UI side effects.
 CURATED_PALETTE_EXECUTIONS: tuple[tuple[str, str, str], ...] = (
     ("View: Git Panel", "bottom_tab", "Git"),
     ("View: Memory View", "bottom_tab", "Memory View"),
@@ -105,8 +109,11 @@ TMP_SAFE_PALETTE_PREFIXES: tuple[str, ...] = (
     "edit: toggle comment",
 )
 
+
 def classify_tmp_safe_palette_command(name: str) -> bool:
-    """Return True for destructive-in-real-repo commands that are safe inside an isolated /tmp workspace."""
+    """Return True for destructive-in-real-repo commands that are safe inside an
+    isolated /tmp workspace.
+    """
     low = str(name or "").strip().lower()
     if not low:
         return False
@@ -115,8 +122,15 @@ def classify_tmp_safe_palette_command(name: str) -> bool:
             return False
     return any(low.startswith(pref) for pref in TMP_SAFE_PALETTE_PREFIXES)
 
-def verify_workspace_replacement(files: Sequence[str | Path], old_token: str, new_token: str) -> None:
-    """Assert every file contains new_token and zero occurrences of old_token after Replace in Files."""
+
+def verify_workspace_replacement(
+    files: Sequence[str | Path],
+    old_token: str,
+    new_token: str,
+) -> None:
+    """Assert every file contains new_token and zero occurrences of old_token
+    after Replace in Files.
+    """
     for f in files:
         p = Path(f)
         content = p.read_text(encoding="utf-8", errors="replace")
@@ -124,6 +138,7 @@ def verify_workspace_replacement(files: Sequence[str | Path], old_token: str, ne
             raise AssertionError(f"Expected '{old_token}' replaced in {p.name}, still present")
         if new_token not in content:
             raise AssertionError(f"Expected '{new_token}' written into {p.name}, not found")
+
 
 def classify_palette_command(name: str) -> tuple[bool, str]:
     """Return (is_safe, skip_reason) for a Command Palette entry."""
@@ -135,8 +150,15 @@ def classify_palette_command(name: str) -> tuple[bool, str]:
             return False, reason
     return True, ""
 
-def verify_search_results(container: Any, *, expect_matches: bool = True) -> list[str]:
-    """Verify a Find in Files results tree/list has matches (or is empty when expect_matches=False)."""
+
+def verify_search_results(
+    container: Any,
+    *,
+    expect_matches: bool = True,
+) -> list[str]:
+    """Verify a Find in Files results tree/list has matches (or is empty when
+    expect_matches=False).
+    """
     if container is None:
         raise AssertionError("Search results container is None")
     nodes = find_all(container, role="table cell", max_depth=4)
@@ -150,12 +172,14 @@ def verify_search_results(container: Any, *, expect_matches: bool = True) -> lis
         raise AssertionError(f"Expected zero search results, but found {len(hits)} entries (sample: {hits[:5]})")
     return hits
 
+
 def filter_palette_items(items: list[str], query: str) -> list[str]:
     """Case-insensitive substring filter over Command Palette command labels."""
     q = query.strip().lower()
     if not q:
         return list(items)
     return [item for item in items if q in item.lower()]
+
 
 def read_node_text(node: Any) -> str:
     """Read current text contents of an AT-SPI2 text node via queryText()."""
@@ -170,6 +194,7 @@ def read_node_text(node: Any) -> str:
     except Exception:
         return ""
 
+
 def submit_find_in_files_query(
     query_edit: Any,
     find_btn: Any,
@@ -178,7 +203,9 @@ def submit_find_in_files_query(
     timeout: float = 3.0,
     interval: float = 0.05,
 ) -> str:
-    """Commit query into Find in Files input, confirm via queryText(), then press Find."""
+    """Commit query into Find in Files input, confirm via queryText(), then press
+    Find.
+    """
     wait_for(
         lambda: "showing" in get_state_names(query_edit)
         and "showing" in get_state_names(find_btn)
@@ -204,8 +231,10 @@ def submit_find_in_files_query(
     invoke_action(find_btn, "Press")
     return committed
 
+
 def _find_in_files_container(frame: Any) -> dict[str, Any]:
-    # Ensure Find in Files tab is genuinely selected (retries across Qt6 QTabBar category/scroll switches)
+    # Ensure Find in Files tab is genuinely selected (retries across Qt6
+    # QTabBar category/scroll switches)
     select_bottom_tab(frame, "Find in Files", timeout=5.0, interval=0.05, press_interval=0.25)
 
     def _locate_showing_controls() -> dict[str, Any] | None:
@@ -241,7 +270,9 @@ def _find_in_files_container(frame: Any) -> dict[str, Any]:
         description="Find in Files visible controls (query_edit, Find button, results tree)",
     )
 
+
 DIALOG_ROLES: tuple[str, ...] = ("dialog", "alert", "frame", "window")
+
 
 def _dismiss_extra_dialogs(app_node: Any, main_frame: Any) -> int:
     """Close any open secondary dialogs cleanly using Close/Cancel/OK/ESC buttons."""
@@ -263,6 +294,7 @@ def _dismiss_extra_dialogs(app_node: Any, main_frame: Any) -> int:
                     closed += 1
                     break
                 except Exception:
+                    # Best-effort AT-SPI2/UI probe; continue on transient error.
                     pass
         if not dismissed:
             close_btn = find_first(child, role="button", name_regex=r"^(Close|Cancel|OK|ESC)$", max_depth=8)
@@ -271,15 +303,19 @@ def _dismiss_extra_dialogs(app_node: Any, main_frame: Any) -> int:
                     invoke_action(close_btn)
                     closed += 1
                 except Exception:
+                    # Best-effort AT-SPI2/UI probe; continue on transient error.
                     pass
     return closed
+
 
 def _find_showing_secondary_dialog(
     app_node: Any,
     main_frame: Any,
     title_substr: str,
 ) -> Any | None:
-    """Find a visible secondary window/dialog whose accessible title contains title_substr."""
+    """Find a visible secondary window/dialog whose accessible title contains
+    title_substr.
+    """
     needle = title_substr.strip().lower()
     for child in list(_safe_children(app_node)):
         if child == main_frame:
@@ -291,6 +327,7 @@ def _find_showing_secondary_dialog(
         if needle in name.lower() and "showing" in get_state_names(child):
             return child
     return None
+
 
 def _is_bottom_tab_selected(frame: Any, tab_name: str) -> bool:
     """Return True when the bottom tab matching tab_name is selected."""
@@ -312,7 +349,15 @@ def _is_bottom_tab_selected(frame: Any, tab_name: str) -> bool:
                 return True
     return False
 
-def _dismiss_dialog_node(app_node: Any, main_frame: Any, dlg: Any, title_substr: str, *, timeout: float = 5.0) -> None:
+
+def _dismiss_dialog_node(
+    app_node: Any,
+    main_frame: Any,
+    dlg: Any,
+    title_substr: str,
+    *,
+    timeout: float = 5.0,
+) -> None:
     """Close a specific secondary dialog cleanly and assert it disappears."""
     clicked = False
     for btn_name in ("Cancel", "Close", "ESC", "OK"):
@@ -337,8 +382,14 @@ def _dismiss_dialog_node(app_node: Any, main_frame: Any, dlg: Any, title_substr:
         description=f"dialog '{title_substr}' dismissed",
     )
 
-def _activate_search_everywhere_window(pid: int | None, filter_edit: Any) -> None:
-    """Focus Search Everywhere dialog and its input box so Return/Escape keys route reliably."""
+
+def _activate_search_everywhere_window(
+    pid: int | None,
+    filter_edit: Any,
+) -> None:
+    """Focus Search Everywhere dialog and its input box so Return/Escape keys
+    route reliably.
+    """
     xdo = shutil.which("xdotool")
     if xdo and os.environ.get("DISPLAY") and pid:
         wproc = subprocess.run(
@@ -378,8 +429,10 @@ def _activate_search_everywhere_window(pid: int | None, filter_edit: Any) -> Non
     try:
         filter_edit.queryComponent().grabFocus()
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     time.sleep(0.06)
+
 
 def _trigger_and_dismiss_menu_action(
     app_node: Any,
@@ -390,12 +443,15 @@ def _trigger_and_dismiss_menu_action(
     expect_target: str,
     timeout: float = 5.0,
 ) -> bool:
-    """Invoke a menu action, strictly assert the expected window/panel opened, and dismiss dialogs."""
+    """Invoke a menu action, strictly assert the expected window/panel opened, and
+    dismiss dialogs.
+    """
     if action_item is None:
         raise AssertionError(f"Menu action item for {expect_kind}='{expect_target}' is missing (None)")
 
     if expect_kind == "bottom_tab" and _is_bottom_tab_selected(main_frame, expect_target):
-        # Switch away first so the menu action must genuinely activate expect_target.
+        # Switch away first so the menu action must genuinely activate
+        # expect_target.
         fallback_tab = "Build" if expect_target.strip().lower() != "build" else "Find in Files"
         select_bottom_tab(main_frame, fallback_tab, timeout=4.0, interval=0.05, press_interval=0.2)
 
@@ -433,6 +489,7 @@ def _trigger_and_dismiss_menu_action(
         return True
 
     raise AssertionError(f"Unsupported expect_kind: {expect_kind!r}")
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

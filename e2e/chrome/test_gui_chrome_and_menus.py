@@ -19,10 +19,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -35,6 +35,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
+
 
 EXPECTED_MAIN_TOOLBAR_CONTROLS: list[tuple[str, str]] = [
     ("combo box", "Default Config"),
@@ -113,7 +114,9 @@ EXPECTED_SUBMENU_ITEMS: dict[str, list[str]] = {
 
 
 def check_main_toolbar(frame: Any) -> dict[str, Any]:
-    """Verify all expected Main Toolbar controls and Build/Step Into submenu items exist."""
+    """Verify all expected Main Toolbar controls and Build/Step Into submenu items
+    exist.
+    """
     toolbar = find_first(frame, role="tool bar", name="Main Toolbar", max_depth=3)
     if toolbar is None:
         raise AssertionError("Main Toolbar (role='tool bar', name='Main Toolbar') not found")
@@ -121,7 +124,8 @@ def check_main_toolbar(frame: Any) -> dict[str, Any]:
     found: dict[str, Any] = {}
     missing: list[str] = []
 
-    # Target selector combo box (any combo box in Main Toolbar other than Default Config / All Ranks)
+    # Target selector combo box (any combo box in Main Toolbar other than
+    # Default Config / All Ranks)
     combos = find_all(toolbar, role="combo box", max_depth=2)
     target_combo = next(
         (c for c in combos if _safe_node_name(c) not in ("Default Config", "All Ranks", "")),
@@ -184,7 +188,9 @@ def check_address_space_toolbar(frame: Any) -> dict[str, Any]:
 
 
 def check_window_chrome(frame: Any) -> dict[str, Any]:
-    """Verify Minimize, Maximize, and Close window chrome buttons exist and are enabled."""
+    """Verify Minimize, Maximize, and Close window chrome buttons exist and are
+    enabled.
+    """
     found: dict[str, Any] = {}
     missing: list[str] = []
     disabled: list[str] = []
@@ -205,7 +211,9 @@ def check_window_chrome(frame: Any) -> dict[str, Any]:
 
 
 def check_menu_bar(frame: Any) -> dict[str, Any]:
-    """Verify all 9 top-level menus and key submenu items exist under the menu bar."""
+    """Verify all 9 top-level menus and key submenu items exist under the menu
+    bar.
+    """
     menu_bar = find_first(frame, role="menu bar", max_depth=3)
     if menu_bar is None:
         raise AssertionError("Top-level menu bar (role='menu bar') not found")
@@ -250,7 +258,9 @@ def parse_pc_seek_address(telemetry_text: str) -> int | None:
 
 
 def parse_section_label_address(label_text: str) -> int | None:
-    """Extract the integer hex base address from an Address Space Navigation label."""
+    """Extract the integer hex base address from an Address Space Navigation
+    label.
+    """
     m = SECTION_ADDR_RE.search(label_text or "")
     return int(m.group(1), 16) if m else None
 
@@ -357,7 +367,8 @@ class TestGuiChromeAndMenusLive(unittest.TestCase):
         debug_chk = controls["DEBUG"]
         binary_chk = controls["BINARY"]
 
-        # Switch SOURCE -> DEBUG -> BINARY -> SOURCE via Press (fires QPushButton::clicked)
+        # Switch SOURCE -> DEBUG -> BINARY -> SOURCE via Press (fires
+        # QPushButton::clicked)
         invoke_action(debug_chk, "Press")
         wait_for(
             lambda: is_checked(debug_chk) and not is_checked(source_chk),
@@ -374,7 +385,8 @@ class TestGuiChromeAndMenusLive(unittest.TestCase):
             description="BINARY perspective active",
         )
 
-        # Exercise Go to Address or Symbol input while visible in BINARY perspective, then clear
+        # Exercise Go to Address or Symbol input while visible in BINARY
+        # perspective, then clear
         seek_edit = controls["Go to Address or Symbol"]
         if is_enabled(seek_edit):
             set_text(seek_edit, "main")
@@ -389,7 +401,8 @@ class TestGuiChromeAndMenusLive(unittest.TestCase):
             description="SOURCE perspective restored",
         )
 
-        # Toggle Record Execution History only if enabled (idle sessions keep it disabled)
+        # Toggle Record Execution History only if enabled (idle sessions keep
+        # it disabled)
         rec_chk = controls["Record Execution History"]
         if is_enabled(rec_chk):
             before = is_checked(rec_chk)
@@ -421,7 +434,9 @@ class TestGuiChromeAndMenusLive(unittest.TestCase):
         self.assertEqual(len(menus), 9)
 
     def test_06_address_space_nav_clicks_jump_disasm_ranges(self) -> None:
-        """Click .plt, .text, .rodata, .data, and live stack pills and assert DISASM/PC/SEEK jumps cleanly."""
+        """Click .plt, .text, .rodata, .data, and live stack pills and assert
+        DISASM/PC/SEEK jumps cleanly.
+        """
         if not shutil.which("xdotool"):
             self.skipTest("xdotool is required to click Address Space Navigation canvas pills")
         c17_src = (REPO_ROOT / "build" / "bin" / "c17_demo").resolve()
@@ -459,7 +474,8 @@ class TestGuiChromeAndMenusLive(unittest.TestCase):
                     invoke_action(bin_chk, "Press")
                     wait_for(lambda: is_checked(bin_chk), timeout=3.0, interval=0.05, description="BINARY active")
 
-                    # Start a debug session paused at main so live 'stack 0x...' pill is also active
+                    # Start a debug session paused at main so live 'stack
+                    # 0x...' pill is also active
                     try:
                         spin = find_first(tb, role="spin button", name="MPI Rank Count", max_depth=2)
                         if spin is not None:
@@ -470,7 +486,8 @@ class TestGuiChromeAndMenusLive(unittest.TestCase):
                         invoke_action(run_btn, "Press")
                         _wait_for_stopped(s.frame, timeout=12.0)
 
-                        # Ensure BINARY perspective is active so Address Space Navigation is showing
+                        # Ensure BINARY perspective is active so Address Space
+                        # Navigation is showing
                         if not is_checked(bin_chk):
                             invoke_action(bin_chk, "Press")
                             wait_for(
@@ -534,7 +551,9 @@ class TestGuiChromeAndMenusLive(unittest.TestCase):
                 os.environ["QT_QPA_PLATFORM"] = saved_qpa
 
     def test_07_window_chrome_maximize_minimize_and_restore(self) -> None:
-        """Exercise Maximize/Restore and Minimize/Restore window chrome without leaving orphaned windows."""
+        """Exercise Maximize/Restore and Minimize/Restore window chrome without
+        leaving orphaned windows.
+        """
         if not shutil.which("xdotool"):
             self.skipTest("xdotool is required to verify X11 minimize/restore chrome cleanly")
 

@@ -18,11 +18,28 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.docks_helpers import (  # noqa: E402, F401
+    _invoke_view_menu_action,
+    _live_prereqs,
+    _require_columns,
+    _require_controls,
+    _require_panel,
+    check_breakpoints_dock,
+    check_call_stack_dock,
+    check_dock_headers,
+    check_floating_dock_window,
+    check_project_files_dock,
+    check_variables_dock,
+    check_watch_dock,
+    EXPECTED_DOCK_HEADERS,
+    extract_table_rows,
+    HEX_ADDR_RE,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -36,25 +53,9 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     resolve_gridlock_bin,
 )
 
-from e2e.chrome.docks_helpers import (  # noqa: E402, F401
-    EXPECTED_DOCK_HEADERS,
-    _require_panel,
-    _require_controls,
-    _require_columns,
-    check_project_files_dock,
-    check_variables_dock,
-    check_watch_dock,
-    check_breakpoints_dock,
-    check_call_stack_dock,
-    check_dock_headers,
-    HEX_ADDR_RE,
-    extract_table_rows,
-    check_floating_dock_window,
-    _invoke_view_menu_action,
-    _live_prereqs,
-)
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
+
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiDocksLive(unittest.TestCase):
@@ -94,7 +95,8 @@ class TestGuiDocksLive(unittest.TestCase):
         symbols_btn = controls["Symbols"]
         strings_btn = controls["Strings"]
 
-        # Switch Files -> Symbols -> Strings -> Files via Press (fires QPushButton::clicked)
+        # Switch Files -> Symbols -> Strings -> Files via Press (fires
+        # QPushButton::clicked)
         invoke_action(symbols_btn, "Press")
         wait_for(lambda: is_checked(symbols_btn), timeout=3.0, interval=0.05, description="Symbols tab active")
 
@@ -146,7 +148,9 @@ class TestGuiDocksLive(unittest.TestCase):
         self.assertEqual(len(headers), len(EXPECTED_DOCK_HEADERS))
 
     def test_07_dock_pop_out_close_and_redock_side_effects(self) -> None:
-        """Actually Pop Out, Redock, and Close each of the 9 docks and verify real AT-SPI2 window/state transitions."""
+        """Actually Pop Out, Redock, and Close each of the 9 docks and verify real
+        AT-SPI2 window/state transitions.
+        """
         with tempfile.TemporaryDirectory(prefix="gl_docks_popout_") as td:
             cfg = Path(td).resolve() / "cfg"
             cfg.mkdir()
@@ -162,7 +166,8 @@ class TestGuiDocksLive(unittest.TestCase):
                     pop_btn = find_first(panel, role="button", name=pop_out_name, max_depth=4)
                     self.assertIsNotNone(pop_btn, f"Missing '{pop_out_name}' button")
 
-                    # 1. Pop Out -> verify real floating top-level window appears under app
+                    # 1. Pop Out -> verify real floating top-level window
+                    # appears under app
                     invoke_action(pop_btn, "Press")
                     floating = wait_for(
                         lambda pn=panel_name: check_floating_dock_window(s.app, s.frame, pn),
@@ -182,7 +187,8 @@ class TestGuiDocksLive(unittest.TestCase):
                         description=f"redock '{panel_name}'",
                     )
 
-                    # 3. Close -> verify dock panel hides (no longer visible/showing)
+                    # 3. Close -> verify dock panel hides (no longer
+                    # visible/showing)
                     panel = _require_panel(s.frame, panel_name)
                     close_btn = find_first(panel, role="button", name=close_name, max_depth=4)
                     self.assertIsNotNone(close_btn, f"Missing '{close_name}' button")
@@ -194,7 +200,8 @@ class TestGuiDocksLive(unittest.TestCase):
                         description=f"dock '{panel_name}' closed/hidden",
                     )
 
-                # Restore layout cleanly and verify zero orphan floating windows remain
+                # Restore layout cleanly and verify zero orphan floating
+                # windows remain
                 _invoke_view_menu_action(s.frame, "Reset Default Window Layout")
                 wait_for(
                     lambda: "visible" in get_state_names(_require_panel(s.frame, "Project / Files"))
@@ -205,7 +212,9 @@ class TestGuiDocksLive(unittest.TestCase):
                 )
 
     def test_08_symbols_and_strings_row_activation_jumps_address(self) -> None:
-        """Activate a real Symbols row and a real Strings row on c17_demo and assert PC/SEEK jumps."""
+        """Activate a real Symbols row and a real Strings row on c17_demo and
+        assert PC/SEEK jumps.
+        """
         if not shutil.which("xdotool"):
             self.skipTest("xdotool is required to double-click Symbols/Strings table rows")
         c17_src = (REPO_ROOT / "build" / "bin" / "c17_demo").resolve()
@@ -246,14 +255,16 @@ class TestGuiDocksLive(unittest.TestCase):
                         subprocess.run(["xdotool", "windowactivate", "--sync", wid], check=False)
                         time.sleep(0.15)
 
-                    # Bring Symbols dock to front by clicking its right-sidebar page tab
+                    # Bring Symbols dock to front by clicking its right-sidebar
+                    # page tab
                     sym_tab = find_first(s.frame, role="page tab", name="Symbols", max_depth=5)
                     if sym_tab is not None:
                         invoke_action(sym_tab, "Press")
                         time.sleep(0.2)
 
                     sym_panel = _require_panel(s.frame, "Symbols")
-                    # If still tab-obscured, pop out briefly so table rows have real screen coordinates
+                    # If still tab-obscured, pop out briefly so table rows have
+                    # real screen coordinates
                     popped_symbols = False
                     if "showing" not in get_state_names(sym_panel):
                         pop_btn = find_first(sym_panel, role="button", name="Pop Out Symbols / Strings", max_depth=4)
@@ -281,7 +292,8 @@ class TestGuiDocksLive(unittest.TestCase):
                         avoid_addr: int | None,
                     ) -> int:
                         tbb = table_node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                        # Click well below the table header (header ~24px) to select a real visible row
+                        # Click well below the table header (header ~24px) to
+                        # select a real visible row
                         click_x = int(tbb.x + min(60, max(12, tbb.width // 3)))
                         click_y = int(tbb.y + min(70, max(36, tbb.height // 3)))
                         subprocess.run(
@@ -319,8 +331,10 @@ class TestGuiDocksLive(unittest.TestCase):
                         subprocess.run(["xdotool", "key", "Return"], check=False)
                         return target_addr
 
-                    # 1. Symbols tab: PIE-safe lookup of a defined non-zero symbol != initial_pc,
-                    # filter by its symbol name, then select & activate the row to verify PC/SEEK jump.
+                    # 1. Symbols tab: PIE-safe lookup of a defined non-zero
+                    # symbol != initial_pc,
+                    # filter by its symbol name, then select & activate the row
+                    # to verify PC/SEEK jump.
                     invoke_action(sym_mode_btn, "Press")
                     wait_for(lambda: is_checked(sym_mode_btn), timeout=3.0, interval=0.05, description="Symbols mode")
                     if sym_filter is not None:
@@ -378,7 +392,8 @@ class TestGuiDocksLive(unittest.TestCase):
                         description=f"PC/SEEK jump to symbol address {hex(sym_addr)}",
                     )
 
-                    # 2. Strings tab: clear filter, select & activate a visible string row and verify PC/SEEK jumps
+                    # 2. Strings tab: clear filter, select & activate a visible
+                    # string row and verify PC/SEEK jumps
                     invoke_action(str_mode_btn, "Press")
                     wait_for(lambda: is_checked(str_mode_btn), timeout=3.0, interval=0.05, description="Strings mode")
                     if sym_filter is not None:
@@ -408,7 +423,9 @@ class TestGuiDocksLive(unittest.TestCase):
                 os.environ["QT_QPA_PLATFORM"] = saved_qpa
 
     def test_09_real_watchpoint_hit_from_watch_dock(self) -> None:
-        """Arm a hardware write watchpoint from the Watch dock and assert execution pauses on mutation."""
+        """Arm a hardware write watchpoint from the Watch dock and assert
+        execution pauses on mutation.
+        """
         cc = shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
         if not cc:
             self.skipTest("No C compiler available to build disposable watchpoint target")
@@ -484,7 +501,9 @@ class TestGuiDocksLive(unittest.TestCase):
                     _stop_session_if_active(s.frame)
 
     def test_10_registers_simd_lanes_and_fp_traps(self) -> None:
-        """Expand AVX/SSE SIMD vector lanes, switch lane format, and exercise SIGFPE FP trap checkboxes."""
+        """Expand AVX/SSE SIMD vector lanes, switch lane format, and exercise
+        SIGFPE FP trap checkboxes.
+        """
         c17_src_bin = REPO_ROOT / "build" / "bin" / "c17_demo"
         if not c17_src_bin.is_file():
             self.skipTest("build/bin/c17_demo not built")
@@ -527,7 +546,8 @@ class TestGuiDocksLive(unittest.TestCase):
                         invoke_action(run_btn, "Press")
                         _wait_for_stopped(s.frame, timeout=12.0)
 
-                        # Advance past sine initialization to main.c:64 so FP/SIMD registers are live
+                        # Advance past sine initialization to main.c:64 so
+                        # FP/SIMD registers are live
                         _send_gdb_cmd(s.frame, "break main.c:64", wait_s=0.35)
                         cont_btn = find_first(tb, role="button", name="Continue", max_depth=2)
                         self.assertIsNotNone(cont_btn)
@@ -535,8 +555,10 @@ class TestGuiDocksLive(unittest.TestCase):
                         invoke_action(cont_btn, "Press")
                         _wait_for_stopped(s.frame, timeout=12.0)
 
-                        # Activate BINARY perspective so autoSurfaceAssemblyInspectionDocks() materializes
-                        # and raises RegisterView (Grouped & SIMD tree + FP Traps bar)
+                        # Activate BINARY perspective so
+                        # autoSurfaceAssemblyInspectionDocks() materializes
+                        # and raises RegisterView (Grouped & SIMD tree + FP
+                        # Traps bar)
                         bin_btn = find_first(tb, role="check box", name="BINARY", max_depth=2)
                         self.assertIsNotNone(bin_btn, "BINARY perspective button missing")
                         if not is_checked(bin_btn):
@@ -577,7 +599,8 @@ class TestGuiDocksLive(unittest.TestCase):
                         arch_text = _safe_node_name(arch_lbl)
                         self.assertRegex(arch_text, r"ARCH:\s*\S+", f"Unexpected ARCH badge: {arch_text!r}")
 
-                        # Find SIMD lane format combo (f32 / f64 / i8 / i16 / i32 / i64 / hex)
+                        # Find SIMD lane format combo (f32 / f64 / i8 / i16 /
+                        # i32 / i64 / hex)
                         simd_combo = None
                         for cb in find_all(reg_panel, role="combo box", max_depth=8):
                             items = [_safe_node_name(it).strip() for it in find_all(cb, role="list item", max_depth=4)]
@@ -586,7 +609,8 @@ class TestGuiDocksLive(unittest.TestCase):
                                 break
                         self.assertIsNotNone(simd_combo, "Registers dock missing SIMD lane format combo box")
 
-                        # Filter tree to a vector register (xmm0 on x86_64, v0/q0 on aarch64)
+                        # Filter tree to a vector register (xmm0 on x86_64,
+                        # v0/q0 on aarch64)
                         reg_filter = find_first(reg_panel, role="text", max_depth=6)
                         self.assertIsNotNone(reg_filter, "Registers dock missing filter line edit")
 
@@ -631,8 +655,10 @@ class TestGuiDocksLive(unittest.TestCase):
                             )
                             if "expanded" in get_state_names(cell):
                                 return
-                            # Keyboard-only expansion avoids XWayland/HiDPI QTreeWidget cell extent offsets:
-                            # when filtered to vec_prefix, row 0 is the SIMD group and row 1 is vec_prefix.
+                            # Keyboard-only expansion avoids XWayland/HiDPI
+                            # QTreeWidget cell extent offsets:
+                            # when filtered to vec_prefix, row 0 is the SIMD
+                            # group and row 1 is vec_prefix.
                             if shutil.which("xdotool"):
                                 if wid:
                                     subprocess.run(
@@ -673,7 +699,8 @@ class TestGuiDocksLive(unittest.TestCase):
                             f"Expected >= 4 decoded f32 lanes for {vec_prefix}, got {f32_lanes}",
                         )
 
-                        # Switch SIMD lane format combo: f32 -> f64 -> hex and assert lanes decode in new format
+                        # Switch SIMD lane format combo: f32 -> f64 -> hex and
+                        # assert lanes decode in new format
                         def _select_simd_format(target_fmt: str) -> None:
                             items = find_all(simd_combo, role="list item", max_depth=4)
                             target_idx = next(
@@ -688,6 +715,8 @@ class TestGuiDocksLive(unittest.TestCase):
                                     lst.querySelection().selectChild(target_idx)
                                     time.sleep(0.15)
                             except Exception:
+                                # Best-effort AT-SPI2/UI probe; continue on
+                                # transient error.
                                 pass
                             if _safe_node_name(simd_combo).strip() != target_fmt and shutil.which("xdotool"):
                                 invoke_action(simd_combo)
@@ -734,7 +763,8 @@ class TestGuiDocksLive(unittest.TestCase):
                         set_text(reg_filter, "")
                         time.sleep(0.15)
 
-                        # Exercise SIGFPE hardware FP trap checkboxes (INV / DIV0 / OVF / UNF)
+                        # Exercise SIGFPE hardware FP trap checkboxes (INV /
+                        # DIV0 / OVF / UNF)
                         trap_cbs: dict[str, Any] = {}
                         for trap_name in ("INV", "DIV0", "OVF", "UNF"):
                             cb = find_first(reg_panel, role="check box", name=trap_name, max_depth=8)
@@ -749,7 +779,8 @@ class TestGuiDocksLive(unittest.TestCase):
                             if mx_m:
                                 orig_mxcsr = int(mx_m[-1], 16)
 
-                        # Toggle INV and DIV0 traps ON and verify live GDB side effect (SIGFPE Stop + MXCSR mask bits)
+                        # Toggle INV and DIV0 traps ON and verify live GDB side
+                        # effect (SIGFPE Stop + MXCSR mask bits)
                         for trap_name in ("INV", "DIV0"):
                             if not is_checked(trap_cbs[trap_name]):
                                 invoke_action(trap_cbs[trap_name], "Press")
@@ -772,7 +803,8 @@ class TestGuiDocksLive(unittest.TestCase):
                             new_mx_m = re.findall(r"=\s*(0x[0-9a-fA-F]+)", new_mx_out)
                             self.assertTrue(new_mx_m, f"Failed to read $mxcsr after FP trap toggle: {new_mx_out!r}")
                             new_mxcsr = int(new_mx_m[-1], 16)
-                            # On x86_64 MXCSR, bit 7 (0x80)=IM (Invalid mask) and bit 9 (0x200)=ZM (DivZero mask);
+                            # On x86_64 MXCSR, bit 7 (0x80)=IM (Invalid mask)
+                            # and bit 9 (0x200)=ZM (DivZero mask);
                             # unmasking INV + DIV0 clears both mask bits to 0.
                             self.assertEqual(
                                 new_mxcsr & 0x0280,
@@ -798,6 +830,7 @@ class TestGuiDocksLive(unittest.TestCase):
                 os.environ.pop("QT_QPA_PLATFORM", None)
             else:
                 os.environ["QT_QPA_PLATFORM"] = saved_qpa
+
 
 if __name__ == "__main__":
     unittest.main()

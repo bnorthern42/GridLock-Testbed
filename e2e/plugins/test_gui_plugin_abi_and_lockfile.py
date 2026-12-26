@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for GridLock native plugin ABI v2.1, Lua sandbox/watchdog, and lockfile lifecycle."""
+"""Live pyatspi GUI tests for GridLock native plugin ABI v2.1, Lua
+sandbox/watchdog, and lockfile lifecycle.
+"""
 
 from __future__ import annotations
 
@@ -20,76 +22,81 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    _safe_node_role,
-    resolve_gridlock_bin,
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
 )
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
     _dismiss_dialogs,
     _finish_helper,
     _open_menu_dialog,
 )
-from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
-
+from e2e.plugins.plugin_abi_extra_cases import (  # noqa: E402
+    PluginAbiExtraCasesMixin,
+)
 from e2e.plugins.plugin_abi_fixtures import (  # noqa: E402, F401
-    PLUGIN_ABI_V21_VERSION,
-    NATIVE_PLUGIN_PATTERNS,
+    _compile_abi_probe_plugins,
+    _compile_ctor_sentinel_probe,
+    _compile_gnu_unique_probe_so,
+    _copy_plugin_so,
+    _DESCRIPTOR_C_STRUCT,
+    _find_gridlock_include_dir,
     _find_matching_so,
+    _init_disposable_git_repo,
+    _resolve_gridlock_root_from_bin,
+    assert_lua_sandbox_probe_safe,
+    build_abi_probe_c_source,
+    build_gnu_unique_probe_cpp_source,
+    create_local_c99_git_plugin_repo,
     discover_native_plugins,
+    format_plugin_abi_report,
+    NATIVE_PLUGIN_PATTERNS,
+    parse_lockfile_entries,
+    parse_lua_sandbox_probe_line,
+    parse_verify_plugin_result,
+    PLUGIN_ABI_V21_VERSION,
+    run_verify_plugin_cli,
+    tamper_lockfile_sha256,
+    verify_lockfile_entry,
     write_infinite_loop_lua,
+    write_raw_lua_plugin_fixture,
     write_sandbox_escape_lua,
     write_trusted_lua_canary,
     write_untrusted_gl_sandbox_probe_lua,
-    parse_lua_sandbox_probe_line,
-    assert_lua_sandbox_probe_safe,
-    verify_lockfile_entry,
-    format_plugin_abi_report,
-    _DESCRIPTOR_C_STRUCT,
-    build_abi_probe_c_source,
-    parse_verify_plugin_result,
-    run_verify_plugin_cli,
-    _compile_abi_probe_plugins,
-    _compile_ctor_sentinel_probe,
-    _init_disposable_git_repo,
-    parse_lockfile_entries,
-    tamper_lockfile_sha256,
-    write_raw_lua_plugin_fixture,
-    create_local_c99_git_plugin_repo,
-    build_gnu_unique_probe_cpp_source,
-    _copy_plugin_so,
-    _find_gridlock_include_dir,
-    _compile_gnu_unique_probe_so,
-    _resolve_gridlock_root_from_bin,
 )
 from e2e.plugins.plugin_abi_ui_helpers import (  # noqa: E402, F401
-    _select_preferences_plugins_page,
+    _click_dialog_button,
     _collect_plugins_table_texts,
     _find_plugin_checkboxes,
-    _toggle_plugin_global_checkbox_via_ui,
-    _click_dialog_button,
-    _read_package_manager_console_text,
     _has_any_package_manager_text,
     _install_from_git_tab_via_ui,
+    _read_package_manager_console_text,
+    _select_preferences_plugins_page,
+    _toggle_plugin_global_checkbox_via_ui,
 )
-from e2e.plugins.plugin_abi_extra_cases import PluginAbiExtraCasesMixin  # noqa: E402
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    _safe_node_role,
+    resolve_gridlock_bin,
+)
 
 
 class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase):
-    """Live pyatspi GUI E2E suite for native .so plugins, ABI rejection, Lua sandbox/watchdog, and lockfiles."""
+    """Live pyatspi GUI E2E suite for native .so plugins, ABI rejection, Lua
+    sandbox/watchdog, and lockfiles.
+    """
 
     gridlock_bin: str = ""
 
@@ -122,7 +129,8 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
             cls.gridlock_root = sibling if sibling.is_dir() else _resolve_gridlock_root_from_bin(cls.gridlock_bin)
 
         discovered = discover_native_plugins(cls.gridlock_root)
-        # Prefer co-built plugins sitting directly alongside the resolved binary (e.g. Bazel execroot bin/).
+        # Prefer co-built plugins sitting directly alongside the resolved
+        # binary (e.g. Bazel execroot bin/).
         bin_dir = Path(cls.gridlock_bin).parent
         for plugin_name in NATIVE_PLUGIN_PATTERNS:
             co_built = bin_dir / plugin_name
@@ -145,7 +153,9 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
             os.environ["QT_QPA_PLATFORM"] = cls._prev_qpa
 
     def test_01_native_plugins_load_and_register(self) -> None:
-        """Discover built native .so plugins, load them in isolated config-dir, and verify Plugins UI registration."""
+        """Discover built native .so plugins, load them in isolated config-dir,
+        and verify Plugins UI registration.
+        """
         built = {k: v for k, v in self.discovered.items() if v is not None}
         missing = [k for k, v in self.discovered.items() if v is None]
         rows: list[dict[str, Any]] = []
@@ -226,7 +236,9 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
         print("\n" + format_plugin_abi_report(rows))
 
     def test_02_abi_v21_cli_verify_and_rejection_paths(self) -> None:
-        """Verify headless --verify-plugin CLI and GUI rejection for ABI v2.1, v1.0, reserved_flags, and duplicate IDs."""
+        """Verify headless --verify-plugin CLI and GUI rejection for ABI v2.1,
+        v1.0, reserved_flags, and duplicate IDs.
+        """
         rows: list[dict[str, Any]] = []
         with tempfile.TemporaryDirectory(prefix="gl_plug_abi_") as td:
             root = Path(td)
@@ -309,7 +321,8 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
                 }
             )
 
-            # 2. Live GUI Phase A: reject bad_abi_v1_desc, bad_abi_v1_sym, and bad_reserved_flags
+            # 2. Live GUI Phase A: reject bad_abi_v1_desc, bad_abi_v1_sym, and
+            # bad_reserved_flags
             cfg_bad = root / "cfg_bad"
             plugins_bad = cfg_bad / "plugins"
             plugins_bad.mkdir(parents=True, exist_ok=True)
@@ -357,7 +370,8 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
                 }
             )
 
-            # 3. Live GUI Phase B: duplicate plugin ID rejection (first loads, second with same ID rejected)
+            # 3. Live GUI Phase B: duplicate plugin ID rejection (first loads,
+            # second with same ID rejected)
             cfg_dup = root / "cfg_dup"
             plugins_dup = cfg_dup / "plugins"
             plugins_dup.mkdir(parents=True, exist_ok=True)
@@ -403,14 +417,17 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
             print("\n" + format_plugin_abi_report(rows))
 
     def test_03_lua_infinite_loop_timeout_and_sandbox_escape(self) -> None:
-        """Verify positive Lua canary, untrusted os/io + gl.* sandbox enforcement, and runaway-loop watchdog."""
+        """Verify positive Lua canary, untrusted os/io + gl.* sandbox enforcement,
+        and runaway-loop watchdog.
+        """
         lua_so = self.discovered.get("libgridlock_lua.so")
         rows: list[dict[str, Any]] = []
 
         with tempfile.TemporaryDirectory(prefix="gl_plug_lua_sec_") as td:
             root = Path(td)
 
-            # Phase A: Positive canary proving .gridlock/init.lua actually executes under libgridlock_lua.so
+            # Phase A: Positive canary proving .gridlock/init.lua actually
+            # executes under libgridlock_lua.so
             # when the workspace and script SHA-256 are explicitly trusted.
             if lua_so is not None:
                 cfg_trusted = root / "cfg_trusted"
@@ -461,8 +478,10 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
                     }
                 )
 
-                # Phase B: Untrusted workspace security regression probe for os/io + gl.git.* /
-                # gl.dbg.send_mi_async / gl.mcp.register_tool + read-only proxy hardening.
+                # Phase B: Untrusted workspace security regression probe for
+                # os/io + gl.git.* /
+                # gl.dbg.send_mi_async / gl.mcp.register_tool + read-only proxy
+                # hardening.
                 cfg_untrusted = root / "cfg_untrusted"
                 ws_untrusted = root / "ws_untrusted"
                 (cfg_untrusted / "plugins").mkdir(parents=True, exist_ok=True)
@@ -495,16 +514,20 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
                     timeout=15.0,
                 ) as session:
                     _assert_frame_responsive(session.frame)
-                    # Open Package Manager tab (HpcConsoleDock) so pluginLogReceived messages render to console,
-                    # and wait briefly for its initial background package scan to settle so setPlainText() does not
-                    # overwrite freshly appended [PluginLog:...] lines during reload.
+                    # Open Package Manager tab (HpcConsoleDock) so
+                    # pluginLogReceived messages render to console,
+                    # and wait briefly for its initial background package scan
+                    # to settle so setPlainText() does not
+                    # overwrite freshly appended [PluginLog:...] lines during
+                    # reload.
                     select_bottom_tab(session.frame, "Package Manager", timeout=6.0)
                     deadline_init = time.monotonic() + 2.0
                     while time.monotonic() < deadline_init and not _has_any_package_manager_text(session.frame):
                         time.sleep(0.1)
                     time.sleep(0.35)
 
-                    # Trigger Plugins -> Reload / Recompile so libgridlock_lua re-runs untrusted .gridlock/init.lua
+                    # Trigger Plugins -> Reload / Recompile so libgridlock_lua
+                    # re-runs untrusted .gridlock/init.lua
                     # after HpcConsoleDock is mounted and listening.
                     dialog, helper = _select_preferences_plugins_page(session)
                     try:
@@ -558,7 +581,8 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
                     }
                 )
 
-            # Phase C: Runaway infinite-loop watchdog check (workspace plugin + user init.lua).
+            # Phase C: Runaway infinite-loop watchdog check (workspace plugin +
+            # user init.lua).
             cfg_dir = root / "cfg_loop"
             ws_dir = root / "ws_loop"
             plugins_dir = cfg_dir / "plugins"
@@ -626,7 +650,9 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
             print("\n" + format_plugin_abi_report(rows))
 
     def test_04_manifest_lockfile_and_toggle_disable_unload(self) -> None:
-        """Verify plugins.toml, plugins-lock.toml, and disabling/re-enabling a native plugin cleanly updates config & unloads."""
+        """Verify plugins.toml, plugins-lock.toml, and disabling/re-enabling a
+        native plugin cleanly updates config & unloads.
+        """
         lua_so = self.discovered.get("libgridlock_lua.so")
         if lua_so is None:
             self.skipTest("libgridlock_lua.so not built; skipping native enable/disable/unload lifecycle check")
@@ -643,7 +669,8 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
             installed_so = _copy_plugin_so(lua_so, plugins_dir)
             sha256_hex = hashlib.sha256(installed_so.read_bytes()).hexdigest().lower()
 
-            # Seed declarative plugins.toml & pinned plugins-lock.toml inside isolated --config-dir.
+            # Seed declarative plugins.toml & pinned plugins-lock.toml inside
+            # isolated --config-dir.
             manifest_path = atomic_write_text(
                 cfg_dir / "plugins.toml",
                 '# GridLock Declarative Plugin Manifest (plugins.toml)\n\n'
@@ -669,7 +696,8 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
 
             cfg_toml = cfg_dir / "config.toml"
 
-            # Phase A: Launch with plugin enabled, toggle Global enable OFF via Preferences -> Plugins -> Apply.
+            # Phase A: Launch with plugin enabled, toggle Global enable OFF via
+            # Preferences -> Plugins -> Apply.
             with GridLockSession(
                 gridlock_bin=self.gridlock_bin,
                 workspace=ws_dir,
@@ -699,7 +727,8 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
                         timeout=5.0,
                         description="config.toml [plugins] disabled_ids containing org.gridlock.lua",
                     )
-                    # Trigger Hot-Reload Now if visible to test live unload without restart.
+                    # Trigger Hot-Reload Now if visible to test live unload
+                    # without restart.
                     if _click_dialog_button(dialog, r"Hot-Reload\s+Now"):
                         time.sleep(0.6)
                 finally:
@@ -712,7 +741,8 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
                 f"Expected org.gridlock.lua disabled in {cfg_toml} via Preferences UI",
             )
 
-            # Phase B: Relaunch with disabled_ids persisted -> confirm clean unloaded/Disabled state.
+            # Phase B: Relaunch with disabled_ids persisted -> confirm clean
+            # unloaded/Disabled state.
             with GridLockSession(
                 gridlock_bin=self.gridlock_bin,
                 workspace=ws_dir,
@@ -748,6 +778,7 @@ class PluginAbiAndLockfileLiveTests(PluginAbiExtraCasesMixin, unittest.TestCase)
                 },
             ]
             print("\n" + format_plugin_abi_report(rows))
+
 
 if __name__ == "__main__":
     unittest.main()

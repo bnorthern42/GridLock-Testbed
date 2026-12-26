@@ -1,4 +1,6 @@
-"""Pytest configuration and Selenium AT-SPI WebDriver fixture for GridLock E2E tests."""
+"""Pytest configuration and Selenium AT-SPI WebDriver fixture for GridLock E2E
+tests.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +14,11 @@ import pytest
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    """Register custom pytest markers for the Selenium AT-SPI scaffold.
+
+    Args:
+        config: Active pytest configuration object.
+    """
     config.addinivalue_line(
         "markers",
         "gui_e2e: live headless Qt6 GUI end-to-end tests requiring selenium-webdriver-at-spi and GRIDLOCK_BIN",
@@ -20,6 +27,11 @@ def pytest_configure(config: pytest.Config) -> None:
 
 @pytest.fixture(scope="session")
 def testbed_root() -> Path:
+    """Resolve the gridlock-testbed repository root directory.
+
+    Returns:
+        Resolved repository root ``Path``.
+    """
     env_root = os.environ.get("GRIDLOCK_TESTBED_ROOT")
     if env_root:
         return Path(env_root).resolve()
@@ -28,6 +40,14 @@ def testbed_root() -> Path:
 
 @pytest.fixture(scope="session")
 def gridlock_bin(testbed_root: Path) -> Path:
+    """Resolve the executable GridLock binary or skip live Selenium E2E tests.
+
+    Args:
+        testbed_root: Repository root fixture path.
+
+    Returns:
+        Executable ``Path`` to the GridLock binary.
+    """
     raw = os.environ.get("GRIDLOCK_BIN", "").strip()
     if raw:
         path = Path(raw)
@@ -45,7 +65,9 @@ def gridlock_bin(testbed_root: Path) -> Path:
 
 @pytest.fixture(scope="function")
 def gridlock_driver(gridlock_bin: Path, testbed_root: Path) -> Iterator[object]:
-    """Connect to selenium-webdriver-at-spi and launch GridLock with clean teardown."""
+    """Connect to selenium-webdriver-at-spi and launch GridLock with clean
+    teardown.
+    """
     try:
         from appium import webdriver
         from appium.options.common.base import AppiumOptions
@@ -66,8 +88,13 @@ def gridlock_driver(gridlock_bin: Path, testbed_root: Path) -> Iterator[object]:
 
 
 @pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Iterator[None]:
-    """Capture a headless PNG screenshot and update manifest.json on GUI test failure."""
+def pytest_runtest_makereport(
+    item: pytest.Item,
+    call: pytest.CallInfo[None],
+) -> Iterator[None]:
+    """Capture a headless PNG screenshot and update manifest.json on GUI test
+    failure.
+    """
     outcome = yield
     report = outcome.get_result()
 
@@ -116,5 +143,6 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) ->
             )
             manifest_path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
     except Exception:
-        # Never allow screenshot capture errors to mask the underlying test failure.
+        # Never allow screenshot capture errors to mask the underlying test
+        # failure.
         return

@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for full GridLock LSP workflows (completion, hover, signature, rename, format-on-save, crash recovery)."""
+"""Live pyatspi GUI tests for full GridLock LSP workflows (completion, hover,
+signature, rename, format-on-save, crash recovery).
+"""
 
 from __future__ import annotations
 
@@ -20,30 +22,23 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
+    _find_x11_window_id,
+    _resize_x11_window,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_spin_value,
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_children,
-    _safe_node_name,
-    _safe_node_role,
-    resolve_gridlock_bin,
-)
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
-    _find_x11_window_id,
-    _resize_x11_window,
-)
-from e2e.editor.test_gui_search_and_palette import (  # noqa: E402
-    _activate_search_everywhere_window,
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
 )
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
@@ -51,48 +46,60 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
     _open_menu_dialog,
 )
-
+from e2e.editor.lsp_full_extra_cases import LspFullExtraCasesMixin  # noqa: E402
 from e2e.editor.lsp_full_helpers import (  # noqa: E402, F401
-    LSP_SERVER_BINARIES,
-    detect_lsp_servers,
-    verify_rename_applied,
-    write_lsp_config,
-    format_lsp_report,
-    _find_child_pids_by_name,
-    _write_compile_commands,
-    _xdo,
-    _invoke_menu,
-    _find_editor_tab,
-    _is_editor_tab_selected,
-    _navigate_to_line_dialog,
-    _read_cursor_line_dialog,
-    _execute_palette_command,
-    _open_file_in_editor,
-    _focus_editor_for_tab,
-    _open_command_palette,
     _close_command_palette,
-    _visible_app_popups,
-    _find_completion_popup,
-    _read_completion_popup_items,
-    _find_preview_drawer,
     _collect_node_texts,
-    _find_signature_popup,
-    _find_code_action_popup,
-    _find_hover_tooltip_popup,
-    _find_hierarchy_explorer,
     _DIAG_LOC_RE,
     _DIAG_SEVERITIES,
-    _select_code_diagnostics_panel,
-    _read_code_diagnostics_rows,
+    _execute_palette_command,
+    _find_child_pids_by_name,
+    _find_code_action_popup,
+    _find_completion_popup,
+    _find_editor_tab,
+    _find_hierarchy_explorer,
+    _find_hover_tooltip_popup,
+    _find_preview_drawer,
+    _find_signature_popup,
+    _focus_editor_for_tab,
+    _invoke_menu,
+    _is_editor_tab_selected,
     _live_prereqs,
+    _navigate_to_line_dialog,
+    _open_command_palette,
+    _open_file_in_editor,
+    _read_code_diagnostics_rows,
+    _read_completion_popup_items,
+    _read_cursor_line_dialog,
+    _select_code_diagnostics_panel,
+    _visible_app_popups,
+    _write_compile_commands,
+    _xdo,
+    detect_lsp_servers,
+    format_lsp_report,
+    LSP_SERVER_BINARIES,
+    verify_rename_applied,
+    write_lsp_config,
 )
-from e2e.editor.lsp_full_extra_cases import LspFullExtraCasesMixin  # noqa: E402
+from e2e.editor.test_gui_search_and_palette import (  # noqa: E402
+    _activate_search_everywhere_window,
+)
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_children,
+    _safe_node_name,
+    _safe_node_role,
+    resolve_gridlock_bin,
+)
+
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
-    """Live AT-SPI2 tests for full clangd LSP workflows, format_on_save, optional LSPs, and crash recovery."""
+    """Live AT-SPI2 tests for full clangd LSP workflows, format_on_save, optional
+    LSPs, and crash recovery.
+    """
 
     _prev_qpa: str | None = None
 
@@ -114,7 +121,10 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
             print(f"\n[lsp_full] Coverage Summary:\n{format_lsp_report(cls._rows)}\n", flush=True)
 
     def test_01_completion_signature_definition_header_switch_code_actions_and_hierarchy(self) -> None:
-        """Verify clangd symbols, Switch Header/Source, F12 Go to Definition, Call/Type Hierarchy, Autocomplete, Signature Help, and Quick Fix Code Action."""
+        """Verify clangd symbols, Switch Header/Source, F12 Go to Definition,
+        Call/Type Hierarchy, Autocomplete, Signature Help, and Quick Fix Code
+        Action.
+        """
         servers = detect_lsp_servers()
         if not servers["clangd"]:
             self.skipTest("clangd binary not installed on host")
@@ -243,12 +253,16 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                     }
                 )
 
-                # 3. Go to Definition (F12 action) from call site line 19 -> definition line 8
-                # Invoke via Edit -> Go to Definition (the F12 QAction) rather than raw XTest F12
-                # to avoid colliding with KDE Plasma's Show Desktop (Ctrl+F12) global shortcut.
+                # 3. Go to Definition (F12 action) from call site line 19 ->
+                # definition line 8
+                # Invoke via Edit -> Go to Definition (the F12 QAction) rather
+                # than raw XTest F12
+                # to avoid colliding with KDE Plasma's Show Desktop (Ctrl+F12)
+                # global shortcut.
                 _navigate_to_line_dialog(sess, 19)
                 self.assertEqual(_read_cursor_line_dialog(sess), 19)
-                # Re-confirm line 19 with OK so MainWindow calls srcView->setFocus() with caret at col 0.
+                # Re-confirm line 19 with OK so MainWindow calls
+                # srcView->setFocus() with caret at col 0.
                 _navigate_to_line_dialog(sess, 19)
                 _xdo("windowactivate", wid)
                 time.sleep(0.1)
@@ -332,7 +346,8 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                     }
                 )
 
-                # 6. Autocomplete: verify min_chars=5 gating, preview_mode="always" drawer, and strict acceptance
+                # 6. Autocomplete: verify min_chars=5 gating,
+                # preview_mode="always" drawer, and strict acceptance
                 _focus_editor_for_tab(sess, wid, src.name)
                 _xdo("mousemove", "--window", wid, "500", "40")
                 _xdo("key", "ctrl+End")
@@ -340,7 +355,8 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                 _xdo("key", "Home")
                 _xdo("key", "Return")
                 _xdo("key", "Up")
-                # 6a. Below min_chars=5 ('hel' = 3 chars): popup must NOT auto-open
+                # 6a. Below min_chars=5 ('hel' = 3 chars): popup must NOT
+                # auto-open
                 _xdo("type", "--delay", "20", "    int y = hel")
                 time.sleep(0.6)
                 early_popup = _find_completion_popup(sess.app, sess.frame)
@@ -348,7 +364,8 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                     early_popup,
                     "LSP completion popup auto-opened after 3 chars ('hel') despite [editor.completion] min_chars=5",
                 )
-                # 6b. Cross min_chars=5 ('helper_' = 7 chars): popup MUST auto-open with helper_lsp_unique_token
+                # 6b. Cross min_chars=5 ('helper_' = 7 chars): popup MUST
+                # auto-open with helper_lsp_unique_token
                 _xdo("type", "--delay", "20", "per_")
                 comp_popup = wait_for(
                     lambda: (
@@ -366,7 +383,8 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                     any("helper_lsp_unique_token" in item for item in comp_items),
                     f"Completion popup missing 'helper_lsp_unique_token': {comp_items}",
                 )
-                # 6c. preview_mode="always" MUST show LspCompletionPreviewDrawer without hovering
+                # 6c. preview_mode="always" MUST show
+                # LspCompletionPreviewDrawer without hovering
                 drawer_always = wait_for(
                     lambda: _find_preview_drawer(sess.app, sess.frame, comp_popup),
                     timeout=3.0,
@@ -395,7 +413,8 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                     }
                 )
 
-                # 7. Signature Help: open '(' on multi-arg compute_lsp_sum( and assert parameter labels render
+                # 7. Signature Help: open '(' on multi-arg compute_lsp_sum( and
+                # assert parameter labels render
                 _focus_editor_for_tab(sess, wid, src.name)
                 _xdo("key", "End")
                 _xdo("key", "Return")
@@ -434,7 +453,8 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                     }
                 )
 
-                # 8. LSP Code Action Quick Fix: verify Code Diagnostics table rows > 0 and apply quick fix to disk
+                # 8. LSP Code Action Quick Fix: verify Code Diagnostics table
+                # rows > 0 and apply quick fix to disk
                 _open_file_in_editor(sess, qf_src)
                 diag_tree = _select_code_diagnostics_panel(sess.frame)
                 qf_diag_rows, qf_diag_cells = wait_for(
@@ -498,7 +518,9 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                 )
 
     def test_02_lsp_rename_symbol_and_format_on_save(self) -> None:
-        """Verify LSP Rename Symbol updates all occurrences and format_on_save formats unformatted C on disk."""
+        """Verify LSP Rename Symbol updates all occurrences and format_on_save
+        formats unformatted C on disk.
+        """
         servers = detect_lsp_servers()
         if not servers["clangd"]:
             self.skipTest("clangd binary not installed on host")
@@ -559,7 +581,8 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                     _xdo("key", "Right")
                 time.sleep(0.15)
 
-                # Open Refactor -> [LSP] Rename Symbol... via non-blocking modal dialog helper
+                # Open Refactor -> [LSP] Rename Symbol... via non-blocking
+                # modal dialog helper
                 rename_dlg, helper = _open_menu_dialog(
                     sess.app,
                     sess.frame,
@@ -610,6 +633,8 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                             description="Rename preview dialog closed",
                         )
                     except TimeoutError:
+                        # Best-effort wait; caller validates final state
+                        # explicitly.
                         pass
                 finally:
                     _finish_helper(helper)
@@ -629,7 +654,8 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                     }
                 )
 
-                # 2. Verify min_chars=2 auto-triggers at 3 chars AND preview_mode="hover_only" keeps drawer hidden
+                # 2. Verify min_chars=2 auto-triggers at 3 chars AND
+                # preview_mode="hover_only" keeps drawer hidden
                 _focus_editor_for_tab(sess, wid, rename_file.name)
                 _xdo("mousemove", "--window", wid, "500", "40")
                 _xdo("key", "ctrl+End")
@@ -672,7 +698,8 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                     }
                 )
 
-                # 3. format_on_save=true strictly on Ctrl+S alone (no Edit -> Format Document fallback)
+                # 3. format_on_save=true strictly on Ctrl+S alone (no Edit ->
+                # Format Document fallback)
                 _open_file_in_editor(sess, fmt_file)
                 time.sleep(0.4)
                 _focus_editor_for_tab(sess, wid, fmt_file.name)
@@ -700,6 +727,7 @@ class TestGuiLspFullLive(LspFullExtraCasesMixin, unittest.TestCase):
                         "status": "PASS",
                     }
                 )
+
 
 if __name__ == "__main__":
     unittest.main()

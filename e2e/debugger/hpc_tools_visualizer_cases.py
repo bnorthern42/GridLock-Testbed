@@ -1,15 +1,17 @@
-"""Additional live test case mixin for e2e/debugger/test_gui_hpc_tools_and_patching.py."""
+"""Additional live test case mixin for
+e2e/debugger/test_gui_hpc_tools_and_patching.py.
+"""
 
 from __future__ import annotations
 
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -17,10 +19,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -28,31 +30,33 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
+from e2e.debugger.hpc_tools_helpers import (  # noqa: E402
+    _call_stack_non_empty,
+    _click_dialog_button_async,
+    _complete_save_dialog_to_path,
+    _dismiss_dialog,
+    _find_visible_dialogs,
+    _finish_helper,
+    _read_node_text,
+    _safe_role_name,
+    _stop_if_active,
+    _trigger_menu_subprocess,
+    parse_array_plot_stats,
+    parse_struct_layout_summary,
+)
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
 )
 
-from e2e.debugger.hpc_tools_helpers import (  # noqa: E402
-    _safe_role_name,
-    _read_node_text,
-    parse_array_plot_stats,
-    parse_struct_layout_summary,
-    _call_stack_non_empty,
-    _stop_if_active,
-    _trigger_menu_subprocess,
-    _click_dialog_button_async,
-    _complete_save_dialog_to_path,
-    _finish_helper,
-    _find_visible_dialogs,
-    _dismiss_dialog,
-)
 
 class HpcToolsVisualizerCasesMixin:
     """Additional live test cases mixed into TestGuiHpcToolsAndPatchingLive."""
 
     def test_live_visualizers_plotter_pointer_graph_struct_layout_and_xref(self) -> None:
-        """Exercise Array Plotter (plot+CSV), Pointer Graph, Struct Layout padding/cache-lines, and Xref Inspector live."""
+        """Exercise Array Plotter (plot+CSV), Pointer Graph, Struct Layout
+        padding/cache-lines, and Xref Inspector live.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         src_c17_bin = REPO_ROOT / "build" / "bin" / "c17_demo"
@@ -92,7 +96,8 @@ class HpcToolsVisualizerCasesMixin:
                         if rank_spin is not None:
                             set_spin_value(rank_spin, 1)
 
-                        # Break on main, run, then advance to main.c:65 where wave_curr[64] and state (WatchTarget) are populated
+                        # Break on main, run, then advance to main.c:65 where
+                        # wave_curr[64] and state (WatchTarget) are populated
                         bp_panel = find_first(session.frame, role="panel", name="Breakpoints", max_depth=3)
                         bp_edit = find_first(bp_panel, role="text", name="Function breakpoint symbol", max_depth=6)
                         bp_add = find_first(bp_panel, role="button", name="+ Add", max_depth=6)
@@ -125,7 +130,10 @@ class HpcToolsVisualizerCasesMixin:
                             description="c17_demo stopped at main.c:64 (after wave step 1)",
                         )
 
-                        def _open_tools_dialog(menu_item: str, title_substr: str) -> tuple[Any, subprocess.Popen[str]]:
+                        def _open_tools_dialog(
+                            menu_item: str,
+                            title_substr: str,
+                        ) -> tuple[Any, subprocess.Popen[str]]:
                             helper = _trigger_menu_subprocess(session.pid or 0, "Tools", menu_item)
                             dlg = wait_for(
                                 lambda: next(
@@ -171,7 +179,8 @@ class HpcToolsVisualizerCasesMixin:
                             )
                             self.assertGreater(plot_stats["l2"], 0.5)
 
-                            # Assert non-empty canvas geometry inside ArrayPlotDialog
+                            # Assert non-empty canvas geometry inside
+                            # ArrayPlotDialog
                             canvas_area = 0
                             for cand in find_all(plot_dlg, max_depth=6):
                                 if _safe_role_name(cand) in ("panel", "filler", "layered pane") and "showing" in get_state_names(cand):
@@ -183,7 +192,8 @@ class HpcToolsVisualizerCasesMixin:
                                         continue
                             self.assertGreater(canvas_area, 0, "ArrayPlotDialog canvas has zero/collapsed geometry")
 
-                            # Toggle Tensor Table briefly to verify decoded cell values, then back to Chart
+                            # Toggle Tensor Table briefly to verify decoded
+                            # cell values, then back to Chart
                             tbl_btn = find_first(plot_dlg, name="Tensor Table", max_depth=8)
                             chart_btn = find_first(plot_dlg, name="Chart", max_depth=8)
                             if tbl_btn is not None and chart_btn is not None:
@@ -200,7 +210,8 @@ class HpcToolsVisualizerCasesMixin:
                                 invoke_action(chart_btn, "Press")
                                 time.sleep(0.15)
 
-                            # Verify Actions / Export menu button exists and trigger Export CSV into tmp_path
+                            # Verify Actions / Export menu button exists and
+                            # trigger Export CSV into tmp_path
                             actions_menu_btn = find_first(
                                 plot_dlg, role="push button menu", name="Actions / Export", max_depth=8
                             )
@@ -269,7 +280,8 @@ class HpcToolsVisualizerCasesMixin:
                                     invoke_action(aux_b, "Press")
                                     time.sleep(0.2)
 
-                            # Verify Export menu button exists and trigger Export PNG... to verify rendered graph
+                            # Verify Export menu button exists and trigger
+                            # Export PNG... to verify rendered graph
                             pg_export_menu_btn = find_first(
                                 pg_dlg, role="push button menu", name="Export", max_depth=8
                             )
@@ -320,9 +332,12 @@ class HpcToolsVisualizerCasesMixin:
                                         f"Expected rendered pointer graph node card in PNG, got flat image ({distinct_colors} colors)",
                                     )
                             except ImportError:
+                                # Optional dependency absent; skip optional
+                                # assertion path.
                                 pass
 
-                            # Verify Clear enables Undo Clear (proving non-empty node graph) and Undo Clear restores it
+                            # Verify Clear enables Undo Clear (proving
+                            # non-empty node graph) and Undo Clear restores it
                             clear_btn = find_first(pg_dlg, role="button", name="Clear", max_depth=8)
                             undo_btn = find_first(pg_dlg, role="button", name="Undo Clear", max_depth=8)
                             self.assertIsNotNone(clear_btn)

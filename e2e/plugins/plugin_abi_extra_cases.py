@@ -1,4 +1,6 @@
-"""Additional live test case mixin for e2e/plugins/test_gui_plugin_abi_and_lockfile.py."""
+"""Additional live test case mixin for
+e2e/plugins/test_gui_plugin_abi_and_lockfile.py.
+"""
 
 from __future__ import annotations
 
@@ -7,11 +9,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -19,49 +21,48 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     wait_for,
-)
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    _safe_node_role,
 )
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
     _dismiss_dialogs,
     _finish_helper,
 )
-
 from e2e.plugins.plugin_abi_fixtures import (  # noqa: E402
-    verify_lockfile_entry,
-    format_plugin_abi_report,
     _compile_ctor_sentinel_probe,
-    parse_lockfile_entries,
-    tamper_lockfile_sha256,
-    write_raw_lua_plugin_fixture,
-    create_local_c99_git_plugin_repo,
+    _compile_gnu_unique_probe_so,
     _copy_plugin_so,
     _find_gridlock_include_dir,
-    _compile_gnu_unique_probe_so,
+    create_local_c99_git_plugin_repo,
+    format_plugin_abi_report,
+    parse_lockfile_entries,
+    tamper_lockfile_sha256,
+    verify_lockfile_entry,
+    write_raw_lua_plugin_fixture,
 )
 from e2e.plugins.plugin_abi_ui_helpers import (  # noqa: E402
-    _select_preferences_plugins_page,
-    _collect_plugins_table_texts,
-    _toggle_plugin_global_checkbox_via_ui,
     _click_dialog_button,
+    _collect_plugins_table_texts,
     _install_from_git_tab_via_ui,
+    _select_preferences_plugins_page,
+    _toggle_plugin_global_checkbox_via_ui,
 )
+from e2e.pyatspi_smoke import _safe_node_name, _safe_node_role  # noqa: E402
+
 
 class PluginAbiExtraCasesMixin:
     """Additional live test cases mixed into PluginAbiAndLockfileLiveTests."""
 
     def test_05_world_writable_and_symlink_plugin_rejection(self) -> None:
-        """Verify chmod 0777 plugin files/dirs and escaping symlinks are rejected before dlopen, while clean 0755 loads."""
+        """Verify chmod 0777 plugin files/dirs and escaping symlinks are rejected
+        before dlopen, while clean 0755 loads.
+        """
         rows: list[dict[str, Any]] = []
         with tempfile.TemporaryDirectory(prefix="gl_plug_fs_sec_") as td:
             root = Path(td)
@@ -69,7 +70,8 @@ class PluginAbiExtraCasesMixin:
             ws_dir.mkdir(parents=True, exist_ok=True)
             (ws_dir / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
 
-            # Sub-case A: Positive control (0755 dir + 0755 valid ABI v2.1 probe MUST load and fire ctor).
+            # Sub-case A: Positive control (0755 dir + 0755 valid ABI v2.1
+            # probe MUST load and fire ctor).
             cfg_ok = root / "cfg_ok"
             plug_ok = cfg_ok / "plugins"
             plug_ok.mkdir(parents=True, exist_ok=True)
@@ -96,7 +98,8 @@ class PluginAbiExtraCasesMixin:
                 _assert_frame_responsive(session.frame)
             rows.append({"check": "clean_0755_control", "details": "0755 valid v2.1 loaded cleanly", "status": "PASS"})
 
-            # Sub-case B: World-writable plugin binary (chmod 0777 on .so inside 0755 plugin dir).
+            # Sub-case B: World-writable plugin binary (chmod 0777 on .so
+            # inside 0755 plugin dir).
             cfg_ww_file = root / "cfg_ww_file"
             plug_ww_file = cfg_ww_file / "plugins"
             plug_ww_file.mkdir(parents=True, exist_ok=True)
@@ -148,7 +151,8 @@ class PluginAbiExtraCasesMixin:
                 }
             )
 
-            # Sub-case C: World-writable plugin directory (chmod 0777 on plugins/ holding 0755 .so).
+            # Sub-case C: World-writable plugin directory (chmod 0777 on
+            # plugins/ holding 0755 .so).
             cfg_ww_dir = root / "cfg_ww_dir"
             plug_ww_dir = cfg_ww_dir / "plugins"
             plug_ww_dir.mkdir(parents=True, exist_ok=True)
@@ -194,7 +198,8 @@ class PluginAbiExtraCasesMixin:
                 }
             )
 
-            # Sub-case D: Symlink escape outside plugin root (strictly inside TemporaryDirectory).
+            # Sub-case D: Symlink escape outside plugin root (strictly inside
+            # TemporaryDirectory).
             cfg_sym = root / "cfg_sym"
             plug_sym = cfg_sym / "plugins"
             plug_sym.mkdir(parents=True, exist_ok=True)
@@ -250,7 +255,10 @@ class PluginAbiExtraCasesMixin:
             print("\n" + format_plugin_abi_report(rows))
 
     def test_06_installer_raw_lua_and_git_c99_lockfile_hot_reload_and_gnu_unique(self) -> None:
-        """Install raw .lua and local file:// Git C99 plugins via PluginSettingsPage, verify lockfile, hot-reload shutdown, and STB_GNU_UNIQUE banner."""
+        """Install raw .lua and local file:// Git C99 plugins via
+        PluginSettingsPage, verify lockfile, hot-reload shutdown, and
+        STB_GNU_UNIQUE banner.
+        """
         inc_dir = _find_gridlock_include_dir(self.gridlock_root)
         if inc_dir is None:
             self.skipTest(f"GridLock include/gridlock/plugin_api.h not found under {self.gridlock_root}")
@@ -290,7 +298,8 @@ class PluginAbiExtraCasesMixin:
 
                     dialog, helper = _select_preferences_plugins_page(session)
                     try:
-                        # 1. Install local file:// Git C99 plugin via PluginSettingsPage -> Install from Git.
+                        # 1. Install local file:// Git C99 plugin via
+                        # PluginSettingsPage -> Install from Git.
                         _install_from_git_tab_via_ui(dialog, f"file://{c99_repo.resolve()}", git_ref="main")
                         wait_for(
                             lambda: installed_c99.is_file()
@@ -323,7 +332,8 @@ class PluginAbiExtraCasesMixin:
                             }
                         )
 
-                        # 2. Install disposable raw .lua plugin via PluginSettingsPage -> Install from Git.
+                        # 2. Install disposable raw .lua plugin via
+                        # PluginSettingsPage -> Install from Git.
                         _install_from_git_tab_via_ui(dialog, f"file://{raw_lua_src.resolve()}", git_ref="")
                         wait_for(
                             lambda: installed_lua.is_file()
@@ -352,7 +362,8 @@ class PluginAbiExtraCasesMixin:
                             }
                         )
 
-                        # 3. Hot-reload without restarting GridLock and verify plugin INIT + SHUTDOWN hooks run.
+                        # 3. Hot-reload without restarting GridLock and verify
+                        # plugin INIT + SHUTDOWN hooks run.
                         inst_tab = find_first(dialog, role="page tab", name="Installed", max_depth=14)
                         self.assertIsNotNone(inst_tab, "Missing 'Installed' tab in Preferences -> Plugins")
                         invoke_action(inst_tab)
@@ -372,8 +383,10 @@ class PluginAbiExtraCasesMixin:
                         _dismiss_dialogs(session.app, session.frame)
                         _finish_helper(helper)
 
-                    # Trigger second hot-reload (via Tools -> Plugins -> Reload Plugins if exposed, else Reload / Recompile)
-                    # and assert shutdown() runs in-place while GridLock keeps the exact same PID.
+                    # Trigger second hot-reload (via Tools -> Plugins -> Reload
+                    # Plugins if exposed, else Reload / Recompile)
+                    # and assert shutdown() runs in-place while GridLock keeps
+                    # the exact same PID.
                     mb = find_first(session.frame, role="menu bar", max_depth=3)
                     tools_menu = find_first(mb, role="menu item", name="Tools", max_depth=2) if mb else None
                     reload_plugins_item = (
@@ -442,7 +455,8 @@ class PluginAbiExtraCasesMixin:
                         _assert_frame_responsive(session.frame)
                         dialog, helper = _select_preferences_plugins_page(session)
                         try:
-                            # Stage a toggle + Apply so the restart banner ("Hot-Reload Now") becomes visible.
+                            # Stage a toggle + Apply so the restart banner
+                            # ("Hot-Reload Now") becomes visible.
                             self.assertTrue(
                                 _toggle_plugin_global_checkbox_via_ui(dialog, pid=session.pid),
                                 "Failed to toggle STB_GNU_UNIQUE plugin checkbox to trigger restart banner",
@@ -500,7 +514,9 @@ class PluginAbiExtraCasesMixin:
                 os.environ["GRIDLOCK_INCLUDE_DIR"] = prev_inc
 
     def test_07_lockfile_sha256_tamper_rejected_or_warned_on_load(self) -> None:
-        """Tamper binary_sha256 in plugins-lock.toml and assert GridLock rejects or warns cleanly on load."""
+        """Tamper binary_sha256 in plugins-lock.toml and assert GridLock rejects
+        or warns cleanly on load.
+        """
         inc_dir = _find_gridlock_include_dir(self.gridlock_root)
         if inc_dir is None:
             self.skipTest(f"GridLock include/gridlock/plugin_api.h not found under {self.gridlock_root}")
@@ -530,7 +546,8 @@ class PluginAbiExtraCasesMixin:
                 lockfile_path = cfg_dir / "plugins-lock.toml"
                 installed_so = cfg_dir / "plugins" / "libe2e_lockcheck_c99.so"
 
-                # Phase A: Install cleanly via PluginSettingsPage so GridLock generates authentic plugins-lock.toml.
+                # Phase A: Install cleanly via PluginSettingsPage so GridLock
+                # generates authentic plugins-lock.toml.
                 with GridLockSession(
                     gridlock_bin=self.gridlock_bin,
                     workspace=ws_dir,
@@ -554,11 +571,13 @@ class PluginAbiExtraCasesMixin:
                         _dismiss_dialogs(session.app, session.frame)
                         _finish_helper(helper)
 
-                # Phase B: Tamper binary_sha256 in plugins-lock.toml and clear lifecycle log.
+                # Phase B: Tamper binary_sha256 in plugins-lock.toml and clear
+                # lifecycle log.
                 tamper_lockfile_sha256(lockfile_path, installed_so.name, fake_sha256="0" * 64)
                 c99_log.unlink(missing_ok=True)
 
-                # Phase C: Relaunch and assert GridLock rejects OR warns cleanly on load.
+                # Phase C: Relaunch and assert GridLock rejects OR warns
+                # cleanly on load.
                 with GridLockSession(
                     gridlock_bin=self.gridlock_bin,
                     workspace=ws_dir,

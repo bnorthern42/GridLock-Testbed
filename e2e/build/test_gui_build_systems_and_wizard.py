@@ -23,15 +23,60 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.build.build_wizard_helpers import (  # noqa: E402, F401
+    _assert_zero_orphan_pids,
+    _find_build_dock_cancel_btn,
+    _find_build_dock_raw_log,
+    _find_build_dock_status_label,
+    _find_build_profile_combo,
+    _get_x11_window_size,
+    _invoke_menu_item,
+    _list_x11_window_ids,
+    _live_prereqs,
+    _read_combo_selected_text,
+    _read_node_text,
+    _select_build_profile,
+    _wait_build_settled,
+    _write_args_probe_binary,
+    detect_build_tools,
+    expected_profile_flag_tokens,
+    format_build_wizard_report,
+    PROFILE_FLAG_TOKENS,
+    PROFILE_ORDER,
+    write_cmake_project,
+    write_meson_project,
+    write_single_file_c_and_asm,
+)
+from e2e.build.test_gui_make_autotools import (  # noqa: E402
+    _select_build_bottom_tab,
+)
+from e2e.chrome.test_gui_all_dialogs import (  # noqa: E402
+    _finish_helper,
+    _trigger_menu_subprocess,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
     wait_for,
+)
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
+)
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+    _snapshot_child_pids,
+    detect_child_orphans,
+)
+from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
+    _stop_session_if_active,
+)
+from e2e.plugins.test_gui_workspace_trust import (  # noqa: E402
+    write_trust_config,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_children,
@@ -39,50 +84,16 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
-from e2e.chrome.test_gui_all_dialogs import (  # noqa: E402
-    _finish_helper,
-    _trigger_menu_subprocess,
-)
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.debugger.test_gui_hpc_execution import _stop_session_if_active  # noqa: E402
-from e2e.build.test_gui_make_autotools import _select_build_bottom_tab  # noqa: E402
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _assert_frame_responsive,
-    _snapshot_child_pids,
-    detect_child_orphans,
-)
-from e2e.plugins.test_gui_workspace_trust import write_trust_config  # noqa: E402
 
-from e2e.build.build_wizard_helpers import (  # noqa: E402, F401
-    PROFILE_FLAG_TOKENS,
-    PROFILE_ORDER,
-    detect_build_tools,
-    expected_profile_flag_tokens,
-    write_meson_project,
-    write_cmake_project,
-    write_single_file_c_and_asm,
-    format_build_wizard_report,
-    _write_args_probe_binary,
-    _invoke_menu_item,
-    _read_node_text,
-    _find_build_dock_raw_log,
-    _find_build_dock_status_label,
-    _find_build_dock_cancel_btn,
-    _wait_build_settled,
-    _find_build_profile_combo,
-    _read_combo_selected_text,
-    _select_build_profile,
-    _list_x11_window_ids,
-    _get_x11_window_size,
-    _assert_zero_orphan_pids,
-    _live_prereqs,
-)
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
-    """Live pyatspi E2E tests for Meson, CMake, single-file C/ASM, Build Profiles, ProjectWizard, and Launch Popover."""
+    """Live pyatspi E2E tests for Meson, CMake, single-file C/ASM, Build Profiles,
+    ProjectWizard, and Launch Popover.
+    """
 
     gridlock_bin: str = ""
     _prev_qpa: str | None = None
@@ -108,7 +119,9 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
             print(f"\n[build_wizard] Coverage Summary:\n{format_build_wizard_report(cls._rows)}\n", flush=True)
 
     def test_01_meson_build_clean_and_reconfigure(self) -> None:
-        """Build, clean, reconfigure (Release), and rebuild a disposable Meson project in tempfile.TemporaryDirectory."""
+        """Build, clean, reconfigure (Release), and rebuild a disposable Meson
+        project in tempfile.TemporaryDirectory.
+        """
         tools = detect_build_tools()
         missing = [t for t in ("meson", "ninja", "gcc") if not tools[t]]
         if missing:
@@ -163,7 +176,8 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                     )
                     self.assertFalse(exe_path.exists(), f"Meson executable should be removed after Clean: {exe_path}")
 
-                    # 3. Switch Build Profile -> Release & Reconfigure Build Directory
+                    # 3. Switch Build Profile -> Release & Reconfigure Build
+                    # Directory
                     _select_build_profile(session.frame, "Release")
                     _invoke_menu_item(session.frame, "Tools", "Reconfigure Build Directory")
                     _wait_build_settled(
@@ -197,7 +211,9 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
         )
 
     def test_02_cmake_clean_rebuild_and_reconfigure(self) -> None:
-        """Build, Clean Target, Rebuild Target, and Reconfigure Build Directory on a disposable CMake project."""
+        """Build, Clean Target, Rebuild Target, and Reconfigure Build Directory on
+        a disposable CMake project.
+        """
         tools = detect_build_tools()
         missing = [t for t in ("cmake", "gcc") if not tools[t]]
         if missing:
@@ -263,7 +279,8 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                     )
                     self.assertTrue(exe_path.is_file() and os.access(exe_path, os.X_OK))
 
-                    # 4. Switch Build Profile -> Release & Reconfigure Build Directory
+                    # 4. Switch Build Profile -> Release & Reconfigure Build
+                    # Directory
                     _select_build_profile(session.frame, "Release")
                     _invoke_menu_item(session.frame, "Tools", "Reconfigure Build Directory")
                     _wait_build_settled(
@@ -288,7 +305,9 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
         )
 
     def test_03_standalone_single_file_c_and_asm_builds(self) -> None:
-        """Compile standalone single-file .c and _start .s (-nostartfiles) sources cleanly in temp dir."""
+        """Compile standalone single-file .c and _start .s (-nostartfiles) sources
+        cleanly in temp dir.
+        """
         tools = detect_build_tools()
         if not tools["gcc"]:
             self.skipTest("No C compiler/assembler (gcc/cc/clang) available on PATH")
@@ -326,7 +345,8 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                     out_c = subprocess.run([str(c_bin)], capture_output=True, text=True, shell=False, check=True, timeout=5.0)
                     self.assertIn("solo_c ok", out_c.stdout)
 
-                # Part B: Standalone .s (_start -> -nostartfiles) build via positional target arg
+                # Part B: Standalone .s (_start -> -nostartfiles) build via
+                # positional target arg
                 asm_bin = ws_dir / "solo_asm"
                 with GridLockSession(
                     gridlock_bin=self.gridlock_bin,
@@ -361,7 +381,9 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
         )
 
     def test_04_build_profiles_compiler_flags(self) -> None:
-        """Switch Build Profiles (Debug, Release, Sanitizers, FP-Trap) and verify raw build output flags."""
+        """Switch Build Profiles (Debug, Release, Sanitizers, FP-Trap) and verify
+        raw build output flags.
+        """
         tools = detect_build_tools()
         if not tools["gcc"]:
             self.skipTest("No C compiler available on PATH")
@@ -398,8 +420,10 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                         _select_build_profile(session.frame, profile)
                         _invoke_menu_item(session.frame, "Tools", "Build Target")
                         want_tokens = expected_profile_flag_tokens(profile)
-                        # Sanitizers may fail at link time on hosts without libasan/libubsan installed,
-                        # while still invoking the compiler with the exact sanitizer flags.
+                        # Sanitizers may fail at link time on hosts without
+                        # libasan/libubsan installed,
+                        # while still invoking the compiler with the exact
+                        # sanitizer flags.
                         expect_ok: bool | None = None if profile == "Sanitizers" else True
                         status, log_txt = _wait_build_settled(
                             session.frame,
@@ -427,7 +451,9 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
         )
 
     def test_05_project_wizard_scaffold_and_compile(self) -> None:
-        """Scaffold a real project via File -> New Project... inside temp dir, verify files on disk, and compile it."""
+        """Scaffold a real project via File -> New Project... inside temp dir,
+        verify files on disk, and compile it.
+        """
         tools = detect_build_tools()
         if not tools["cmake"] or not tools["gcc"]:
             self.skipTest("cmake and a C/C++ compiler are required to compile scaffolded ProjectWizard project")
@@ -470,7 +496,8 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                             description="New Project wizard dialog opened",
                         )
 
-                        # Identify Project Name (initial 'mpi_app'), Base Location, and Target Directory edits.
+                        # Identify Project Name (initial 'mpi_app'), Base
+                        # Location, and Target Directory edits.
                         edits = find_all(wiz_dlg, role="text", max_depth=14)
                         name_edit = next((e for e in edits if _read_node_text(e).strip() == "mpi_app"), None)
                         self.assertIsNotNone(name_edit, "ProjectWizard Project Name QLineEdit ('mpi_app') not found")
@@ -516,7 +543,8 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                         src_file = expected_proj_dir / "src" / "main.c"
                     self.assertTrue(src_file.is_file(), f"Scaffolded primary source file missing under {expected_proj_dir / 'src'}")
 
-                    # Compile the scaffolded project directly via GridLock's Tools -> Build Target!
+                    # Compile the scaffolded project directly via GridLock's
+                    # Tools -> Build Target!
                     _invoke_menu_item(session.frame, "Tools", "Build Target")
                     _select_build_bottom_tab(session.frame, timeout=6.0)
                     _wait_build_settled(
@@ -544,7 +572,9 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
         )
 
     def test_06_toolbar_launch_options_popover_args_cwd_and_stop_at_main(self) -> None:
-        """Configure --args, CWD, and Stop at main() via #toolbarLaunchOptionsBtn ('Config') and verify runtime delivery."""
+        """Configure --args, CWD, and Stop at main() via #toolbarLaunchOptionsBtn
+        ('Config') and verify runtime delivery.
+        """
         tools = detect_build_tools()
         if not tools["gcc"] or not shutil.which("gdb"):
             self.skipTest("gcc and gdb are required for Launch Options popover live execution test")
@@ -580,7 +610,9 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                     _assert_frame_responsive(session.frame)
                     assert session.pid is not None
                     try:
-                        # 1. Activate main window and open #toolbarLaunchOptionsBtn ('Config') via WINDOW_COORDS click.
+                        # 1. Activate main window and open
+                        # #toolbarLaunchOptionsBtn ('Config') via WINDOW_COORDS
+                        # click.
                         wids_before = _list_x11_window_ids(xdotool, session.pid)
                         self.assertTrue(wids_before, "No X11 window found for GridLock PID")
                         main_wid = sorted(wids_before)[0]
@@ -611,8 +643,10 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                         self.assertGreaterEqual(pop_w, 240, f"Unexpectedly narrow Launch Options popover: {pop_w}x{pop_h}")
                         self.assertGreaterEqual(pop_h, 110, f"Unexpectedly short Launch Options popover: {pop_w}x{pop_h}")
 
-                        # 2. Populate Row 1 (Program Arguments --args) and Row 2 (Working Directory);
-                        # Row 3 (Stop at main()) is checked by default and exercised during Debug -> Run Target below.
+                        # 2. Populate Row 1 (Program Arguments --args) and Row
+                        # 2 (Working Directory);
+                        # Row 3 (Stop at main()) is checked by default and
+                        # exercised during Debug -> Run Target below.
                         field_x = str(int(pop_w * 0.65))
                         args_y = str(int(pop_h * 0.14))
                         cwd_y = str(int(pop_h * 0.34))
@@ -647,7 +681,8 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                         )
                         time.sleep(0.1)
 
-                        # Dismiss popover with Escape -> fires QMenu::aboutToHide -> persistLaunchOpts().
+                        # Dismiss popover with Escape -> fires
+                        # QMenu::aboutToHide -> persistLaunchOpts().
                         subprocess.run([xdotool, "key", "Escape"], shell=False, check=False, timeout=4.0)
                         wait_for(
                             lambda: pop_wid not in _list_x11_window_ids(xdotool, session.pid),
@@ -656,7 +691,8 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                             description="Toolbar Launch Options popover closed",
                         )
 
-                        # 3. Verify persistence in <ws>/.gridlock/settings.toml (camelCase project keys).
+                        # 3. Verify persistence in <ws>/.gridlock/settings.toml
+                        # (camelCase project keys).
                         settings_path = ws_dir / ".gridlock" / "settings.toml"
                         wait_for(
                             lambda: settings_path.is_file()
@@ -677,7 +713,8 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                         self.assertIn("gridlock_popover_token", saved_args)
                         self.assertEqual(Path(saved_wd).resolve(), custom_cwd.resolve())
 
-                        # 4. Launch with Run Target (zero user breakpoints) -> verify Stop at main() pauses before file write!
+                        # 4. Launch with Run Target (zero user breakpoints) ->
+                        # verify Stop at main() pauses before file write!
                         _invoke_menu_item(session.frame, "Debug", "Run Target")
                         wait_for(
                             lambda: (
@@ -689,14 +726,16 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                             interval=0.15,
                             description="Debugger paused at main() via Stop at main()",
                         )
-                        # Give stop event a brief beat to settle and confirm program has not run past main() yet.
+                        # Give stop event a brief beat to settle and confirm
+                        # program has not run past main() yet.
                         time.sleep(0.35)
                         self.assertFalse(
                             out_file.exists(),
                             "args_probe_out.txt already existed while supposedly stopped at main()",
                         )
 
-                        # 5. Continue execution to completion via Debug -> Continue -> assert exact --args and CWD delivered!
+                        # 5. Continue execution to completion via Debug ->
+                        # Continue -> assert exact --args and CWD delivered!
                         _invoke_menu_item(session.frame, "Debug", "Continue")
 
                         wait_for(
@@ -712,14 +751,18 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                         self.assertEqual(got_args, ["--alpha", "42", "--beta", "gridlock_popover_token"])
                         _assert_frame_responsive(session.frame)
                     finally:
-                        # Cleanly terminate any active debug session and allow MainWindow/GdbRankCoordinator
-                        # destructors to reap rank GDB processes before GridLockSession.__exit__.
+                        # Cleanly terminate any active debug session and allow
+                        # MainWindow/GdbRankCoordinator
+                        # destructors to reap rank GDB processes before
+                        # GridLockSession.__exit__.
                         _stop_session_if_active(session.frame)
                         try:
                             _invoke_menu_item(session.frame, "File", "Exit")
                             if session.proc is not None:
                                 session.proc.wait(timeout=6.0)
-                        except Exception:
+                        except (OSError, subprocess.SubprocessError):
+                            # Best-effort process cleanup; ignore exit/timeout
+                            # race.
                             pass
         finally:
             _assert_zero_orphan_pids(before_pids, "test_06_toolbar_launch_options_popover_args_cwd_and_stop_at_main")
@@ -731,6 +774,7 @@ class TestGuiBuildSystemsAndWizardLive(unittest.TestCase):
                 "status": "PASS",
             }
         )
+
 
 if __name__ == "__main__":
     unittest.main()

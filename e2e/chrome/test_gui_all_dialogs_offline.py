@@ -68,7 +68,9 @@ class _MockNode:
 
 
 class TestGuiAllDialogsOffline(unittest.TestCase):
-    """Validates dialog widget auditing, safe dismiss-button selection, and coverage table formatting."""
+    """Validates dialog widget auditing, safe dismiss-button selection, and
+    coverage table formatting.
+    """
 
     def test_count_interactive_controls_counts_all_six_roles(self) -> None:
         dlg = _MockNode(

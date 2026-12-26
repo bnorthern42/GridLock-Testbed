@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+
 _HARNESS_DIR = Path(__file__).resolve().parent
 _SPEC = importlib.util.spec_from_file_location(
     "gridlock_atspi_selectors", _HARNESS_DIR / "selectors.py"
@@ -32,7 +33,9 @@ def _find_by_object_name(driver: object, object_name: str) -> object:
 
 @pytest.mark.gui_e2e
 def test_main_window_and_core_docks_accessible(gridlock_driver: object) -> None:
-    """Verify GridLock main chrome and core inspector docks are visible in AT-SPI2."""
+    """Verify GridLock main chrome and core inspector docks are visible in
+    AT-SPI2.
+    """
     for chrome_key in ("main_toolbar", "status_bar", "central_editor", "bottom_tabs", "project_explorer"):
         widget = _find_by_object_name(gridlock_driver, MAIN_WINDOW[chrome_key])
         assert widget is not None
@@ -48,7 +51,9 @@ def test_main_window_and_core_docks_accessible(gridlock_driver: object) -> None:
 def test_serial_fixture_run_stop_controls_reachable(
     gridlock_driver: object, testbed_root: Path
 ) -> None:
-    """Verify serial C17 fixture exists and idle Run/Stop toolbar states match expectations."""
+    """Verify serial C17 fixture exists and idle Run/Stop toolbar states match
+    expectations.
+    """
     fixture_src = resolve_fixture_path(testbed_root, "c/c17/main.c")
     assert fixture_src.is_file()
 
@@ -64,7 +69,9 @@ def test_serial_fixture_run_stop_controls_reachable(
 def test_mpi_fixture_server_rack_accessible(
     gridlock_driver: object, testbed_root: Path
 ) -> None:
-    """Verify MPI halo fixture exists and Server Rack / rank spin controls are exposed."""
+    """Verify MPI halo fixture exists and Server Rack / rank spin controls are
+    exposed.
+    """
     fixture_src = resolve_fixture_path(testbed_root, "hpc/c/mpi_halo.c")
     assert fixture_src.is_file()
 
@@ -75,8 +82,12 @@ def test_mpi_fixture_server_rack_accessible(
 
 
 @pytest.mark.gui_e2e
-def test_command_palette_open_filter_and_dismiss(gridlock_driver: object) -> None:
-    """Trigger Search Everywhere / Command Palette via toolbar button, filter, and dismiss."""
+def test_command_palette_open_filter_and_dismiss(
+    gridlock_driver: object,
+) -> None:
+    """Trigger Search Everywhere / Command Palette via toolbar button, filter, and
+    dismiss.
+    """
     from selenium.webdriver.common.keys import Keys
 
     trigger_btn = _find_by_object_name(gridlock_driver, COMMAND_PALETTE["trigger_button"])
@@ -94,7 +105,9 @@ def test_command_palette_open_filter_and_dismiss(gridlock_driver: object) -> Non
 
 @pytest.mark.gui_e2e
 def test_git_dock_accessible_non_destructive(gridlock_driver: object) -> None:
-    """Verify Git status branch label and Git Dock controls are exposed without mutating Git state."""
+    """Verify Git status branch label and Git Dock controls are exposed without
+    mutating Git state.
+    """
     branch_label = _find_by_object_name(gridlock_driver, GIT_DOCK["branch_label"])
     assert branch_label.is_displayed()  # type: ignore[attr-defined]
     assert str(branch_label.text or "").strip() != ""  # type: ignore[attr-defined]

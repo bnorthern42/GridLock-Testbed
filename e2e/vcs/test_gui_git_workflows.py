@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for mutating Git/VCS workflows on disposable temporary repositories."""
+"""Live pyatspi GUI tests for mutating Git/VCS workflows on disposable temporary
+repositories.
+"""
 
 from __future__ import annotations
 
@@ -19,20 +21,42 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
     set_text,
     wait_for,
 )
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+    _dismiss_dialogs,
+    _finish_helper,
+)
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_children,
     _safe_node_name,
     _safe_node_role,
     resolve_gridlock_bin,
+)
+from e2e.vcs.git_workflows_helpers import (  # noqa: E402, F401
+    _activate_floating_pane_window,
+    _find_table_by_header,
+    _find_visible_dialog,
+    _pop_out_git_dock,
+    _run_git,
+    _run_plumbing_command,
+    _select_table_row_containing,
+    _trigger_button_subprocess,
+    _trigger_vcs_nonmodal,
+    create_corrupt_git_dir,
+    create_disposable_git_repo,
+    create_merge_conflict_repo,
+    DIALOG_ROLES,
+    format_git_workflow_report,
+    INITIAL_APP_C,
 )
 from e2e.vcs.test_gui_git_vcs import (  # noqa: E402
     _read_text_node,
@@ -42,33 +66,12 @@ from e2e.vcs.test_gui_git_vcs import (  # noqa: E402
     _wait_dialog_gone,
     verify_git_status_label,
 )
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _assert_frame_responsive,
-    _dismiss_dialogs,
-    _finish_helper,
-)
-
-from e2e.vcs.git_workflows_helpers import (  # noqa: E402, F401
-    DIALOG_ROLES,
-    INITIAL_APP_C,
-    _run_git,
-    create_disposable_git_repo,
-    create_merge_conflict_repo,
-    create_corrupt_git_dir,
-    format_git_workflow_report,
-    _trigger_vcs_nonmodal,
-    _trigger_button_subprocess,
-    _activate_floating_pane_window,
-    _pop_out_git_dock,
-    _find_table_by_header,
-    _select_table_row_containing,
-    _find_visible_dialog,
-    _run_plumbing_command,
-)
 
 
 class GitWorkflowsLiveTests(unittest.TestCase):
-    """Live pyatspi GUI tests exercising real mutating Git/VCS workflows on disposable temp repos."""
+    """Live pyatspi GUI tests exercising real mutating Git/VCS workflows on
+    disposable temp repos.
+    """
 
     gridlock_bin: str = ""
     _prev_qpa: str | None = None
@@ -97,7 +100,9 @@ class GitWorkflowsLiveTests(unittest.TestCase):
             os.environ["QT_QPA_PLATFORM"] = cls._prev_qpa
 
     def test_01_stage_unstage_discard_commit_amend_diff_and_blame(self) -> None:
-        """Exercise hunk/file stage & unstage, discard, commit, amend, diff preview, and blame gutter."""
+        """Exercise hunk/file stage & unstage, discard, commit, amend, diff
+        preview, and blame gutter.
+        """
         with tempfile.TemporaryDirectory(prefix="gl_git_wf_01_") as td:
             info = create_disposable_git_repo(td)
             repo = Path(info["repo_dir"])
@@ -105,7 +110,8 @@ class GitWorkflowsLiveTests(unittest.TestCase):
             cfg_dir = Path(td) / "cfg"
             cfg_dir.mkdir(parents=True, exist_ok=True)
 
-            # Modify two separated lines so both hunk staging and full-file staging have real diffs.
+            # Modify two separated lines so both hunk staging and full-file
+            # staging have real diffs.
             tracked.write_text(
                 INITIAL_APP_C.replace("return x + 1;", "return x + 10;").replace("return y * 2;", "return y * 20;"),
                 encoding="utf-8",
@@ -121,7 +127,8 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 sb = find_first(session.frame, role="status bar", max_depth=3)
                 wait_for(lambda: verify_git_status_label(sb, "main"), timeout=8.0, description="GIT: main")
 
-                # Open Changes & Hunks tab and pop out Git Changes pane for full table visibility
+                # Open Changes & Hunks tab and pop out Git Changes pane for
+                # full table visibility
                 _trigger_vcs_nonmodal(session.frame, "Open Changes & Hunks")
                 git_root = _pop_out_git_dock(session, "Git Changes")
                 refresh_btn = wait_for(
@@ -166,8 +173,10 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                     description="git diff --cached containing staged hunk",
                 )
 
-                # Switch to Staged Diff view and unstage hunk -> verify index cleared
-                # (Stage Hunk triggers refreshStatus() which clears table selection, so re-select app.c first)
+                # Switch to Staged Diff view and unstage hunk -> verify index
+                # cleared
+                # (Stage Hunk triggers refreshStatus() which clears table
+                # selection, so re-select app.c first)
                 time.sleep(0.3)
                 _select_table_row_containing(git_root, "app.c", table_header="Worktree")
                 staged_diff_btn = find_first(
@@ -191,7 +200,8 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                     description="git diff --cached empty after Unstage Hunk",
                 )
 
-                # Stage full file -> verify git diff --cached has both hunks -> Unstage full file
+                # Stage full file -> verify git diff --cached has both hunks ->
+                # Unstage full file
                 _select_table_row_containing(git_root, "app.c", table_header="Worktree")
                 stage_file_btn = find_first(git_root, role="button", name="Stage selected file", max_depth=18)
                 unstage_file_btn = find_first(
@@ -216,8 +226,10 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                     description="git diff --cached empty after Unstage File",
                 )
 
-                # Discard changes: prefer a Changes tab Discard button if present, otherwise use
-                # GridLock's Plumbing Inspector (`restore app.c`) when GitStagingTab omits Discard.
+                # Discard changes: prefer a Changes tab Discard button if
+                # present, otherwise use
+                # GridLock's Plumbing Inspector (`restore app.c`) when
+                # GitStagingTab omits Discard.
                 _select_table_row_containing(git_root, "app.c", table_header="Worktree")
                 discard_btn = find_first(
                     git_root,
@@ -287,7 +299,8 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 )
                 orig_sha = _run_git(repo, ["rev-parse", "HEAD"]).stdout.strip()
 
-                # Expand commit Options drawer (collapsed by default) and amend commit message
+                # Expand commit Options drawer (collapsed by default) and amend
+                # commit message
                 if opts_btn is not None and not is_checked(opts_btn):
                     invoke_action(opts_btn, "Press")
                 amend_chk = wait_for(
@@ -310,7 +323,8 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 self.assertNotEqual(orig_sha, amended_sha, "Amend should produce a new HEAD commit SHA")
                 self.assertEqual(_run_git(repo, ["rev-list", "--count", "HEAD"]).stdout.strip(), "2")
 
-                # Open app.c in editor via Project file tree / View -> Show Git Blame gutter toggle
+                # Open app.c in editor via Project file tree / View -> Show Git
+                # Blame gutter toggle
                 mb = find_first(session.frame, role="menu bar", max_depth=3)
                 view_menu = find_first(mb, role="menu item", name="View", max_depth=2) if mb else None
                 blame_item = (
@@ -338,7 +352,9 @@ class GitWorkflowsLiveTests(unittest.TestCase):
             print("\n" + format_git_workflow_report(rows))
 
     def test_02_branch_create_switch_and_delete(self) -> None:
-        """Create feat/e2e-tmp, switch back to main, delete feat/e2e-tmp, and assert git branch --list."""
+        """Create feat/e2e-tmp, switch back to main, delete feat/e2e-tmp, and
+        assert git branch --list.
+        """
         with tempfile.TemporaryDirectory(prefix="gl_git_wf_02_") as td:
             info = create_disposable_git_repo(td)
             repo = Path(info["repo_dir"])
@@ -393,7 +409,8 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 self.assertIn("feat/e2e-tmp", branches_after_create)
                 self.assertIn("main", branches_after_create)
 
-                # 2. Switch back to main via UI (scoped strictly to Git branches table)
+                # 2. Switch back to main via UI (scoped strictly to Git
+                # branches table)
                 _select_table_row_containing(git_root, "main", table_header="Git branches table", exact=True)
                 switch_btn = find_first(git_root, role="button", name="Switch to selected branch", max_depth=18)
                 self.assertIsNotNone(switch_btn)
@@ -445,7 +462,9 @@ class GitWorkflowsLiveTests(unittest.TestCase):
             print("\n" + format_git_workflow_report(rows))
 
     def test_03_stash_push_pop_and_worktree_add_remove(self) -> None:
-        """Exercise stash push/pop in dedicated Stashes tab and worktree add/remove in Worktrees tab."""
+        """Exercise stash push/pop in dedicated Stashes tab and worktree
+        add/remove in Worktrees tab.
+        """
         with tempfile.TemporaryDirectory(prefix="gl_git_wf_03_") as td:
             info = create_disposable_git_repo(td)
             repo = Path(info["repo_dir"])
@@ -467,7 +486,8 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 sb = find_first(session.frame, role="status bar", max_depth=3)
                 wait_for(lambda: verify_git_status_label(sb, "main"), timeout=8.0, description="GIT: main")
 
-                # 1. Open Git dock via Changes & Hunks, then switch explicitly to dedicated Stashes tab
+                # 1. Open Git dock via Changes & Hunks, then switch explicitly
+                # to dedicated Stashes tab
                 _trigger_vcs_nonmodal(session.frame, "Open Changes & Hunks")
                 _select_git_tab(session.frame, "Stashes")
                 git_root = _pop_out_git_dock(session, "Git Stashes")
@@ -520,8 +540,10 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 )
                 self.assertIsNotNone(wt_refresh)
 
-                # Add a temp worktree via GridLock's Plumbing Inspector (deterministic path in wt_parent)
-                # then verify Worktrees tab lists it and Remove button removes it via UI confirmation!
+                # Add a temp worktree via GridLock's Plumbing Inspector
+                # (deterministic path in wt_parent)
+                # then verify Worktrees tab lists it and Remove button removes
+                # it via UI confirmation!
                 wt_path = wt_parent / "wt_e2e_branch"
                 _run_plumbing_command(session, f"worktree add -b wt-e2e {wt_path}")
                 wait_for(
@@ -530,7 +552,8 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                     description="git worktree list containing wt_e2e_branch",
                 )
 
-                # Refresh Worktrees table and remove the worktree through the UI Remove button + dialog
+                # Refresh Worktrees table and remove the worktree through the
+                # UI Remove button + dialog
                 _activate_floating_pane_window(session.pid, "Git Worktrees")
                 invoke_action(wt_refresh)
                 _select_table_row_containing(wt_root, "wt_e2e_branch", table_header="Git worktrees table")
@@ -565,7 +588,9 @@ class GitWorkflowsLiveTests(unittest.TestCase):
             print("\n" + format_git_workflow_report(rows))
 
     def test_04_merge_conflict_resolution_ui(self) -> None:
-        """Open merge conflict resolver on seeded 2-branch conflict, accept ours, stage, and verify markers cleared."""
+        """Open merge conflict resolver on seeded 2-branch conflict, accept ours,
+        stage, and verify markers cleared.
+        """
         with tempfile.TemporaryDirectory(prefix="gl_git_wf_04_") as td:
             info = create_merge_conflict_repo(td)
             repo = Path(info["repo_dir"])
@@ -584,7 +609,8 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                 assert session.pid is not None
                 _assert_frame_responsive(session.frame)
 
-                # Open Changes & Hunks first so async status refresh populates firstConflictedFilePath()
+                # Open Changes & Hunks first so async status refresh populates
+                # firstConflictedFilePath()
                 _trigger_vcs_nonmodal(session.frame, "Open Changes & Hunks")
                 _select_table_row_containing(session.frame, "conflict.c", table_header="Worktree")
                 wait_for(
@@ -675,7 +701,9 @@ class GitWorkflowsLiveTests(unittest.TestCase):
             print("\n" + format_git_workflow_report(rows))
 
     def test_05_non_repo_and_corrupt_git_head_resilience(self) -> None:
-        """Launch GridLock on a plain non-git dir and a corrupt .git/HEAD dir; verify zero crashes."""
+        """Launch GridLock on a plain non-git dir and a corrupt .git/HEAD dir;
+        verify zero crashes.
+        """
         rows: list[dict[str, Any]] = []
         with tempfile.TemporaryDirectory(prefix="gl_git_wf_05_") as td:
             root = Path(td)
@@ -701,6 +729,7 @@ class GitWorkflowsLiveTests(unittest.TestCase):
                     rows.append({"workflow": label, "details": "Git Dock opened cleanly; responsive", "status": "PASS"})
 
         print("\n" + format_git_workflow_report(rows))
+
 
 if __name__ == "__main__":
     unittest.main()

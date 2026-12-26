@@ -16,10 +16,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
@@ -31,6 +31,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
+
 
 INTERACTIVE_ROLES: tuple[str, ...] = (
     "text",
@@ -74,8 +75,15 @@ TARGET_DIALOG_MENUS: tuple[tuple[str, str], ...] = (
     ("Help", "About GridLock"),
 )
 
-def count_interactive_controls(dialog_node: Any, *, max_depth: int = 8) -> dict[str, int]:
-    """Count interactive widgets across the six target AT-SPI2 roles inside dialog_node."""
+
+def count_interactive_controls(
+    dialog_node: Any,
+    *,
+    max_depth: int = 8,
+) -> dict[str, int]:
+    """Count interactive widgets across the six target AT-SPI2 roles inside
+    dialog_node.
+    """
     counts: dict[str, int] = {role: 0 for role in INTERACTIVE_ROLES}
     if dialog_node is None:
         counts["total"] = 0
@@ -89,8 +97,11 @@ def count_interactive_controls(dialog_node: Any, *, max_depth: int = 8) -> dict[
     counts["total"] = sum(counts[role] for role in INTERACTIVE_ROLES)
     return counts
 
+
 def find_dismiss_button(dialog_node: Any, *, max_depth: int = 8) -> Any | None:
-    """Return a safe non-destructive dismiss button preferring Cancel > Close > OK > ESC."""
+    """Return a safe non-destructive dismiss button preferring Cancel > Close > OK
+    > ESC.
+    """
     if dialog_node is None:
         return None
 
@@ -118,6 +129,7 @@ def find_dismiss_button(dialog_node: Any, *, max_depth: int = 8) -> Any | None:
 
     return None
 
+
 def format_dialog_coverage_report(rows: list[dict[str, Any]]) -> str:
     """Format a concise per-dialog coverage table."""
     header = f"{'dialog_name':<46} | {'opened':<6} | {'controls':>8} | {'closed':<6}"
@@ -133,6 +145,7 @@ def format_dialog_coverage_report(rows: list[dict[str, Any]]) -> str:
         lines.append(f"{name:<46} | {opened:<6} | {controls:>8} | {closed:<6}")
     return "\n".join(lines)
 
+
 VALIDATION_ERROR_TOKENS: tuple[str, ...] = (
     "invalid",
     "cannot be empty",
@@ -146,13 +159,16 @@ VALIDATION_ERROR_TOKENS: tuple[str, ...] = (
     "unexpected",
 )
 
+
 def verify_setting_cancel_vs_persist(
     initial: Any,
     after_cancel: Any,
     expected_changed: Any,
     after_restart: Any,
 ) -> tuple[bool, str]:
-    """Verify Preferences Cancel rolled back to initial and OK persisted expected_changed across restart."""
+    """Verify Preferences Cancel rolled back to initial and OK persisted
+    expected_changed across restart.
+    """
     if after_cancel != initial:
         return (
             False,
@@ -170,17 +186,26 @@ def verify_setting_cancel_vs_persist(
         )
     return True, ""
 
+
 def _safe_query_text(node: Any) -> str:
     try:
         txt = node.queryText()
         if txt is not None:
             return str(txt.getText(0, -1) or "")
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     return ""
 
-def collect_dialog_label_texts(dialog_node: Any, *, max_depth: int = 8) -> list[str]:
-    """Collect visible/accessible text strings from labels, alerts, and status bars inside dialog_node."""
+
+def collect_dialog_label_texts(
+    dialog_node: Any,
+    *,
+    max_depth: int = 8,
+) -> list[str]:
+    """Collect visible/accessible text strings from labels, alerts, and status
+    bars inside dialog_node.
+    """
     if dialog_node is None:
         return []
     out: list[str] = []
@@ -195,8 +220,11 @@ def collect_dialog_label_texts(dialog_node: Any, *, max_depth: int = 8) -> list[
                 out.append(candidate)
     return out
 
+
 def detect_validation_error_text(texts: Sequence[str]) -> str | None:
-    """Return the first diagnostic string matching known validation error cues, or None."""
+    """Return the first diagnostic string matching known validation error cues, or
+    None.
+    """
     for raw in texts:
         text = str(raw or "").strip()
         if not text:
@@ -205,6 +233,7 @@ def detect_validation_error_text(texts: Sequence[str]) -> str | None:
         if any(tok in low for tok in VALIDATION_ERROR_TOKENS):
             return text
     return None
+
 
 def _find_x11_window_id(pid: int, timeout: float = 5.0) -> str | None:
     """Return the active X11 window ID belonging to pid via xdotool, or None."""
@@ -225,6 +254,7 @@ def _find_x11_window_id(pid: int, timeout: float = 5.0) -> str | None:
             return wids[-1]
         time.sleep(0.1)
     return None
+
 
 def _open_dialog_via_menu(
     session: GridLockSession,
@@ -252,6 +282,7 @@ def _open_dialog_via_menu(
         _finish_helper(helper)
         raise
 
+
 def _close_dialog_with_button(
     session: GridLockSession,
     dlg: Any,
@@ -271,9 +302,11 @@ def _close_dialog_with_button(
         description=f"dialog closed via '{button_name}'",
     )
 
+
 def _is_showing(node: Any) -> bool:
     states = get_state_names(node)
     return "showing" in states or "visible" in states
+
 
 def _showing_dialogs(app_node: Any, main_frame: Any) -> list[Any]:
     out: list[Any] = []
@@ -284,7 +317,12 @@ def _showing_dialogs(app_node: Any, main_frame: Any) -> list[Any]:
             out.append(child)
     return out
 
-def _trigger_menu_subprocess(target_pid: int, menu_name: str, item_name: str) -> subprocess.Popen[str]:
+
+def _trigger_menu_subprocess(
+    target_pid: int,
+    menu_name: str,
+    item_name: str,
+) -> subprocess.Popen[str]:
     snippet = "\n".join(
         [
             "import sys, pyatspi",
@@ -308,12 +346,14 @@ def _trigger_menu_subprocess(target_pid: int, menu_name: str, item_name: str) ->
         shell=False,
     )
 
+
 def _finish_helper(proc: subprocess.Popen[str]) -> None:
     try:
         proc.wait(timeout=3.0)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=2.0)
+
 
 def _read_edit_text(node: Any) -> str:
     """Safely read text from an AT-SPI2 text/QLineEdit node."""
@@ -323,11 +363,15 @@ def _read_edit_text(node: Any) -> str:
         if n > 0:
             return str(ti.getText(0, min(n, 4096)) or "")
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     return ""
 
+
 def _find_calculator_fields(dialog_node: Any) -> dict[str, Any]:
-    """Locate HEX/DEC/OCT/BIN and Expression inputs inside ProgrammerCalculatorDialog."""
+    """Locate HEX/DEC/OCT/BIN and Expression inputs inside
+    ProgrammerCalculatorDialog.
+    """
     fields: dict[str, Any] = {}
     bases_panel = find_first(
         dialog_node,
@@ -362,8 +406,11 @@ def _find_calculator_fields(dialog_node: Any) -> dict[str, Any]:
         fields.setdefault("expr", all_edits[4])
     return fields
 
+
 def _exercise_dialog_safely(dialog_node: Any, item_name: str) -> None:
-    """Exercise safe inputs/tabs inside dialog_node without clicking destructive buttons."""
+    """Exercise safe inputs/tabs inside dialog_node without clicking destructive
+    buttons.
+    """
     if item_name == "Preferences...":
         cat_tree = find_first(dialog_node, role="tree", name="Preferences categories", max_depth=6)
         if cat_tree is not None:
@@ -374,6 +421,7 @@ def _exercise_dialog_safely(dialog_node: Any, item_name: str) -> None:
                     sel.selectChild(idx)
                     time.sleep(0.05)
             except Exception:
+                # Best-effort AT-SPI2/UI probe; continue on transient error.
                 pass
         return
 
@@ -410,7 +458,8 @@ def _exercise_dialog_safely(dialog_node: Any, item_name: str) -> None:
             raise AssertionError(f"Expected 'Result = 0x20 (32)' status label, saw: {labels!r}")
         return
 
-    # For general dialogs with an editable text field, type and clear a harmless string
+    # For general dialogs with an editable text field, type and clear a
+    # harmless string
     for edit in find_all(dialog_node, role="text", max_depth=6):
         if not is_enabled(edit):
             continue
@@ -421,6 +470,7 @@ def _exercise_dialog_safely(dialog_node: Any, item_name: str) -> None:
             break
         except Exception:
             continue
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

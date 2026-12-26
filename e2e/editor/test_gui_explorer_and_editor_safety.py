@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for Explorer CRUD, dirty-tab safety, external reload, splits/jump history, and large files."""
+"""Live pyatspi GUI tests for Explorer CRUD, dirty-tab safety, external reload,
+splits/jump history, and large files.
+"""
 
 from __future__ import annotations
 
@@ -18,26 +20,22 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
+    _find_x11_window_id,
+    _resize_x11_window,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_children,
-    _safe_node_name,
-    _safe_node_role,
-    resolve_gridlock_bin,
-)
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
-    _find_x11_window_id,
-    _resize_x11_window,
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
 )
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
@@ -45,36 +43,45 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
     _open_menu_dialog,
 )
-
 from e2e.editor.explorer_safety_helpers import (  # noqa: E402, F401
-    generate_large_text_file,
-    verify_crud_state,
-    is_dirty_tab_label,
-    format_safety_report,
-    _xdo,
-    _invoke_menu,
-    _open_file_in_editor,
-    _find_editor_tab,
-    _editor_tab_bars,
-    _window_relative_coords,
-    _read_clipboard_text,
     _clear_clipboard_text,
-    _read_active_editor_buffer,
+    _close_tab_via_close_button,
+    _editor_tab_bars,
     _find_breadcrumb_button,
-    _focus_editor_for_tab,
-    _right_click_menu_select_index,
+    _find_editor_tab,
     _find_explorer_tree,
     _find_tree_entry_node,
-    _close_tab_via_close_button,
+    _focus_editor_for_tab,
     _go_to_line,
+    _invoke_menu,
     _live_prereqs,
+    _open_file_in_editor,
+    _read_active_editor_buffer,
+    _read_clipboard_text,
+    _right_click_menu_select_index,
+    _window_relative_coords,
+    _xdo,
+    format_safety_report,
+    generate_large_text_file,
+    is_dirty_tab_label,
+    verify_crud_state,
 )
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_children,
+    _safe_node_name,
+    _safe_node_role,
+    resolve_gridlock_bin,
+)
+
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
-    """Live AT-SPI2 tests for Explorer CRUD, dirty-tab prompts, external reload, splits/history, and large files."""
+    """Live AT-SPI2 tests for Explorer CRUD, dirty-tab prompts, external reload,
+    splits/history, and large files.
+    """
 
     _prev_qpa: str | None = None
     _rows: list[dict[str, Any]] = []
@@ -95,7 +102,9 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
             print(f"\n[explorer_editor_safety] Coverage Summary:\n{format_safety_report(cls._rows)}\n", flush=True)
 
     def test_01_explorer_crud_create_rename_delete(self) -> None:
-        """Create, rename, and delete a file and folder via Project Explorer context menus and verify disk."""
+        """Create, rename, and delete a file and folder via Project Explorer
+        context menus and verify disk.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         with tempfile.TemporaryDirectory(prefix="gridlock-crud-e2e-") as tmp:
@@ -123,8 +132,10 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                 empty_x = int(text.x) + max(24, int(text.width) // 2)
                 empty_y = int(text.y) + min(160, max(70, int(text.height) // 2))
 
-                # 1. Create new file via empty-area context menu (item 1 = New Source File (.cpp))
-                # beginInlineCreate selects only the stem before ".cpp", so Ctrl+A replaces the full default name.
+                # 1. Create new file via empty-area context menu (item 1 = New
+                # Source File (.cpp))
+                # beginInlineCreate selects only the stem before ".cpp", so
+                # Ctrl+A replaces the full default name.
                 _right_click_menu_select_index(sess, wid, empty_x, empty_y, 1)
                 time.sleep(0.2)
                 _xdo("key", "ctrl+a")
@@ -145,7 +156,8 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                     description="crud_file.cpp visible in Explorer tree",
                 )
 
-                # 2. Create new folder via empty-area context menu (item 3 = New Folder)
+                # 2. Create new folder via empty-area context menu (item 3 =
+                # New Folder)
                 _right_click_menu_select_index(sess, wid, empty_x, empty_y, 3)
                 time.sleep(0.2)
                 _xdo("key", "ctrl+a")
@@ -167,7 +179,8 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                 )
                 self.assertTrue(verify_crud_state(ws_dir, ["crud_file.cpp", "crud_folder"], [])["ok"])
 
-                # 3. Rename both via context menu (file item 7 = Rename; folder item 4 = Rename)
+                # 3. Rename both via context menu (file item 7 = Rename; folder
+                # item 4 = Rename)
                 for old_name, new_name, is_dir, rename_idx in (
                     ("crud_file.cpp", "renamed_file.cpp", False, 7),
                     ("crud_folder", "renamed_folder", True, 4),
@@ -225,7 +238,8 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                     )["ok"]
                 )
 
-                # 4. Delete both via context menu (file item 8 = Delete; folder item 5 = Delete)
+                # 4. Delete both via context menu (file item 8 = Delete; folder
+                # item 5 = Delete)
                 for target_name, delete_idx in (("renamed_file.cpp", 8), ("renamed_folder", 5)):
                     node = wait_for(
                         lambda n=target_name: _find_tree_entry_node(_find_explorer_tree(sess.frame), n),
@@ -280,7 +294,9 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                 )
 
     def test_02_dirty_tab_safety_and_external_disk_reload(self) -> None:
-        """Verify dirty badge, Cancel/Discard/Save close prompts, and external atomic disk modification."""
+        """Verify dirty badge, Cancel/Discard/Save close prompts, and external
+        atomic disk modification.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         with tempfile.TemporaryDirectory(prefix="gridlock-dirty-e2e-") as tmp:
@@ -424,7 +440,8 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                     }
                 )
 
-                # 4. External reload / syncFilesFromDisk buffer verification (no tautological disk-only check)
+                # 4. External reload / syncFilesFromDisk buffer verification
+                # (no tautological disk-only check)
                 _open_file_in_editor(sess, ext_file)
                 time.sleep(0.2)
                 initial_buf = _read_active_editor_buffer(sess, wid, ext_file.name)
@@ -434,8 +451,10 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                     f"Expected initial editor buffer to contain 'external_v1', got: {initial_buf!r}",
                 )
 
-                # Trigger GridLock's EditorTabManager::syncFilesFromDisk via Find in Files -> Replace All
-                # on the open file, then assert the LIVE EDITOR BUFFER (via Copy) updated cleanly.
+                # Trigger GridLock's EditorTabManager::syncFilesFromDisk via
+                # Find in Files -> Replace All
+                # on the open file, then assert the LIVE EDITOR BUFFER (via
+                # Copy) updated cleanly.
                 from e2e.editor.test_gui_search_and_palette import (
                     _find_in_files_container,
                     submit_find_in_files_query,
@@ -496,7 +515,8 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                     description="Confirm Replace All dialog closed",
                 )
 
-                # Verify open editor buffer (not just disk) reloaded to external_v2_synced_ok with clean tab state
+                # Verify open editor buffer (not just disk) reloaded to
+                # external_v2_synced_ok with clean tab state
                 reloaded_buf = wait_for(
                     lambda: (
                         buf
@@ -526,7 +546,9 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                 )
 
     def test_03_split_panes_and_jump_history(self) -> None:
-        """Verify vertical/horizontal split panes and cross-file Back/Forward jump history."""
+        """Verify vertical/horizontal split panes and cross-file Back/Forward jump
+        history.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         with tempfile.TemporaryDirectory(prefix="gridlock-split-e2e-") as tmp:
@@ -558,7 +580,8 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                 _resize_x11_window(wid, 1440, 900)
                 time.sleep(0.25)
 
-                # 1. Open two files, verify EditorBreadcrumbBar tracks active file, and record jump history
+                # 1. Open two files, verify EditorBreadcrumbBar tracks active
+                # file, and record jump history
                 _open_file_in_editor(sess, file_a)
                 _go_to_line(sess, 2)
                 wait_for(
@@ -576,7 +599,8 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                     description=f"EditorBreadcrumbBar updated to '{file_b.name}'",
                 )
 
-                # 2. Split Editor Right (horizontal) -> 2 visible editor tab bars
+                # 2. Split Editor Right (horizontal) -> 2 visible editor tab
+                # bars
                 _invoke_menu(sess.frame, "View", "Split Editor Right")
                 wait_for(
                     lambda: len(_editor_tab_bars(sess.frame)) >= 2,
@@ -604,7 +628,8 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                     }
                 )
 
-                # 3. Verify View -> Navigate Back / Navigate Forward & EditorBreadcrumbBar sync
+                # 3. Verify View -> Navigate Back / Navigate Forward &
+                # EditorBreadcrumbBar sync
                 back_btn = find_first(sess.frame, role="button", name="Navigate Back", max_depth=6)
                 fwd_btn = find_first(sess.frame, role="button", name="Navigate Forward", max_depth=6)
                 self.assertIsNotNone(back_btn)
@@ -640,7 +665,8 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                     }
                 )
 
-                # 4. Keep Ctrl+O / Ctrl+I jump-history regression tracking intact
+                # 4. Keep Ctrl+O / Ctrl+I jump-history regression tracking
+                # intact
                 _focus_editor_for_tab(sess, wid, file_b.name)
                 returned_alpha = False
                 for _ in range(5):
@@ -678,7 +704,9 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                 )
 
     def test_04_large_file_piecetable_scroll_edit_and_save(self) -> None:
-        """Verify 5.6 MB / 100k-line read-only preview guard and 1.7 MB / 30k-line editable PieceTable save."""
+        """Verify 5.6 MB / 100k-line read-only preview guard and 1.7 MB / 30k-line
+        editable PieceTable save.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         with tempfile.TemporaryDirectory(prefix="gridlock-large-e2e-") as tmp:
@@ -686,9 +714,11 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
             cfg_dir = tmp_path / "cfg"
             ws_dir = tmp_path / "ws"
             ws_dir.mkdir(parents=True, exist_ok=True)
-            # 100k lines (~5.6 MB) exercises GridLock's >2 MB safe read-only preview guard
+            # 100k lines (~5.6 MB) exercises GridLock's >2 MB safe read-only
+            # preview guard
             preview_100k = generate_large_text_file(ws_dir, line_count=100000, filename="preview_100k.txt")
-            # 30k lines (~1.7 MB, >512 KB LargeFileMode threshold and <=2 MB editable limit) exercises full PieceTable editing
+            # 30k lines (~1.7 MB, >512 KB LargeFileMode threshold and <=2 MB
+            # editable limit) exercises full PieceTable editing
             editable_30k = generate_large_text_file(ws_dir, line_count=30000, filename="editable_30k.txt")
 
             with GridLockSession(
@@ -704,14 +734,16 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                 _resize_x11_window(wid, 1440, 900)
                 time.sleep(0.25)
 
-                # 1. Open 5.6 MB / 100k-line file quickly without hanging; confirm read-only safety leaves disk untouched
+                # 1. Open 5.6 MB / 100k-line file quickly without hanging;
+                # confirm read-only safety leaves disk untouched
                 t0_big = time.monotonic()
                 _open_file_in_editor(sess, preview_100k, timeout=12.0)
                 open_100k_sec = time.monotonic() - t0_big
                 self.assertLess(open_100k_sec, 12.0, f"100k-line open took too long: {open_100k_sec:.2f}s")
                 _assert_frame_responsive(sess.frame)
 
-                # 2. Open 1.7 MB / 30k-line Large-File PieceTable, jump near end, edit, save, and verify full integrity
+                # 2. Open 1.7 MB / 30k-line Large-File PieceTable, jump near
+                # end, edit, save, and verify full integrity
                 t0_edit = time.monotonic()
                 _open_file_in_editor(sess, editable_30k, timeout=12.0)
                 open_30k_sec = time.monotonic() - t0_edit
@@ -761,6 +793,7 @@ class TestGuiExplorerAndEditorSafetyLive(unittest.TestCase):
                         "status": "PASS",
                     }
                 )
+
 
 if __name__ == "__main__":
     unittest.main()

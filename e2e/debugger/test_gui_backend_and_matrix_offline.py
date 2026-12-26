@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_backend_and_matrix.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_backend_and_matrix.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -37,7 +39,9 @@ def _touch_exec(path: Path) -> None:
 
 
 class TestGuiBackendAndMatrixOffline(unittest.TestCase):
-    """Verifies matrix discovery, LLDB-DAP detection, and parity table formatting offline."""
+    """Verifies matrix discovery, LLDB-DAP detection, and parity table formatting
+    offline.
+    """
 
     def test_discover_matrix_targets_missing_and_populated(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-matrix-disc-") as tmp:
@@ -169,7 +173,8 @@ class TestGuiBackendAndMatrixOffline(unittest.TestCase):
     def test_find_descendant_process_comms_and_assert_expected_debugger_backend(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-fake-proc-") as tmp:
             proc_root = Path(tmp)
-            # Fake process tree: 100 (gridlock) -> 200 (lldb-dap) -> 201 (c17_demo), plus unrelated 999 (gdb)
+            # Fake process tree: 100 (gridlock) -> 200 (lldb-dap) -> 201
+            # (c17_demo), plus unrelated 999 (gdb)
             entries = [
                 (100, "gridlock", "S", 1),
                 (200, "lldb-dap", "S", 100),
@@ -192,7 +197,8 @@ class TestGuiBackendAndMatrixOffline(unittest.TestCase):
             matched = assert_expected_debugger_backend(descs, "lldb-dap")
             self.assertEqual(matched, [(200, "lldb-dap")])
 
-            # Must fail loudly on silent fallback to gdb when lldb-dap was requested
+            # Must fail loudly on silent fallback to gdb when lldb-dap was
+            # requested
             with self.assertRaises(AssertionError):
                 assert_expected_debugger_backend([(300, "gdb"), (301, "c17_demo")], "lldb-dap")
             with self.assertRaises(AssertionError):

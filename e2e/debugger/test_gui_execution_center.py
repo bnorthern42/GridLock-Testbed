@@ -1,4 +1,6 @@
-"""Live pyatspi deep walkthrough of GridLock's Execution Control Center (idle sections/tabs + paused 2-rank MPI)."""
+"""Live pyatspi deep walkthrough of GridLock's Execution Control Center (idle
+sections/tabs + paused 2-rank MPI).
+"""
 
 from __future__ import annotations
 
@@ -19,10 +21,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -30,9 +32,41 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+    _dismiss_dialogs,
+    _finish_helper,
+    _open_menu_dialog,
+    _snapshot_child_pids,
+    detect_child_orphans,
+    find_visible_dialog,
+)
+from e2e.debugger.execution_center_extra_cases import (  # noqa: E402
+    ExecutionCenterExtraCasesMixin,
+)
+from e2e.debugger.execution_center_helpers import (  # noqa: E402, F401
+    _clean_section_label,
+    _click_ecc_table_cell,
+    _close_ecc_dialog,
+    _exercise_showing_controls,
+    _find_ecc_sidebar_button,
+    _find_ecc_x11_window_id,
+    _find_signal_row_cells,
+    _gdb_console_cmd_delta,
+    _live_prereqs,
+    _open_create_event_point_from_ecc,
+    _read_text_safe,
+    _safe_role,
+    _select_combo_item_by_text,
+    audit_ecc_dialog_controls,
+    classify_ecc_control,
+    ECC_DESTRUCTIVE_OR_MODAL_PATTERNS,
+    ECC_INTERACTIVE_ROLES,
+    format_ecc_coverage_report,
+    parse_gdb_breakpoint_enabled,
+    parse_gdb_signal_disposition,
+    parse_per_rank_pc,
+    parse_timepoint_elapsed_metrics,
 )
 from e2e.debugger.test_gui_debugger_edge_cases import (  # noqa: E402
     _find_gdb_console_controls,
@@ -45,43 +79,14 @@ from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
     _stop_session_if_active,
     verify_call_stack_has_frame,
 )
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _assert_frame_responsive,
-    _dismiss_dialogs,
-    _finish_helper,
-    _open_menu_dialog,
-    _snapshot_child_pids,
-    detect_child_orphans,
-    find_visible_dialog,
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
 )
 
-from e2e.debugger.execution_center_helpers import (  # noqa: E402, F401
-    ECC_INTERACTIVE_ROLES,
-    ECC_DESTRUCTIVE_OR_MODAL_PATTERNS,
-    _safe_role,
-    _clean_section_label,
-    classify_ecc_control,
-    audit_ecc_dialog_controls,
-    parse_gdb_signal_disposition,
-    parse_gdb_breakpoint_enabled,
-    parse_timepoint_elapsed_metrics,
-    parse_per_rank_pc,
-    format_ecc_coverage_report,
-    _read_text_safe,
-    _exercise_showing_controls,
-    _gdb_console_cmd_delta,
-    _select_combo_item_by_text,
-    _find_ecc_sidebar_button,
-    _find_signal_row_cells,
-    _click_ecc_table_cell,
-    _find_ecc_x11_window_id,
-    _open_create_event_point_from_ecc,
-    _close_ecc_dialog,
-    _live_prereqs,
-)
-from e2e.debugger.execution_center_extra_cases import ExecutionCenterExtraCasesMixin  # noqa: E402
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
+
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCase):
@@ -119,7 +124,8 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
                 artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
             ) as session:
                 try:
-                    # Phase 1: Open Execution Control Center and exercise every tab and sidebar section
+                    # Phase 1: Open Execution Control Center and exercise every
+                    # tab and sidebar section
                     ecc_dlg, helper = _open_menu_dialog(
                         session.app,
                         session.frame,
@@ -190,7 +196,8 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
                                 }
                             )
 
-                        # Exercise Caliper Profiler ECC preset selection (Off -> runtime-report -> openmp-report -> Off)
+                        # Exercise Caliper Profiler ECC preset selection (Off
+                        # -> runtime-report -> openmp-report -> Off)
                         cal_btn = _find_ecc_sidebar_button(ecc_dlg, "Caliper Profiler")
                         invoke_action(cal_btn, "Press")
                         time.sleep(0.15)
@@ -281,7 +288,8 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
 
                     _assert_frame_responsive(session.frame)
 
-                    # Phase 2: Pause at main on 2-rank MPI session and verify live state inside ECC
+                    # Phase 2: Pause at main on 2-rank MPI session and verify
+                    # live state inside ECC
                     _add_function_breakpoint(session.frame, "main")
                     tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
                     self.assertIsNotNone(tb, "Main Toolbar not found")
@@ -309,7 +317,8 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
                     )
                     try:
                         paused_audit = audit_ecc_dialog_controls(paused_dlg)
-                        # Verify Breakpoints section reflects the live 'main' breakpoint
+                        # Verify Breakpoints section reflects the live 'main'
+                        # breakpoint
                         bp_sec = next(
                             (
                                 e["node"]
@@ -332,7 +341,8 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
                             f"Expected paused ECC Breakpoints table to reflect 'main' (cells sample: {cells[:12]})",
                         )
 
-                        # Verify Execution Scope section exposes live rank lockstep / thread controls
+                        # Verify Execution Scope section exposes live rank
+                        # lockstep / thread controls
                         scope_sec = next(
                             (
                                 e["node"]
@@ -354,8 +364,10 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
                             0,
                             "Expected enabled Execution Scope combo box controls during paused MPI session",
                         )
-                        # Verify mutating a real ECC setting (toggling breakpoint 'Enabled' checkbox)
-                        # propagates directly to the main debugger Breakpoints dock ('[fn] main' checked -> unchecked -> checked)!
+                        # Verify mutating a real ECC setting (toggling
+                        # breakpoint 'Enabled' checkbox)
+                        # propagates directly to the main debugger Breakpoints
+                        # dock ('[fn] main' checked -> unchecked -> checked)!
                         if bp_sec is not None:
                             invoke_action(bp_sec, "Press")
                             time.sleep(0.15)
@@ -398,7 +410,8 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
                         )
                         self.assertTrue(is_checked(enabled_cb), "Expected ECC 'Enabled' checkbox initially checked")
 
-                        # Verify initial live GDB Console breakpoint enabled state via parse_gdb_breakpoint_enabled
+                        # Verify initial live GDB Console breakpoint enabled
+                        # state via parse_gdb_breakpoint_enabled
                         bp_gdb_init = _gdb_console_cmd_delta(session.frame, "info breakpoints", wait_s=0.5)
                         self.assertIs(
                             parse_gdb_breakpoint_enabled(bp_gdb_init, "main"),
@@ -406,7 +419,8 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
                             f"Expected live GDB 'main' breakpoint initially enabled (y), got:\n{bp_gdb_init}",
                         )
 
-                        # Disable breakpoint via ECC and confirm BOTH Breakpoints dock AND live GDB Console reflect 'n'
+                        # Disable breakpoint via ECC and confirm BOTH
+                        # Breakpoints dock AND live GDB Console reflect 'n'
                         invoke_action(enabled_cb, "Press")
                         wait_for(
                             lambda: not is_checked(enabled_cb),
@@ -436,7 +450,8 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
                         )
                         self.assertIs(parse_gdb_breakpoint_enabled(bp_gdb_disabled, "main"), False)
 
-                        # Re-enable breakpoint via ECC and confirm BOTH Breakpoints dock AND live GDB Console reflect 'y'
+                        # Re-enable breakpoint via ECC and confirm BOTH
+                        # Breakpoints dock AND live GDB Console reflect 'y'
                         invoke_action(enabled_cb, "Press")
                         wait_for(
                             lambda: is_checked(enabled_cb),
@@ -466,13 +481,18 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
                         )
                         self.assertIs(parse_gdb_breakpoint_enabled(bp_gdb_reenabled, "main"), True)
 
-                        # Mutate ECC Signal Disposition for SIGUSR1 and assert live GDB Console sync via parse_gdb_signal_disposition
+                        # Mutate ECC Signal Disposition for SIGUSR1 and assert
+                        # live GDB Console sync via
+                        # parse_gdb_signal_disposition
                         sig_sec = _find_ecc_sidebar_button(paused_dlg, "Signal Disposition")
                         invoke_action(sig_sec, "Press")
                         time.sleep(0.2)
                         stop_cell, _print_cell, pass_cell = _find_signal_row_cells(paused_dlg, "SIGUSR1")
 
-                        def _wait_gdb_sig_state(expected: dict[str, bool], desc: str) -> dict[str, bool]:
+                        def _wait_gdb_sig_state(
+                            expected: dict[str, bool],
+                            desc: str,
+                        ) -> dict[str, bool]:
                             out = wait_for(
                                 lambda: (
                                     raw
@@ -491,7 +511,9 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
                             assert parsed is not None
                             return parsed
 
-                        # ECC SIGUSR1 starts as Stop=False, Print=True, Pass=True; toggle Stop -> True, Pass -> False, then restore
+                        # ECC SIGUSR1 starts as Stop=False, Print=True,
+                        # Pass=True; toggle Stop -> True, Pass -> False, then
+                        # restore
                         _click_ecc_table_cell(session.pid, stop_cell)
                         self.assertEqual(
                             _wait_gdb_sig_state(
@@ -553,6 +575,7 @@ class TestGuiExecutionCenterLive(ExecutionCenterExtraCasesMixin, unittest.TestCa
 
         leaked = detect_child_orphans(before_pids, _snapshot_child_pids())
         self.assertEqual(leaked, [], f"Leaked child processes detected: {leaked}")
+
 
 if __name__ == "__main__":
     unittest.main()

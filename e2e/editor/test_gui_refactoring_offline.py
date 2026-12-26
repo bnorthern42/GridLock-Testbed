@@ -13,9 +13,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.editor.test_gui_refactoring import (  # noqa: E402
-    POLYGLOT_TOOLCHAINS,
     detect_polyglot_toolchains,
     format_refactor_summary_table,
+    POLYGLOT_TOOLCHAINS,
     verify_comment_toggle_roundtrip,
     verify_refactor_diff_preview,
     write_polyglot_refactor_fixtures,
@@ -23,7 +23,9 @@ from e2e.editor.test_gui_refactoring import (  # noqa: E402
 
 
 class TestGuiRefactoringOffline(unittest.TestCase):
-    """Validates polyglot refactoring fixtures, comment roundtrip invariants, and toolchain detection."""
+    """Validates polyglot refactoring fixtures, comment roundtrip invariants, and
+    toolchain detection.
+    """
 
     def test_write_polyglot_refactor_fixtures_creates_all_expected_files(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-refactor-off-") as tmp:
@@ -50,7 +52,8 @@ class TestGuiRefactoringOffline(unittest.TestCase):
                 content = path.read_text(encoding="utf-8")
                 self.assertGreater(len(content.strip()), 20, f"Fixture {key} is unexpectedly short")
 
-            # Verify paired C and C++ header/source share stem for HeaderSourceMover
+            # Verify paired C and C++ header/source share stem for
+            # HeaderSourceMover
             self.assertEqual(fixtures["c_header"].stem, fixtures["c_source"].stem)
             self.assertEqual(fixtures["c_header"].suffix, ".h")
             self.assertEqual(fixtures["c_source"].suffix, ".c")
@@ -67,7 +70,8 @@ class TestGuiRefactoringOffline(unittest.TestCase):
             self.assertEqual(fixtures["zig"].suffix, ".zig")
             self.assertEqual(fixtures["fortran"].suffix, ".f90")
 
-            # Ensure C++ class fixture has member fields and an inline method to move
+            # Ensure C++ class fixture has member fields and an inline method
+            # to move
             hpp_text = fixtures["cpp_header"].read_text(encoding="utf-8")
             self.assertIn("class ParticleState", hpp_text)
             self.assertIn("double kinetic_energy() const", hpp_text)

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Offline unit tests for e2e/test_gui_mcp_server.py (no display, network, or GridLock binary required)."""
+"""Offline unit tests for e2e/test_gui_mcp_server.py (no display, network, or
+GridLock binary required).
+"""
 
 from __future__ import annotations
 
@@ -14,13 +16,13 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.plugins.test_gui_mcp_server import (  # noqa: E402
+    build_jsonrpc_request,
+    encode_jsonrpc_content_length,
+    encode_jsonrpc_line,
     EXPECTED_MCP_RESOURCES,
     EXPECTED_MCP_TOOLS,
     MCP_PERMISSION_DENIED_CODE,
     MCP_PROTOCOL_VERSION,
-    build_jsonrpc_request,
-    encode_jsonrpc_content_length,
-    encode_jsonrpc_line,
     parse_jsonrpc_response,
     parse_raw_http_response,
     verify_mcp_resources,
@@ -30,7 +32,9 @@ from e2e.plugins.test_gui_mcp_server import (  # noqa: E402
 
 
 class TestGuiMcpServerOffline(unittest.TestCase):
-    """Verify JSON-RPC 2.0 framing, 11-tool inventory, 4-resource inventory, and ReadOnly rejection checks."""
+    """Verify JSON-RPC 2.0 framing, 11-tool inventory, 4-resource inventory, and
+    ReadOnly rejection checks.
+    """
 
     def test_jsonrpc_request_and_response_framing_helpers(self) -> None:
         req = build_jsonrpc_request(1, "initialize", {"protocolVersion": MCP_PROTOCOL_VERSION})
@@ -108,7 +112,8 @@ class TestGuiMcpServerOffline(unittest.TestCase):
         not_rejected = verify_readonly_rejection(allowed_resp)
         self.assertFalse(not_rejected["rejected"])
 
-        # Wrong error code (e.g. -32601 method not found) must NOT count as readonly rejection.
+        # Wrong error code (e.g. -32601 method not found) must NOT count as
+        # readonly rejection.
         wrong_code = {
             "jsonrpc": "2.0",
             "id": 7,

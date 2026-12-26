@@ -23,21 +23,38 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
+    _find_x11_window_id,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_enabled,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
-)
 from e2e.config.test_gui_config_autoreload import (  # noqa: E402
     _read_status_bar_texts,
     atomic_write_text,
+)
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+)
+from e2e.editor.test_gui_search_everywhere import (  # noqa: E402
+    _open_toolbar_search_everywhere,
+)
+from e2e.plugins.lua_gl_api_helpers import (  # noqa: E402, F401
+    _count_menu_items_matching,
+    _count_search_everywhere_command_hits,
+    _invoke_reload_lua_configuration,
+    _live_prereqs,
+    _lua_escape,
+    find_mpi_workflow_example,
+    format_lua_gl_report,
+    generate_gl_probe_script,
+    LUA_GL_NAMESPACES,
+    parse_gl_probe_report,
 )
 from e2e.plugins.test_gui_plugin_abi_and_lockfile import (  # noqa: E402
     _find_matching_so,
@@ -45,29 +62,23 @@ from e2e.plugins.test_gui_plugin_abi_and_lockfile import (  # noqa: E402
     discover_native_plugins,
     run_verify_plugin_cli,
 )
-from e2e.chrome.test_gui_resolutions_and_ocr import _find_x11_window_id  # noqa: E402
-from e2e.editor.test_gui_search_everywhere import _open_toolbar_search_everywhere  # noqa: E402
-from e2e.config.test_gui_sessions_and_resilience import _assert_frame_responsive  # noqa: E402
-from e2e.plugins.test_gui_workspace_trust import write_trust_config  # noqa: E402
-
-from e2e.plugins.lua_gl_api_helpers import (  # noqa: E402, F401
-    LUA_GL_NAMESPACES,
-    _lua_escape,
-    find_mpi_workflow_example,
-    generate_gl_probe_script,
-    parse_gl_probe_report,
-    format_lua_gl_report,
-    _count_menu_items_matching,
-    _invoke_reload_lua_configuration,
-    _count_search_everywhere_command_hits,
-    _live_prereqs,
+from e2e.plugins.test_gui_workspace_trust import (  # noqa: E402
+    write_trust_config,
 )
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
+)
+
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiLuaGlApiLive(unittest.TestCase):
-    """Live pyatspi E2E tests for libgridlock_lua.so across all 14 gl.* namespaces, discovery, require(), and reload."""
+    """Live pyatspi E2E tests for libgridlock_lua.so across all 14 gl.*
+    namespaces, discovery, require(), and reload.
+    """
 
     gridlock_bin: str = ""
     gridlock_root: Path = REPO_ROOT.parent / "Gridlock"
@@ -84,7 +95,8 @@ class TestGuiLuaGlApiLive(unittest.TestCase):
         raw_bin = Path(env_raw) if env_raw else Path(cls.gridlock_bin)
         if not raw_bin.is_absolute():
             raw_bin = Path.cwd() / raw_bin
-        # Preserve symlinked build directory name (e.g. bazel-bin vs build-cmake) for source root discovery.
+        # Preserve symlinked build directory name (e.g. bazel-bin vs
+        # build-cmake) for source root discovery.
         if raw_bin.parent.name in ("bazel-bin", "build-cmake", "build"):
             cls.gridlock_root = raw_bin.parent.parent.resolve()
             same_tree_dir = raw_bin.parent
@@ -94,11 +106,13 @@ class TestGuiLuaGlApiLive(unittest.TestCase):
             same_tree_dir = None
 
         candidates: list[Path] = []
-        # 1. Exact co-built .so sitting alongside the resolved binary (handles Bazel execroot bin/).
+        # 1. Exact co-built .so sitting alongside the resolved binary (handles
+        # Bazel execroot bin/).
         co_built = Path(cls.gridlock_bin).parent / "libgridlock_lua.so"
         if co_built.is_file():
             candidates.append(co_built.resolve())
-        # 2. Same build tree directory (handles build-cmake/plugins/gridlock_lua/libgridlock_lua.so).
+        # 2. Same build tree directory (handles
+        # build-cmake/plugins/gridlock_lua/libgridlock_lua.so).
         if same_tree_dir is not None and same_tree_dir.is_dir():
             hit = _find_matching_so([same_tree_dir], ("libgridlock_lua.so",))
             if hit is not None and hit not in candidates:
@@ -142,7 +156,9 @@ class TestGuiLuaGlApiLive(unittest.TestCase):
         return self.lua_so
 
     def test_01_all_14_gl_namespaces_and_mpi_workflow_example(self) -> None:
-        """Exercise all 14 gl.* namespaces (103 APIs) and load mpi_workflow_lua/init.lua cleanly."""
+        """Exercise all 14 gl.* namespaces (103 APIs) and load
+        mpi_workflow_lua/init.lua cleanly.
+        """
         lua_so = self._require_lua_so()
         mpi_example = find_mpi_workflow_example(self.gridlock_root)
 
@@ -220,7 +236,9 @@ class TestGuiLuaGlApiLive(unittest.TestCase):
             self.assertTrue(parsed["all_passed"], f"Lua gl.* probe failed:\n{self.__class__._last_table}")
 
     def test_02_four_init_discovery_locations_and_lua_require(self) -> None:
-        """Verify all 4 init script discovery locations and offline <config_dir>/lua/?.lua require()."""
+        """Verify all 4 init script discovery locations and offline
+        <config_dir>/lua/?.lua require().
+        """
         lua_so = self._require_lua_so()
 
         with tempfile.TemporaryDirectory(prefix="gl_lua_4locs_") as td:
@@ -281,7 +299,8 @@ class TestGuiLuaGlApiLive(unittest.TestCase):
                 f'f:close()\n',
             )
 
-            # Pin SHA-256 hashes of workspace Lua scripts per cbIsWorkspaceTrusted security policy.
+            # Pin SHA-256 hashes of workspace Lua scripts per
+            # cbIsWorkspaceTrusted security policy.
             write_trust_config(
                 cfg_dir,
                 trusted_workspaces=[ws_dir.resolve()],
@@ -316,7 +335,9 @@ class TestGuiLuaGlApiLive(unittest.TestCase):
                 )
 
     def test_03_reload_lua_configuration_cleanup_no_duplicates(self) -> None:
-        """Invoke lua.reload_init ('Reload Lua Configuration') repeatedly and assert zero duplicate menus or commands."""
+        """Invoke lua.reload_init ('Reload Lua Configuration') repeatedly and
+        assert zero duplicate menus or commands.
+        """
         lua_so = self._require_lua_so()
 
         with tempfile.TemporaryDirectory(prefix="gl_lua_reload_") as td:
@@ -401,6 +422,7 @@ class TestGuiLuaGlApiLive(unittest.TestCase):
                 seg_count = sum(1 for t in _read_status_bar_texts(sess.frame) if "LUA-RELOAD-SEG" in t)
                 self.assertEqual(seg_count, 1, f"Duplicate status segments after lua.reload_init: count={seg_count}")
                 _assert_frame_responsive(sess.frame)
+
 
 if __name__ == "__main__":
     unittest.main()

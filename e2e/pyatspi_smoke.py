@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Lightweight native pyatspi GUI smoke runner for GridLock (e2e/pyatspi_smoke.py).
+"""Lightweight native pyatspi GUI smoke runner for GridLock.
 
-Launches an unmodified Qt6 GridLock binary with QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1,
-inspects its live AT-SPI2 accessibility tree via system python3-pyatspi, dumps the
-widget hierarchy to pyatspi_tree.json, and records run metrics into qa_results/results.db.
+Launches an unmodified Qt6 GridLock binary with
+``QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1``, inspects its live AT-SPI2
+accessibility tree via system ``python3-pyatspi``, dumps the widget
+hierarchy to ``pyatspi_tree.json``, and records run metrics into
+``qa_results/results.db``.
 """
 
 from __future__ import annotations
@@ -28,6 +30,12 @@ from qa.db import open_qa_db  # noqa: E402
 
 
 def resolve_workspace_root() -> Path:
+    """Resolve the repository workspace root path.
+
+    Returns:
+        Resolved workspace ``Path``, honoring ``BUILD_WORKSPACE_DIRECTORY``
+        under Bazel runs or falling back to ``REPO_ROOT``.
+    """
     bwd = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
     if bwd:
         return Path(bwd).resolve()
@@ -39,7 +47,19 @@ def resolve_gridlock_bin(
     workspace_root: Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> str:
-    """Resolve GridLock binary: explicit arg > GRIDLOCK_BIN env > sibling bazel-bin."""
+    """Resolve the GridLock executable path.
+
+    Precedence: explicit CLI argument > ``GRIDLOCK_BIN`` environment variable
+    > sibling ``../Gridlock/bazel-bin/gridlock``.
+
+    Args:
+        explicit: Optional explicit binary path override.
+        workspace_root: Optional repository root for sibling discovery.
+        env: Optional environment mapping (defaults to ``os.environ``).
+
+    Returns:
+        Resolved executable path string, or ``""`` if not found.
+    """
     if explicit and explicit.strip():
         return str(Path(explicit.strip()).resolve())
 
@@ -87,8 +107,20 @@ def _safe_children(node: Any) -> list[Any]:
     return children
 
 
-def dump_tree(node: Any, max_depth: int = 6) -> tuple[dict[str, Any], dict[str, int]]:
-    """Traverse an AT-SPI2 node up to max_depth and count total/unnamed nodes."""
+def dump_tree(
+    node: Any,
+    max_depth: int = 6,
+) -> tuple[dict[str, Any], dict[str, int]]:
+    """Traverse an AT-SPI2 node up to ``max_depth`` and collect tree metrics.
+
+    Args:
+        node: Root AT-SPI2 accessible node to serialize.
+        max_depth: Maximum recursion depth below ``node``.
+
+    Returns:
+        Tuple ``(tree, stats)`` with the serialized node hierarchy and counts
+        for ``total_nodes`` and ``unnamed_nodes``.
+    """
     stats = {"total_nodes": 0, "unnamed_nodes": 0}
 
     def _walk(curr: Any, depth: int) -> dict[str, Any]:
@@ -113,7 +145,14 @@ def dump_tree(node: Any, max_depth: int = 6) -> tuple[dict[str, Any], dict[str, 
 
 
 def verify_main_window(app_node: Any) -> tuple[bool, str]:
-    """Verify at least one top-level frame/window child exists and is non-empty."""
+    """Verify at least one non-empty top-level frame or window node exists.
+
+    Args:
+        app_node: AT-SPI2 application node for GridLock.
+
+    Returns:
+        Tuple ``(ok, message)`` describing main-window verification status.
+    """
     children = _safe_children(app_node)
     if not children:
         return False, "AT-SPI application exposes zero top-level children"
@@ -123,8 +162,15 @@ def verify_main_window(app_node: Any) -> tuple[bool, str]:
         if role in ("frame", "window"):
             grandkids = _safe_children(child)
             if grandkids:
-                return True, f"Found non-empty main {role} '{_safe_node_name(child)}' ({len(grandkids)} children)"
-            return False, f"Main {role} '{_safe_node_name(child)}' has zero accessible children"
+                return (
+                    True,
+                    f"Found non-empty main {role} '{_safe_node_name(child)}' "
+                    f"({len(grandkids)} children)",
+                )
+            return (
+                False,
+                f"Main {role} '{_safe_node_name(child)}' has zero accessible children",
+            )
 
     return False, "No top-level frame or window node found under AT-SPI application"
 
@@ -143,7 +189,8 @@ def _detect_git_commit(repo_root: Path) -> str:
         )
         if proc.returncode == 0 and proc.stdout.strip():
             return proc.stdout.strip()
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
+        # Git metadata is optional in stripped or offline environments.
         pass
     return "unknown"
 
@@ -177,7 +224,8 @@ def _poll_gridlock_app(
                     if "gridlock" in app_name and verify_main_window(app)[0]:
                         return app
         except Exception:
-            # Ignore transient AT-SPI bus warnings (e.g. GetApplicationBusAddress)
+            # Ignore transient AT-SPI bus warnings (e.g.
+            # GetApplicationBusAddress)
             pass
         time.sleep(0.25)
     return None
@@ -193,13 +241,23 @@ def _terminate_process(proc: subprocess.Popen[str] | None) -> None:
         try:
             proc.kill()
             proc.wait(timeout=2.0)
-        except Exception:
+        except (OSError, subprocess.SubprocessError):
+            # Best-effort forced kill after graceful terminate timeout.
             pass
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
+        # Process may already have exited during shutdown.
         pass
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the pyatspi smoke CLI and persist optional SQLite/JSON artifacts.
+
+    Args:
+        argv: Optional CLI argument list (defaults to ``sys.argv[1:]``).
+
+    Returns:
+        Exit code ``0`` on pass/skip or ``1`` on failure.
+    """
     parser = argparse.ArgumentParser(description="Lightweight pyatspi GUI smoke runner for GridLock")
     parser.add_argument("--gridlock", default=None, help="Path to GridLock binary")
     parser.add_argument("--workspace", default=None, help="Workspace path passed to GridLock")
@@ -255,9 +313,16 @@ def main(argv: list[str] | None = None) -> int:
     elif not pyatspi_available:
         status = "SKIP"
         stdout_lines.append("[pyatspi_smoke] SKIP: python3-pyatspi is not installed")
-    elif not gridlock_bin or not Path(gridlock_bin).is_file() or not os.access(gridlock_bin, os.X_OK):
+    elif (
+        not gridlock_bin
+        or not Path(gridlock_bin).is_file()
+        or not os.access(gridlock_bin, os.X_OK)
+    ):
         status = "FAIL"
-        stderr_lines.append(f"[pyatspi_smoke] FAIL: GridLock binary missing or not executable: {gridlock_bin or '(unset)'}")
+        stderr_lines.append(
+            "[pyatspi_smoke] FAIL: GridLock binary missing or not "
+            f"executable: {gridlock_bin or '(unset)'}"
+        )
     else:
         proc: subprocess.Popen[str] | None = None
         tmp_cfg_dir: tempfile.TemporaryDirectory[str] | None = None
@@ -321,7 +386,8 @@ def main(argv: list[str] | None = None) -> int:
                         stdout_lines.append(out_tail.strip())
                     if err_tail:
                         stderr_lines.append(err_tail.strip())
-                except Exception:
+                except (OSError, subprocess.SubprocessError):
+                    # Best-effort stdout/stderr drain after process exit.
                     pass
             if tmp_cfg_dir is not None:
                 tmp_cfg_dir.cleanup()

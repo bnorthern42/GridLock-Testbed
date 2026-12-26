@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for session persistence, layout recovery, and negative resilience paths."""
+"""Live pyatspi GUI tests for session persistence, layout recovery, and negative
+resilience paths.
+"""
 
 from __future__ import annotations
 
@@ -18,10 +20,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
@@ -31,6 +33,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
 )
+
 
 CHILD_ORPHAN_COMMS: frozenset[str] = frozenset(
     {"mpirun", "orted", "prted", "gdb", "lldb-dap", "lldb-vscode"}
@@ -45,7 +48,9 @@ def _safe_role_name(node: Any) -> str:
 
 
 def prepare_corrupt_workspace_settings_dir(tmp_dir: str | Path) -> Path:
-    """Create a disposable workspace containing a syntactically malformed .gridlock/settings.toml."""
+    """Create a disposable workspace containing a syntactically malformed
+    .gridlock/settings.toml.
+    """
     ws_dir = Path(tmp_dir).resolve()
     gl_dir = ws_dir / ".gridlock"
     gl_dir.mkdir(parents=True, exist_ok=True)
@@ -54,7 +59,9 @@ def prepare_corrupt_workspace_settings_dir(tmp_dir: str | Path) -> Path:
 
 
 def prepare_corrupt_config_toml_dir(tmp_dir: str | Path) -> Path:
-    """Create an isolated config directory containing a syntactically malformed config.toml."""
+    """Create an isolated config directory containing a syntactically malformed
+    config.toml.
+    """
     cfg_dir = Path(tmp_dir).resolve()
     cfg_dir.mkdir(parents=True, exist_ok=True)
     (cfg_dir / "config.toml").write_text(
@@ -65,7 +72,9 @@ def prepare_corrupt_config_toml_dir(tmp_dir: str | Path) -> Path:
 
 
 def prepare_corrupt_state_toml_dir(tmp_dir: str | Path) -> Path:
-    """Create an isolated config directory containing a syntactically malformed state/state.toml."""
+    """Create an isolated config directory containing a syntactically malformed
+    state/state.toml.
+    """
     cfg_dir = Path(tmp_dir).resolve()
     state_dir = cfg_dir / "state"
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -83,7 +92,9 @@ def verify_restored_session_docks(
     expected_bp: str = "main",
     expected_watch: str = "argc",
 ) -> tuple[bool, str]:
-    """Verify that expected_bp appears in Breakpoints dock items and expected_watch in Watch dock items."""
+    """Verify that expected_bp appears in Breakpoints dock items and
+    expected_watch in Watch dock items.
+    """
     bp_clean = [str(t or "").strip() for t in bp_texts if str(t or "").strip()]
     watch_clean = [str(t or "").strip() for t in watch_texts if str(t or "").strip()]
     bp_ok = any(expected_bp in t for t in bp_clean)
@@ -104,12 +115,19 @@ def _safe_query_text(node: Any) -> str:
         if txt is not None:
             return str(txt.getText(0, -1) or "")
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     return ""
 
 
-def _collect_container_item_texts(container: Any, *, max_depth: int = 6) -> list[str]:
-    """Collect visible/accessible item strings from table cells, tree items, and column headers."""
+def _collect_container_item_texts(
+    container: Any,
+    *,
+    max_depth: int = 6,
+) -> list[str]:
+    """Collect visible/accessible item strings from table cells, tree items, and
+    column headers.
+    """
     if container is None:
         return []
     out: list[str] = []
@@ -135,7 +153,9 @@ def detect_child_orphans(
     before_pids: dict[int, str],
     after_pids: dict[int, str],
 ) -> list[tuple[int, str]]:
-    """Return sorted list of (pid, comm) entries present in after_pids but absent from before_pids."""
+    """Return sorted list of (pid, comm) entries present in after_pids but absent
+    from before_pids.
+    """
     return sorted((pid, comm) for pid, comm in after_pids.items() if pid not in before_pids)
 
 
@@ -197,7 +217,9 @@ def find_visible_dialog(
     *,
     title_contains: str | None = None,
 ) -> Any | None:
-    """Return the first visible dialog (optionally matching case-insensitive title_contains)."""
+    """Return the first visible dialog (optionally matching case-insensitive
+    title_contains).
+    """
     needle = title_contains.strip().lower() if title_contains else None
     for dlg in _find_visible_dialogs(app, main_frame):
         if needle is None or needle in _safe_node_name(dlg).lower():
@@ -212,7 +234,9 @@ def walk_and_trigger_menu(
     step_timeout: float = 3.0,
     interval: float = 0.05,
 ) -> Any:
-    """Walk a Qt6 menu/submenu path waiting for lazy QMenu::aboutToShow population, then invoke leaf."""
+    """Walk a Qt6 menu/submenu path waiting for lazy QMenu::aboutToShow
+    population, then invoke leaf.
+    """
     if menu_bar is None:
         raise AssertionError("Menu bar node is None")
     path = [str(label) for label in menu_path if str(label)]
@@ -223,7 +247,11 @@ def walk_and_trigger_menu(
     for idx, label in enumerate(path):
         depth = 2 if idx == 0 else 5
 
-        def _find_child(parent_node: Any = cur, lbl: str = label, d: int = depth) -> Any | None:
+        def _find_child(
+            parent_node: Any = cur,
+            lbl: str = label,
+            d: int = depth,
+        ) -> Any | None:
             found = find_first(parent_node, role="menu item", name=lbl, max_depth=d)
             if found is None:
                 found = find_first(parent_node, role="menu", name=lbl, max_depth=d)
@@ -240,13 +268,17 @@ def walk_and_trigger_menu(
             try:
                 invoke_action(cur)
             except Exception:
+                # Best-effort AT-SPI2/UI probe; continue on transient error.
                 pass
 
     invoke_action(cur)
     return cur
 
 
-def _trigger_menu_subprocess(target_pid: int, *menu_path: str) -> subprocess.Popen[str]:
+def _trigger_menu_subprocess(
+    target_pid: int,
+    *menu_path: str,
+) -> subprocess.Popen[str]:
     snippet = "\n".join(
         [
             "import sys, pyatspi",
@@ -288,7 +320,9 @@ def _open_menu_dialog(
     timeout: float = 6.0,
     retries: int = 2,
 ) -> tuple[Any, subprocess.Popen[str]]:
-    """Invoke a modal menu action in a helper subprocess and wait for its visible dialog."""
+    """Invoke a modal menu action in a helper subprocess and wait for its visible
+    dialog.
+    """
     last_err = ""
     attempts = max(1, int(retries))
     for attempt in range(1, attempts + 1):
@@ -328,6 +362,7 @@ def _dismiss_dialogs(app: Any, main_frame: Any) -> int:
                 try:
                     invoke_action(btn, "Press")
                 except Exception:
+                    # Best-effort AT-SPI2/UI probe; continue on transient error.
                     pass
                 dismissed += 1
                 break
@@ -361,7 +396,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiSessionsAndResilienceLive(unittest.TestCase):
-    """Live AT-SPI2 tests for session save/reload, layout recovery, and negative error resilience."""
+    """Live AT-SPI2 tests for session save/reload, layout recovery, and negative
+    error resilience.
+    """
 
     def test_01_session_save_reload_and_layout_recovery(self) -> None:
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
@@ -384,7 +421,8 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
             explicit_save_target = tmp_path / "saved_session.toml"
             snapshot_name = "e2e_snap"
 
-            # Phase A: Add breakpoint + watch, save session, and test layout recovery actions
+            # Phase A: Add breakpoint + watch, save session, and test layout
+            # recovery actions
             with GridLockSession(
                 gridlock_bin=gridlock_bin,
                 workspace=ws_dir,
@@ -424,7 +462,8 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                     description="'argc' watch expression added in Phase A",
                 )
 
-                # Verify File -> Save Session As... & File -> Load Session... exist and are enabled
+                # Verify File -> Save Session As... & File -> Load Session...
+                # exist and are enabled
                 mb = find_first(session.frame, role="menu bar", max_depth=3)
                 file_menu = find_first(mb, role="menu item", name="File", max_depth=2)
                 self.assertIsNotNone(file_menu)
@@ -435,7 +474,8 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 self.assertTrue(is_enabled(save_as_item))
                 self.assertTrue(is_enabled(load_item))
 
-                # Trigger File -> Save Session As... and save if Qt renders an in-app QFileDialog
+                # Trigger File -> Save Session As... and save if Qt renders an
+                # in-app QFileDialog
                 save_helper = _trigger_menu_subprocess(session.pid, "File", "Save Session As...")
                 try:
                     save_deadline = time.monotonic() + 2.5
@@ -472,7 +512,8 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 finally:
                     _finish_helper(save_helper)
 
-                # Always also save a named workspace snapshot (in-process QInputDialog -> .gridlock/sessions/<name>.toml)
+                # Always also save a named workspace snapshot (in-process
+                # QInputDialog -> .gridlock/sessions/<name>.toml)
                 dlg, snap_helper = _open_menu_dialog(
                     session.app,
                     session.frame,
@@ -510,7 +551,8 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 if saved_session_path is None:
                     saved_session_path = snap_file
 
-                # Layout reset & view recovery: ZEN Editing Mode (on -> off), Redock All, Reset Default Layout
+                # Layout reset & view recovery: ZEN Editing Mode (on -> off),
+                # Redock All, Reset Default Layout
                 view_menu = find_first(mb, role="menu item", name="View", max_depth=2)
                 self.assertIsNotNone(view_menu, "View menu not found")
                 zen_item = find_first(view_menu, role="menu item", name="ZEN Editing Mode", max_depth=5)
@@ -534,7 +576,8 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 reset_helper = _trigger_menu_subprocess(session.pid, "View", "Reset Default Window Layout")
                 try:
                     time.sleep(0.35)
-                    # Confirm if a reset layout dialog appears, or continue cleanly if immediate
+                    # Confirm if a reset layout dialog appears, or continue
+                    # cleanly if immediate
                     for dlg in _find_visible_dialogs(session.app, session.frame):
                         ok_or_yes = (
                             find_first(dlg, role="button", name="Yes", max_depth=6)
@@ -551,9 +594,12 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
             assert saved_session_path is not None
             self.assertTrue(verify_session_file_created(saved_session_path))
 
-            # Phase B: Launch fresh GridLockSession with same isolated config-dir & reload saved session.
-            # Use --session=<name> so Qt6 QGuiApplication does not intercept space-separated "--session <name>"
-            # as its X11/XSMP session-restoration flag before CliParser::process(app) runs.
+            # Phase B: Launch fresh GridLockSession with same isolated
+            # config-dir & reload saved session.
+            # Use --session=<name> so Qt6 QGuiApplication does not intercept
+            # space-separated "--session <name>"
+            # as its X11/XSMP session-restoration flag before
+            # CliParser::process(app) runs.
             with GridLockSession(
                 gridlock_bin=gridlock_bin,
                 workspace=ws_dir,
@@ -568,7 +614,8 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                     "Unexpected modal dialog hang after session reload",
                 )
 
-                # Explicitly assert main breakpoint and argc watch expression restored in their docks
+                # Explicitly assert main breakpoint and argc watch expression
+                # restored in their docks
                 bp_panel_b = find_first(reloaded.frame, role="panel", name="Breakpoints", max_depth=3)
                 self.assertIsNotNone(bp_panel_b, "Breakpoints dock panel missing after --session reload")
                 bp_tree_b = find_first(bp_panel_b, role="tree", name="Breakpoints list", max_depth=6)
@@ -602,7 +649,8 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                     )
                     self.assertTrue(ok, f"Session restore check failed: {reason}")
 
-                # Expand File -> Recent Sessions and click a real recent-session entry
+                # Expand File -> Recent Sessions and click a real
+                # recent-session entry
                 mb = find_first(reloaded.frame, role="menu bar", max_depth=3)
                 file_menu = find_first(mb, role="menu item", name="File", max_depth=2)
                 self.assertIsNotNone(file_menu, "File menu not found")
@@ -616,6 +664,7 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                     time.sleep(0.1)
                     invoke_action(recent_menu)
                 except Exception:
+                    # Best-effort AT-SPI2/UI probe; continue on transient error.
                     pass
 
                 def _find_clickable_recent_item() -> Any | None:
@@ -643,7 +692,8 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 _dismiss_dialogs(reloaded.app, reloaded.frame)
                 _assert_frame_responsive(reloaded.frame)
 
-                # Verify File -> Load Session... dialog opens and dismisses cleanly if in-app
+                # Verify File -> Load Session... dialog opens and dismisses
+                # cleanly if in-app
                 load_helper = _trigger_menu_subprocess(reloaded.pid, "File", "Load Session...")
                 try:
                     time.sleep(0.45)
@@ -663,7 +713,8 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="gridlock-resilience-") as tmp:
             tmp_path = Path(tmp)
 
-            # 1. Missing target binary must exit cleanly with clear error (no segfault or hang)
+            # 1. Missing target binary must exit cleanly with clear error (no
+            # segfault or hang)
             cfg_missing = tmp_path / "cfg_missing"
             ws_missing = tmp_path / "ws_missing"
             cfg_missing.mkdir(parents=True, exist_ok=True)
@@ -694,7 +745,8 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 f"Expected clear missing-target error message, got: {combined_err!r}",
             )
 
-            # 2. Corrupt workspace <ws>/.gridlock/settings.toml must recover cleanly without crashing
+            # 2. Corrupt workspace <ws>/.gridlock/settings.toml must recover
+            # cleanly without crashing
             cfg_corrupt = tmp_path / "cfg_corrupt"
             cfg_corrupt.mkdir(parents=True, exist_ok=True)
             ws_corrupt = prepare_corrupt_workspace_settings_dir(tmp_path / "ws_corrupt")
@@ -728,7 +780,9 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
         self.assertEqual(leaked, [], f"Leaked child processes detected: {leaked}")
 
     def test_03_corrupt_config_toml_and_state_toml_startup(self) -> None:
-        """Verify GridLock recovers cleanly at startup from corrupt config.toml and corrupt state.toml."""
+        """Verify GridLock recovers cleanly at startup from corrupt config.toml
+        and corrupt state.toml.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         before_pids = _snapshot_child_pids()

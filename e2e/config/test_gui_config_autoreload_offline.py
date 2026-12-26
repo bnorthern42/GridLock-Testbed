@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_config_autoreload.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_config_autoreload.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -22,7 +24,9 @@ from e2e.config.test_gui_config_autoreload import (  # noqa: E402
 
 
 class TestGuiConfigAutoreloadOffline(unittest.TestCase):
-    """Covers atomic TOML writing, config action matching across UI entry points, and template seed checks."""
+    """Covers atomic TOML writing, config action matching across UI entry points,
+    and template seed checks.
+    """
 
     def test_atomic_write_text_replaces_inode_and_leaves_no_temp_files(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-atomic-write-") as tmp:

@@ -1,4 +1,6 @@
-"""Live pyatspi GUI E2E tests for Odin, Zig, and Rust multi-threading and toolbar np MPI linkage."""
+"""Live pyatspi GUI E2E tests for Odin, Zig, and Rust multi-threading and toolbar
+np MPI linkage.
+"""
 
 from __future__ import annotations
 
@@ -18,28 +20,29 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
     set_spin_value,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
-)
 from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
-    HEX_ADDR_RE,
     _add_function_breakpoint,
     _read_text_widget,
     _stop_session_if_active,
+    HEX_ADDR_RE,
     parse_disasm_address_header,
     verify_call_stack_has_frame,
     verify_registers_populated,
 )
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
+)
+
 
 POLY_MPI_LINE_RE = re.compile(
     r"POLY_MPI\s+lang=(?P<lang>[a-z0-9_]+)\s+rank=(?P<rank>\d+)\s+size=(?P<size>\d+)\s+sum=(?P<sum>-?\d+)"
@@ -67,8 +70,12 @@ ORPHAN_WATCH_NAMES: tuple[str, ...] = (
 )
 
 
-def discover_parallel_fixtures(repo_root: str | Path) -> dict[str, dict[str, Path | None]]:
-    """Locate compiled Odin, Zig, and Rust threaded and MPI fixtures under build/bin/."""
+def discover_parallel_fixtures(
+    repo_root: str | Path,
+) -> dict[str, dict[str, Path | None]]:
+    """Locate compiled Odin, Zig, and Rust threaded and MPI fixtures under
+    build/bin/.
+    """
     root = Path(repo_root).resolve()
     bin_dir = root / "build" / "bin"
     result: dict[str, dict[str, Path | None]] = {}
@@ -91,12 +98,16 @@ def discover_parallel_fixtures(repo_root: str | Path) -> dict[str, dict[str, Pat
 
 
 def build_session_launch_args(config_dir: str | Path) -> list[str]:
-    """Return isolated GridLock CLI args without --ranks so top-toolbar np linkage is tested faithfully."""
+    """Return isolated GridLock CLI args without --ranks so top-toolbar np linkage
+    is tested faithfully.
+    """
     return ["--config-dir", str(config_dir)]
 
 
 def configure_toolbar_rank_count(frame: Any, np_value: int) -> int:
-    """Set Main Toolbar 'MPI Rank Count' (toolbarRankSpin) via AT-SPI2 Value interface and verify readback."""
+    """Set Main Toolbar 'MPI Rank Count' (toolbarRankSpin) via AT-SPI2 Value
+    interface and verify readback.
+    """
     tb = find_first(frame, role="tool bar", name="Main Toolbar", max_depth=3)
     if tb is None:
         raise AssertionError("Main Toolbar not found")
@@ -117,7 +128,9 @@ def parse_poly_mpi_output(
     expected_lang: str,
     expected_size: int,
 ) -> dict[str, Any]:
-    """Parse POLY_MPI lines and assert every rank 0..expected_size-1 matches expected_size and collective sum."""
+    """Parse POLY_MPI lines and assert every rank 0..expected_size-1 matches
+    expected_size and collective sum.
+    """
     matches = [
         {
             "lang": m.group("lang"),
@@ -165,7 +178,9 @@ def parse_poly_mpi_output(
 
 
 def count_observed_threads(labels: Sequence[str]) -> int:
-    """Count distinct live threads from Call Stack thread combo items or OS Threads table cells."""
+    """Count distinct live threads from Call Stack thread combo items or OS
+    Threads table cells.
+    """
     tids: set[str] = set()
     lwps: set[str] = set()
     for raw in labels:
@@ -186,8 +201,12 @@ def count_observed_threads(labels: Sequence[str]) -> int:
     return len(distinct)
 
 
-def snapshot_watched_pids(watch_names: Sequence[str] = ORPHAN_WATCH_NAMES) -> dict[int, str]:
-    """Snapshot currently running /proc PIDs matching watch_names (read-only, never touches unrelated apps)."""
+def snapshot_watched_pids(
+    watch_names: Sequence[str] = ORPHAN_WATCH_NAMES,
+) -> dict[int, str]:
+    """Snapshot currently running /proc PIDs matching watch_names (read-only,
+    never touches unrelated apps).
+    """
     wanted = {n.lower() for n in watch_names}
     found: dict[int, str] = {}
     proc_root = Path("/proc")
@@ -207,13 +226,18 @@ def snapshot_watched_pids(watch_names: Sequence[str] = ORPHAN_WATCH_NAMES) -> di
     return found
 
 
-def find_new_orphan_pids(before: Mapping[int, str], after: Mapping[int, str]) -> dict[int, str]:
+def find_new_orphan_pids(
+    before: Mapping[int, str],
+    after: Mapping[int, str],
+) -> dict[int, str]:
     """Return PIDs present in after that were NOT present in before."""
     return {pid: comm for pid, comm in after.items() if pid not in before}
 
 
 def format_parallel_report(rows: Sequence[Mapping[str, Any]]) -> str:
-    """Render a compact summary table of all Odin, Zig, and Rust threaded and MPI E2E cases."""
+    """Render a compact summary table of all Odin, Zig, and Rust threaded and MPI
+    E2E cases.
+    """
     cols = ("language", "mode", "fixture", "toolbar_np", "observed", "result", "notes")
     widths = {c: max(len(c), *(len(str(r.get(c, "-"))) for r in rows)) if rows else len(c) for c in cols}
     header = " | ".join(f"{c:<{widths[c]}}" for c in cols)
@@ -291,7 +315,11 @@ def _count_merged_stack_ranks(frame: Any) -> list[int]:
     return sorted(ranks)
 
 
-def _assert_no_new_orphans(before_pids: Mapping[int, str], *, wait_timeout: float = 8.0) -> None:
+def _assert_no_new_orphans(
+    before_pids: Mapping[int, str],
+    *,
+    wait_timeout: float = 8.0,
+) -> None:
     deadline = time.monotonic() + wait_timeout
     leaked: dict[int, str] = {}
     while time.monotonic() <= deadline:
@@ -319,7 +347,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiPolyglotParallelLive(unittest.TestCase):
-    """Live AT-SPI2 E2E tests for Odin, Zig, and Rust multi-threading and toolbar np MPI linkage."""
+    """Live AT-SPI2 E2E tests for Odin, Zig, and Rust multi-threading and toolbar
+    np MPI linkage.
+    """
 
     _rows: list[dict[str, Any]] = []
 
@@ -412,7 +442,8 @@ class TestGuiPolyglotParallelLive(unittest.TestCase):
                     addr = parse_disasm_address_header(sess.frame)
                     self.assertRegex(addr, HEX_ADDR_RE)
 
-                    # Verify >= 3 live threads (main + 2 barrier-held workers) in Call Stack Thread combo
+                    # Verify >= 3 live threads (main + 2 barrier-held workers)
+                    # in Call Stack Thread combo
                     thread_labels = wait_for(
                         lambda: (
                             lbls
@@ -435,7 +466,8 @@ class TestGuiPolyglotParallelLive(unittest.TestCase):
                         description=f"{lang} Step Over completed",
                     )
 
-                    # Stop session cleanly while active and verify zero leftover child binary or gdb processes
+                    # Stop session cleanly while active and verify zero
+                    # leftover child binary or gdb processes
                     _stop_session_if_active(sess.frame)
                 finally:
                     _stop_session_if_active(sess.frame)
@@ -477,7 +509,8 @@ class TestGuiPolyglotParallelLive(unittest.TestCase):
             iso_bin = ws_dir / bin_path.name
             shutil.copy2(bin_path, iso_bin)
 
-            # Launch WITHOUT --ranks so top-toolbar np linkage is strictly exercised
+            # Launch WITHOUT --ranks so top-toolbar np linkage is strictly
+            # exercised
             with GridLockSession(
                 gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
                 workspace=ws_dir,
@@ -539,7 +572,8 @@ class TestGuiPolyglotParallelLive(unittest.TestCase):
                     self.assertEqual(pass1_parsed["sizes_seen"], [2])
                     _stop_session_if_active(sess.frame)
 
-                    # Pass 2: Dynamically update top-toolbar MPI Rank Count inside the SAME GridLock session
+                    # Pass 2: Dynamically update top-toolbar MPI Rank Count
+                    # inside the SAME GridLock session
                     prev_out = _read_program_output(sess.frame)
                     self.assertEqual(configure_toolbar_rank_count(sess.frame, second_np), second_np)
                     time.sleep(0.2)
@@ -586,7 +620,11 @@ class TestGuiPolyglotParallelLive(unittest.TestCase):
         )
 
     @staticmethod
-    def _try_parse_mpi_output(output_text: str, lang: str, expected_size: int) -> dict[str, Any] | None:
+    def _try_parse_mpi_output(
+        output_text: str,
+        lang: str,
+        expected_size: int,
+    ) -> dict[str, Any] | None:
         try:
             return parse_poly_mpi_output(output_text, expected_lang=lang, expected_size=expected_size)
         except AssertionError:

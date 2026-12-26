@@ -1,8 +1,9 @@
-"""Reusable native pyatspi GUI driver harness for GridLock (e2e/pyatspi_harness.py).
+"""Reusable native pyatspi GUI driver harness for GridLock.
 
-Builds on e2e/pyatspi_smoke.py (PID-matched AT-SPI2 discovery, window verification,
-and tree dumping) to provide a GridLockSession context manager, widget lookup/wait
-helpers, and safe AT-SPI2 interaction/state primitives for comprehensive GUI E2E tests.
+Builds on ``e2e/pyatspi_smoke.py`` (PID-matched AT-SPI2 discovery, window
+verification, and tree dumping) to provide a ``GridLockSession`` context
+manager, widget lookup/wait helpers, and safe AT-SPI2 interaction/state
+primitives for comprehensive GUI E2E tests.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from e2e.pyatspi_smoke import (
     resolve_workspace_root,
     verify_main_window,
 )
+
 
 T = TypeVar("T")
 
@@ -54,7 +56,18 @@ def find_all(
     name_regex: str | None = None,
     max_depth: int = 8,
 ) -> list[Any]:
-    """Return all descendant nodes (including root) matching the given filters up to max_depth."""
+    """Return all descendant nodes matching the given filters.
+
+    Args:
+        root: Root AT-SPI2 accessible node to traverse.
+        role: Optional case-insensitive accessible role name filter.
+        name: Optional exact accessible node name filter.
+        name_regex: Optional regular expression matched against node names.
+        max_depth: Maximum traversal depth below ``root``.
+
+    Returns:
+        List of matching accessible nodes in pre-order traversal order.
+    """
     if root is None:
         return []
     compiled = re.compile(name_regex) if name_regex is not None else None
@@ -79,7 +92,18 @@ def find_first(
     name_regex: str | None = None,
     max_depth: int = 8,
 ) -> Any | None:
-    """Return the first node matching the given filters up to max_depth, or None."""
+    """Return the first descendant node matching the given filters.
+
+    Args:
+        root: Root AT-SPI2 accessible node to traverse.
+        role: Optional case-insensitive accessible role name filter.
+        name: Optional exact accessible node name filter.
+        name_regex: Optional regular expression matched against node names.
+        max_depth: Maximum traversal depth below ``root``.
+
+    Returns:
+        First matching accessible node, or ``None`` if no node matches.
+    """
     if root is None:
         return None
     compiled = re.compile(name_regex) if name_regex is not None else None
@@ -104,7 +128,21 @@ def wait_for(
     interval: float = 0.1,
     description: str = "condition",
 ) -> T:
-    """Poll predicate() until it returns a truthy value or raise TimeoutError."""
+    """Poll ``predicate`` until it returns a truthy value.
+
+    Args:
+        predicate: Zero-argument callable polled until it returns a value
+            other than ``None`` or ``False``.
+        timeout: Maximum wait duration in seconds.
+        interval: Sleep interval between polls in seconds.
+        description: Human-readable condition label for timeout errors.
+
+    Returns:
+        First truthy value returned by ``predicate``.
+
+    Raises:
+        TimeoutError: If ``timeout`` elapses before ``predicate`` succeeds.
+    """
     deadline = time.monotonic() + timeout
     last_exc: Exception | None = None
     while True:
@@ -115,24 +153,41 @@ def wait_for(
         except Exception as exc:
             last_exc = exc
         if time.monotonic() >= deadline:
-            detail = f" (last error: {last_exc})" if last_exc is not None else ""
-            raise TimeoutError(f"Timed out after {timeout}s waiting for {description}{detail}")
+            detail = (
+                f" (last error: {last_exc})" if last_exc is not None else ""
+            )
+            raise TimeoutError(
+                f"Timed out after {timeout}s waiting for {description}{detail}"
+            )
         time.sleep(interval)
 
 
 def invoke_action(node: Any, action_name: str | None = None) -> None:
-    """Invoke an AT-SPI2 Action on node (defaults to index 0 when action_name is None)."""
+    """Invoke an AT-SPI2 Action on ``node``.
+
+    Args:
+        node: Target AT-SPI2 accessible node supporting the Action interface.
+        action_name: Optional case-insensitive action name. Uses action
+            index ``0`` when ``None``.
+
+    Raises:
+        RuntimeError: If the node exposes no Action interface, zero actions,
+            or ``doAction`` returns ``False``.
+        LookupError: If ``action_name`` is not among the node's actions.
+    """
     try:
         action_iface = node.queryAction()
     except Exception as exc:
         raise RuntimeError(
-            f"Node '{_safe_node_name(node)}' ({_safe_node_role(node)}) does not support AT-SPI2 Action"
+            f"Node '{_safe_node_name(node)}' ({_safe_node_role(node)}) "
+            "does not support AT-SPI2 Action"
         ) from exc
 
     count = int(getattr(action_iface, "nActions", 0))
     if count <= 0:
         raise RuntimeError(
-            f"Node '{_safe_node_name(node)}' ({_safe_node_role(node)}) exposes zero actions"
+            f"Node '{_safe_node_name(node)}' ({_safe_node_role(node)}) "
+            "exposes zero actions"
         )
 
     target_idx = 0
@@ -147,7 +202,8 @@ def invoke_action(node: Any, action_name: str | None = None) -> None:
                 break
         if matched < 0:
             raise LookupError(
-                f"Action '{action_name}' not found on '{_safe_node_name(node)}'; available: {available}"
+                f"Action '{action_name}' not found on "
+                f"'{_safe_node_name(node)}'; available: {available}"
             )
         target_idx = matched
 
@@ -159,12 +215,21 @@ def invoke_action(node: Any, action_name: str | None = None) -> None:
 
 
 def set_text(node: Any, value: str) -> None:
-    """Replace the text of an AT-SPI2 EditableText node safely."""
+    """Replace the text of an AT-SPI2 EditableText node safely.
+
+    Args:
+        node: Target AT-SPI2 accessible node supporting EditableText.
+        value: Replacement text string to insert.
+
+    Raises:
+        RuntimeError: If EditableText is unavailable or text mutation fails.
+    """
     try:
         editable = node.queryEditableText()
     except Exception as exc:
         raise RuntimeError(
-            f"Node '{_safe_node_name(node)}' ({_safe_node_role(node)}) does not support AT-SPI2 EditableText"
+            f"Node '{_safe_node_name(node)}' ({_safe_node_role(node)}) "
+            "does not support AT-SPI2 EditableText"
         ) from exc
 
     char_count = 0
@@ -177,21 +242,38 @@ def set_text(node: Any, value: str) -> None:
     if char_count > 0:
         deleted = editable.deleteText(0, char_count)
         if deleted is False:
-            raise RuntimeError(f"deleteText(0, {char_count}) failed on '{_safe_node_name(node)}'")
+            raise RuntimeError(
+                f"deleteText(0, {char_count}) failed on "
+                f"'{_safe_node_name(node)}'"
+            )
 
     if value:
         inserted = editable.insertText(0, value, len(value))
         if inserted is False:
-            raise RuntimeError(f"insertText failed on '{_safe_node_name(node)}'")
+            raise RuntimeError(
+                f"insertText failed on '{_safe_node_name(node)}'"
+            )
 
 
 def set_spin_value(node: Any, value: float | int) -> float:
-    """Set the numeric value of an AT-SPI2 Value/spin-button node and return the resulting value."""
+    """Set the numeric value of an AT-SPI2 Value/spin-button node.
+
+    Args:
+        node: Target AT-SPI2 accessible node supporting the Value interface.
+        value: Numeric value to assign to ``currentValue``.
+
+    Returns:
+        Resulting floating-point ``currentValue`` reported by the node.
+
+    Raises:
+        RuntimeError: If the node does not support the AT-SPI2 Value interface.
+    """
     try:
         val_iface = node.queryValue()
     except Exception as exc:
         raise RuntimeError(
-            f"Node '{_safe_node_name(node)}' ({_safe_node_role(node)}) does not support AT-SPI2 Value"
+            f"Node '{_safe_node_name(node)}' ({_safe_node_role(node)}) "
+            "does not support AT-SPI2 Value"
         ) from exc
 
     val_iface.currentValue = float(value)
@@ -199,7 +281,15 @@ def set_spin_value(node: Any, value: float | int) -> float:
 
 
 def get_state_names(node: Any) -> set[str]:
-    """Return normalized lowercase AT-SPI2 state names for node (e.g. 'enabled', 'checked')."""
+    """Return normalized lowercase AT-SPI2 state names for ``node``.
+
+    Args:
+        node: Target AT-SPI2 accessible node.
+
+    Returns:
+        Set of normalized lowercase hyphenated state names (for example,
+        ``"enabled"`` or ``"checked"``).
+    """
     names: set[str] = set()
     try:
         state_set = node.getState()
@@ -226,12 +316,26 @@ def get_state_names(node: Any) -> set[str]:
 
 
 def is_enabled(node: Any) -> bool:
-    """Return True if node exposes the AT-SPI2 enabled state."""
+    """Return whether ``node`` exposes the AT-SPI2 ``enabled`` state.
+
+    Args:
+        node: Target AT-SPI2 accessible node.
+
+    Returns:
+        ``True`` if the node is enabled, otherwise ``False``.
+    """
     return "enabled" in get_state_names(node)
 
 
 def is_checked(node: Any) -> bool:
-    """Return True if node exposes the AT-SPI2 checked state."""
+    """Return whether ``node`` exposes the AT-SPI2 ``checked`` state.
+
+    Args:
+        node: Target AT-SPI2 accessible node.
+
+    Returns:
+        ``True`` if the node is checked, otherwise ``False``.
+    """
     return "checked" in get_state_names(node)
 
 
@@ -243,7 +347,9 @@ def _find_main_frame(app_node: Any) -> Any | None:
 
 
 class GridLockSession:
-    """Context manager launching GridLock with AT-SPI2 enabled and guaranteed process cleanup."""
+    """Context manager launching GridLock with AT-SPI2 enabled and guaranteed
+    process cleanup.
+    """
 
     def __init__(
         self,
@@ -279,9 +385,14 @@ class GridLockSession:
 
             self._pyatspi_mod = pyatspi
 
-        if not self.gridlock_bin or not Path(self.gridlock_bin).is_file() or not os.access(self.gridlock_bin, os.X_OK):
+        if (
+            not self.gridlock_bin
+            or not Path(self.gridlock_bin).is_file()
+            or not os.access(self.gridlock_bin, os.X_OK)
+        ):
             raise FileNotFoundError(
-                f"GridLock binary missing or not executable: {self.gridlock_bin or '(unset)'}"
+                "GridLock binary missing or not executable: "
+                f"{self.gridlock_bin or '(unset)'}"
             )
 
         launch_env = {
@@ -302,19 +413,26 @@ class GridLockSession:
         self.pid = self.proc.pid
 
         try:
-            self.app = _poll_gridlock_app(self._pyatspi_mod, self.timeout, target_pid=self.pid)
+            self.app = _poll_gridlock_app(
+                self._pyatspi_mod, self.timeout, target_pid=self.pid
+            )
             if self.app is None:
                 raise TimeoutError(
-                    f"Timed out after {self.timeout}s waiting for GridLock (pid={self.pid}) in AT-SPI2"
+                    f"Timed out after {self.timeout}s waiting for "
+                    f"GridLock (pid={self.pid}) in AT-SPI2"
                 )
             ok_win, win_msg = verify_main_window(self.app)
             if not ok_win:
                 raise RuntimeError(win_msg)
             self.frame = _find_main_frame(self.app)
             if self.frame is None:
-                raise RuntimeError("GridLock main frame disappeared after AT-SPI2 discovery")
+                raise RuntimeError(
+                    "GridLock main frame disappeared after AT-SPI2 discovery"
+                )
         except Exception:
-            self._cleanup_and_capture(capture_failure=True, error_msg="Session startup failed")
+            self._cleanup_and_capture(
+                capture_failure=True, error_msg="Session startup failed"
+            )
             raise
 
         return self
@@ -326,7 +444,12 @@ class GridLockSession:
         )
         return False
 
-    def _cleanup_and_capture(self, *, capture_failure: bool, error_msg: str) -> None:
+    def _cleanup_and_capture(
+        self,
+        *,
+        capture_failure: bool,
+        error_msg: str,
+    ) -> None:
         tree_dict: dict[str, Any] | None = None
         stats: dict[str, int] | None = None
         app_name = "(none)"
@@ -344,7 +467,8 @@ class GridLockSession:
                 out_tail, err_tail = self.proc.communicate(timeout=1.0)
                 self.stdout = out_tail or ""
                 self.stderr = err_tail or ""
-            except Exception:
+            except (OSError, subprocess.SubprocessError):
+                # Best-effort tail drain after process termination.
                 pass
 
         if capture_failure and self.artifacts_dir is not None:
@@ -422,12 +546,28 @@ def collect_showing_panel_controls(
     *,
     max_depth: int = 16,
 ) -> tuple[tuple[int, int, int, int], list[dict[str, Any]]]:
-    """Collect showing leaf interactive controls and standalone labels inside panel_node."""
+    """Collect showing leaf controls and standalone labels inside a panel.
+
+    Args:
+        panel_node: Root AT-SPI2 panel or tab container node to inspect.
+        max_depth: Maximum traversal depth below ``panel_node``.
+
+    Returns:
+        Tuple ``(panel_rect, controls)`` where ``panel_rect`` is
+        ``(x, y, width, height)`` and ``controls`` is a list of leaf control
+        dictionaries containing role, name, rect, and scroll-viewport flags.
+    """
     panel_rect = (0, 0, 0, 0)
     try:
         pext = panel_node.queryComponent().getExtents(0)
-        panel_rect = (int(pext.x), int(pext.y), int(pext.width), int(pext.height))
+        panel_rect = (
+            int(pext.x),
+            int(pext.y),
+            int(pext.width),
+            int(pext.height),
+        )
     except Exception:
+        # AT-SPI2 Component interface may be absent on headless/mock panels.
         pass
 
     controls: list[dict[str, Any]] = []
@@ -458,6 +598,7 @@ def collect_showing_panel_controls(
             ext = node.queryComponent().getExtents(0)
             rect = (int(ext.x), int(ext.y), int(ext.width), int(ext.height))
         except Exception:
+            # Best-effort bounds read; fall back to zero rect if unavailable.
             pass
 
         is_leaf_control = role in LEAF_LAYOUT_AUDIT_ROLES
@@ -496,7 +637,22 @@ def audit_active_tab_layout(
     min_primary_height: int = 48,
     clip_tolerance_px: int = 2,
 ) -> dict[str, Any]:
-    """Audit showing controls in an active tab for sibling overlaps, clipping/slivers, and squished panes."""
+    """Audit showing controls in an active tab for overlaps and clipping.
+
+    Args:
+        panel_rect: Container bounding box ``(x, y, width, height)``.
+        controls: Control dictionaries collected from the active panel.
+        primary_panes: Optional primary pane descriptors with minimum heights.
+        overlap_tolerance_px: Allowed overlap margin in pixels.
+        min_width: Minimum non-sliver width for interactive controls.
+        min_height: Minimum non-sliver height for interactive controls.
+        min_primary_height: Default minimum height for primary panes.
+        clip_tolerance_px: Allowed container overflow margin in pixels.
+
+    Returns:
+        Audit summary dictionary with ``overlaps``, ``clipped``,
+        ``primary_panes``, and overall ``status``.
+    """
     px, py, pw, ph = (int(panel_rect[0]), int(panel_rect[1]), int(panel_rect[2]), int(panel_rect[3]))
 
     active: list[dict[str, Any]] = []

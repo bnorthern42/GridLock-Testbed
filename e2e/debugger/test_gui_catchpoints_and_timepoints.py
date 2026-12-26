@@ -1,4 +1,6 @@
-"""Live pyatspi functional GUI validation for Signals & Catchpoints, Process Checkpoints, Tracepoints, and Timepoints."""
+"""Live pyatspi functional GUI validation for Signals & Catchpoints, Process
+Checkpoints, Tracepoints, and Timepoints.
+"""
 
 from __future__ import annotations
 
@@ -20,10 +22,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -31,9 +33,28 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+    _dismiss_dialogs,
+    _finish_helper,
+    _open_menu_dialog,
+    _snapshot_child_pids,
+    detect_child_orphans,
+)
+from e2e.debugger.catchpoints_helpers import (  # noqa: E402, F401
+    _count_interactive,
+    _live_prereqs,
+    _safe_role,
+    _set_signal_disposition_via_ui,
+    _toggle_table_cell_checkbox,
+    detect_catchpoint_stop_reason,
+    discover_timepoint_actions,
+    format_catchpoint_timepoint_report,
+    GDB_INT_RE,
+    INTERACTIVE_ROLES,
+    parse_gdb_info_handle_flags,
+    parse_gdb_int_value,
+    verify_catchpoint_entry_present,
 )
 from e2e.debugger.test_gui_execution_center import (  # noqa: E402
     _close_ecc_dialog,
@@ -44,36 +65,20 @@ from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
     _stop_session_if_active,
     verify_call_stack_has_frame,
 )
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _assert_frame_responsive,
-    _dismiss_dialogs,
-    _finish_helper,
-    _open_menu_dialog,
-    _snapshot_child_pids,
-    detect_child_orphans,
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
 )
 
-from e2e.debugger.catchpoints_helpers import (  # noqa: E402, F401
-    INTERACTIVE_ROLES,
-    _safe_role,
-    verify_catchpoint_entry_present,
-    discover_timepoint_actions,
-    GDB_INT_RE,
-    parse_gdb_int_value,
-    detect_catchpoint_stop_reason,
-    parse_gdb_info_handle_flags,
-    _toggle_table_cell_checkbox,
-    _set_signal_disposition_via_ui,
-    format_catchpoint_timepoint_report,
-    _count_interactive,
-    _live_prereqs,
-)
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiCatchpointsAndTimepointsLive(unittest.TestCase):
-    """Live AT-SPI2 functional validation of catchpoints, signals, checkpoints, tracepoints, and timepoints."""
+    """Live AT-SPI2 functional validation of catchpoints, signals, checkpoints,
+    tracepoints, and timepoints.
+    """
 
     def test_signals_catchpoints_checkpoints_and_timepoints(self) -> None:
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
@@ -99,7 +104,8 @@ class TestGuiCatchpointsAndTimepointsLive(unittest.TestCase):
                 artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
             ) as session:
                 try:
-                    # Pause live session at main so GDB catchpoint and CoW checkpoint actions are live
+                    # Pause live session at main so GDB catchpoint and CoW
+                    # checkpoint actions are live
                     _add_function_breakpoint(session.frame, "main")
                     tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
                     self.assertIsNotNone(tb, "Main Toolbar not found")
@@ -130,7 +136,8 @@ class TestGuiCatchpointsAndTimepointsLive(unittest.TestCase):
                         sig_ctrl_count = _count_interactive(sig_dlg)
                         self.assertGreaterEqual(sig_ctrl_count, 10)
 
-                        # Verify Signal Disposition Matrix contains SIGUSR1 and tolerates valid/invalid filters
+                        # Verify Signal Disposition Matrix contains SIGUSR1 and
+                        # tolerates valid/invalid filters
                         sig_tables = [
                             t for t in find_all(sig_dlg, role="table", max_depth=12) if "showing" in get_state_names(t)
                         ]
@@ -153,7 +160,8 @@ class TestGuiCatchpointsAndTimepointsLive(unittest.TestCase):
                             set_text(sig_filter, "")
                             time.sleep(0.1)
 
-                        # Switch to Catchpoints tab and add a live C++ throw catchpoint
+                        # Switch to Catchpoints tab and add a live C++ throw
+                        # catchpoint
                         cp_tab = find_first(sig_dlg, role="page tab", name="Catchpoints", max_depth=12)
                         self.assertIsNotNone(cp_tab, "Catchpoints tab not found")
                         invoke_action(cp_tab, "Press")
@@ -192,7 +200,8 @@ class TestGuiCatchpointsAndTimepointsLive(unittest.TestCase):
                             description="Added C++ throw catchpoint in Catchpoints table",
                         )
 
-                        # Toggle mmap syscall checkbox and restore; verify invalid syscall input does not crash
+                        # Toggle mmap syscall checkbox and restore; verify
+                        # invalid syscall input does not crash
                         mmap_chk = find_first(sig_dlg, role="check box", name="mmap", max_depth=12)
                         self.assertIsNotNone(mmap_chk, "mmap syscall checkbox missing")
                         before_mmap = is_checked(mmap_chk)
@@ -233,7 +242,8 @@ class TestGuiCatchpointsAndTimepointsLive(unittest.TestCase):
 
                     _assert_frame_responsive(session.frame)
 
-                    # 2. Debug -> Process Checkpoints... (live while paused at main)
+                    # 2. Debug -> Process Checkpoints... (live while paused at
+                    # main)
                     chk_dlg, chk_helper = _open_menu_dialog(
                         session.app,
                         session.frame,
@@ -292,7 +302,8 @@ class TestGuiCatchpointsAndTimepointsLive(unittest.TestCase):
                     finally:
                         _finish_helper(chk_helper)
 
-                    # 3. Command Palette discovery for timepoint / tracepoint / checkpoint
+                    # 3. Command Palette discovery for timepoint / tracepoint /
+                    # checkpoint
                     pal_dlg, pal_helper = _open_menu_dialog(
                         session.app,
                         session.frame,
@@ -344,7 +355,8 @@ class TestGuiCatchpointsAndTimepointsLive(unittest.TestCase):
                                 }
                             )
 
-                    # 4. Execution Control Center -> Timepoints, Tracepoints, Checkpoints sections
+                    # 4. Execution Control Center -> Timepoints, Tracepoints,
+                    # Checkpoints sections
                     ecc_dlg, ecc_helper = _open_menu_dialog(
                         session.app,
                         session.frame,
@@ -403,7 +415,9 @@ class TestGuiCatchpointsAndTimepointsLive(unittest.TestCase):
         self.assertEqual(leaked, [], f"Leaked child processes detected: {leaked}")
 
     def test_02_live_sigusr1_cpp_throw_and_mmap_catchpoints(self) -> None:
-        """Against a disposable C++ helper, actually hit mmap catchpoint, raise SIGUSR1, and catch C++ throw."""
+        """Against a disposable C++ helper, actually hit mmap catchpoint, raise
+        SIGUSR1, and catch C++ throw.
+        """
         cxx = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
         if not cxx:
             self.skipTest("No C++ compiler available to build disposable catchpoint helper")
@@ -488,7 +502,8 @@ int main() {
                         invoke_action(run_btn)
                         _wait_for_stopped(session.frame, timeout=15.0)
 
-                        # 1. Arm mmap syscall catchpoint via Signals & Catchpoints dialog
+                        # 1. Arm mmap syscall catchpoint via Signals &
+                        # Catchpoints dialog
                         sig_dlg, sig_h = _open_menu_dialog(
                             session.app,
                             session.frame,
@@ -530,7 +545,8 @@ int main() {
                             f"Expected live mmap catchpoint stop, got: {mmap_out[-400:]!r}",
                         )
 
-                        # Clear mmap catchpoint, then toggle SIGUSR1 Stop/Print/Pass directly in Signal Disposition UI
+                        # Clear mmap catchpoint, then toggle SIGUSR1
+                        # Stop/Print/Pass directly in Signal Disposition UI
                         _send_gdb_cmd(session.frame, "delete 2", wait_s=0.25)
 
                         _set_signal_disposition_via_ui(
@@ -557,7 +573,8 @@ int main() {
                             f"Expected SIGUSR1 Stop=Yes/Print=Yes/Pass=Yes after UI toggle, got {h_pass!r}",
                         )
 
-                        # 3. Continue -> hit real SIGUSR1 signal stop configured via UI matrix
+                        # 3. Continue -> hit real SIGUSR1 signal stop
+                        # configured via UI matrix
                         invoke_action(cont_btn, "Press")
                         time.sleep(0.4)
                         _wait_for_stopped(session.frame, timeout=12.0)
@@ -567,7 +584,8 @@ int main() {
                             f"Expected live SIGUSR1 stop, got: {sig_out[-400:]!r}",
                         )
 
-                        # 4. Arm C++ throw catchpoint via Signals & Catchpoints dialog and Continue -> hit __cxa_throw
+                        # 4. Arm C++ throw catchpoint via Signals & Catchpoints
+                        # dialog and Continue -> hit __cxa_throw
                         sig_dlg2, sig_h2 = _open_menu_dialog(
                             session.app,
                             session.frame,
@@ -614,7 +632,9 @@ int main() {
         self.assertEqual(leaked, [], f"Leaked child processes detected: {leaked}")
 
     def test_03_live_cow_checkpoint_create_restore_and_delete(self) -> None:
-        """Create a live CoW checkpoint, mutate memory, Restore (roll back) proving state reverts, then Delete."""
+        """Create a live CoW checkpoint, mutate memory, Restore (roll back)
+        proving state reverts, then Delete.
+        """
         cxx = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
         if not cxx:
             self.skipTest("No C++ compiler available to build disposable checkpoint helper")
@@ -686,7 +706,8 @@ int main() {
                         val_init = parse_gdb_int_value(_send_gdb_cmd(session.frame, "print cp_state", wait_s=0.35))
                         self.assertEqual(val_init, 111, f"Expected initial cp_state == 111 at main, got {val_init}")
 
-                        # 1. Create a live CoW checkpoint at main (cp_state == 111)
+                        # 1. Create a live CoW checkpoint at main (cp_state ==
+                        # 111)
                         chk_dlg, chk_h = _open_menu_dialog(
                             session.app,
                             session.frame,
@@ -702,7 +723,8 @@ int main() {
                                 chk_dlg, role="button", name="Create CoW Checkpoint (Ctrl+Shift+K)", max_depth=12
                             )
                             self.assertIsNotNone(create_btn)
-                            # Invoke asynchronously via AT-SPI2 so modal Safety Confirmation does not block
+                            # Invoke asynchronously via AT-SPI2 so modal Safety
+                            # Confirmation does not block
                             create_thr = threading.Thread(
                                 target=lambda: invoke_action(create_btn, "Press"), daemon=True
                             )
@@ -737,11 +759,16 @@ int main() {
                         val_mut = parse_gdb_int_value(_send_gdb_cmd(session.frame, "print cp_state", wait_s=0.35))
                         self.assertEqual(val_mut, 999, f"Expected mutated cp_state == 999, got {val_mut}")
 
-                        def _click_cp_table_action(dlg_node: Any, col_header: str, confirm_title: str) -> None:
+                        def _click_cp_table_action(
+                            dlg_node: Any,
+                            col_header: str,
+                            confirm_title: str,
+                        ) -> None:
                             tbl = find_first(dlg_node, role="table", max_depth=10)
                             self.assertIsNotNone(tbl, "Checkpoint table not found")
 
-                            # Identify the saved CoW snapshot row (checkpoint ID > 0; row 0 is active checkpoint #0)
+                            # Identify the saved CoW snapshot row (checkpoint
+                            # ID > 0; row 0 is active checkpoint #0)
                             ti = tbl.queryTable()
                             target_row = -1
                             for r in range(int(ti.nRows)):
@@ -753,7 +780,8 @@ int main() {
                             if target_row < 0:
                                 target_row = max(0, int(ti.nRows) - 1)
 
-                            # Prefer direct AT-SPI button widget on target_row (zero screen offsets)
+                            # Prefer direct AT-SPI button widget on target_row
+                            # (zero screen offsets)
                             action_thr: threading.Thread | None = None
                             col_btns = find_all(tbl, role="button", name=col_header, max_depth=6)
                             cell_btn = col_btns[target_row] if target_row < len(col_btns) else None
@@ -763,7 +791,9 @@ int main() {
                                 )
                                 action_thr.start()
                             else:
-                                # Fallback: resolve the exact target_row cell via AT-SPI Table interface and use its own extents
+                                # Fallback: resolve the exact target_row cell
+                                # via AT-SPI Table interface and use its own
+                                # extents
                                 col_idx = -1
                                 for c in range(int(ti.nColumns)):
                                     if col_header.lower() in str(ti.getColumnDescription(c) or "").lower():
@@ -818,7 +848,8 @@ int main() {
                             if action_thr is not None:
                                 action_thr.join(timeout=2.0)
 
-                        # 3. Restore (roll back) the CoW checkpoint and verify cp_state reverts 999 -> 111
+                        # 3. Restore (roll back) the CoW checkpoint and verify
+                        # cp_state reverts 999 -> 111
                         chk_dlg2, chk_h2 = _open_menu_dialog(
                             session.app,
                             session.frame,
@@ -848,7 +879,8 @@ int main() {
                         )
                         self.assertEqual(val_reverted, 111)
 
-                        # 4. Delete the saved CoW checkpoint (id > 0) and confirm its row is removed from the table
+                        # 4. Delete the saved CoW checkpoint (id > 0) and
+                        # confirm its row is removed from the table
                         chk_dlg3, chk_h3 = _open_menu_dialog(
                             session.app,
                             session.frame,
@@ -902,6 +934,7 @@ int main() {
 
         leaked = detect_child_orphans(before_pids, _snapshot_child_pids())
         self.assertEqual(leaked, [], f"Leaked child processes detected: {leaked}")
+
 
 if __name__ == "__main__":
     unittest.main()

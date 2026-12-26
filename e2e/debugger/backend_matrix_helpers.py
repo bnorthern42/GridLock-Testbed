@@ -28,11 +28,13 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     resolve_gridlock_bin,
 )
 
+
 def _safe_role_name(node: Any) -> str:
     try:
         return str(node.getRoleName() or "").strip().lower()
     except Exception:
         return ""
+
 
 HEX_ADDR_RE = re.compile(r"0x[0-9a-fA-F]+")
 
@@ -66,8 +68,10 @@ NON_EXECUTABLE_SUFFIXES: frozenset[str] = frozenset(
     {".log", ".txt", ".o", ".a", ".so", ".d", ".json", ".toml", ".lua"}
 )
 
+
 def _is_executable_file(path: Path) -> bool:
     return path.is_file() and os.access(path, os.X_OK)
+
 
 def _is_mpi_matrix_target(profile: str, binary_name: str) -> bool:
     low_prof = profile.lower()
@@ -79,6 +83,7 @@ def _is_mpi_matrix_target(profile: str, binary_name: str) -> bool:
         or low_prof.startswith("mpich")
         or low_prof.startswith("intel-mpi")
     )
+
 
 def discover_matrix_targets(repo_root: str | Path) -> list[dict[str, Any]]:
     """Auto-discover compiled executable binaries under build/matrix/<profile>/."""
@@ -110,7 +115,10 @@ def discover_matrix_targets(repo_root: str | Path) -> list[dict[str, Any]]:
             )
     return discovered
 
-def detect_lldb_dap(which_fn: Callable[[str], str | None] | None = None) -> str | None:
+
+def detect_lldb_dap(
+    which_fn: Callable[[str], str | None] | None = None,
+) -> str | None:
     """Detect lldb-dap or lldb-vscode on PATH without spawning subprocesses."""
     resolver = which_fn or shutil.which
     for candidate in ("lldb-dap", "lldb-vscode"):
@@ -119,11 +127,15 @@ def detect_lldb_dap(which_fn: Callable[[str], str | None] | None = None) -> str 
             return str(found)
     return None
 
+
 def should_require_lldb_dap(env: Mapping[str, str] | None = None) -> bool:
-    """Return True when GRIDLOCK_REQUIRE_LLDB_DAP enforces failing instead of skipping if lldb-dap is absent."""
+    """Return True when GRIDLOCK_REQUIRE_LLDB_DAP enforces failing instead of
+    skipping if lldb-dap is absent.
+    """
     source = os.environ if env is None else env
     raw = str(source.get("GRIDLOCK_REQUIRE_LLDB_DAP", "")).strip().lower()
     return raw in ("1", "true", "yes", "on")
+
 
 def resolve_required_lldb_dap(
     which_fn: Callable[[str], str | None] | None = None,
@@ -140,8 +152,11 @@ def resolve_required_lldb_dap(
         )
     return None, None
 
+
 def build_parity_targets(repo_root: str | Path) -> list[dict[str, Any]]:
-    """Return ordered list of available parity targets covering C, C++23 STL/templates, and multi-threading."""
+    """Return ordered list of available parity targets covering C, C++23
+    STL/templates, and multi-threading.
+    """
     root = Path(repo_root).resolve()
     candidates = [
         {
@@ -171,6 +186,7 @@ def build_parity_targets(repo_root: str | Path) -> list[dict[str, Any]]:
     ]
     return [c for c in candidates if _is_executable_file(c["path"])]
 
+
 def write_backend_config(
     cfg_dir: Path | str,
     engine: str,
@@ -179,7 +195,9 @@ def write_backend_config(
     default_ranks: int = 1,
     workspace_dir: Path | str | None = None,
 ) -> dict[str, Path]:
-    """Write canonical schema_version = 1 config.toml, debugger.conf, and optional workspace.toml."""
+    """Write canonical schema_version = 1 config.toml, debugger.conf, and optional
+    workspace.toml.
+    """
     cfg_path = Path(cfg_dir)
     cfg_path.mkdir(parents=True, exist_ok=True)
     clean_engine = engine.strip().lower() or "gdb"
@@ -242,11 +260,14 @@ def write_backend_config(
 
     return written
 
+
 def find_descendant_process_comms(
     root_pid: int,
     proc_root: Path | str = Path("/proc"),
 ) -> list[tuple[int, str]]:
-    """Walk /proc/<pid>/stat and return all live (pid, comm) descendants of root_pid."""
+    """Walk /proc/<pid>/stat and return all live (pid, comm) descendants of
+    root_pid.
+    """
     root = Path(proc_root)
     if root_pid <= 0 or not root.is_dir():
         return []
@@ -293,11 +314,14 @@ def find_descendant_process_comms(
     descendants.sort(key=lambda item: item[0])
     return descendants
 
+
 def assert_expected_debugger_backend(
     descendant_comms: Sequence[tuple[int, str]],
     expected_backend: str,
 ) -> list[tuple[int, str]]:
-    """Strictly verify /proc descendants contain only the expected debugger binary (preventing silent fallback)."""
+    """Strictly verify /proc descendants contain only the expected debugger binary
+    (preventing silent fallback).
+    """
     key = expected_backend.strip().lower()
     allowed = EXPECTED_BACKEND_COMMS.get(key)
     if allowed is None:
@@ -318,8 +342,11 @@ def assert_expected_debugger_backend(
         )
     return matched
 
+
 def extract_pc_from_register_cells(cells: Sequence[str]) -> str | None:
-    """Extract normalized 0x... program counter hex string from RegisterView table cells."""
+    """Extract normalized 0x... program counter hex string from RegisterView table
+    cells.
+    """
     for idx in range(len(cells) - 1):
         reg_name = str(cells[idx]).strip().lower()
         if reg_name in PC_REGISTER_NAMES:
@@ -328,12 +355,15 @@ def extract_pc_from_register_cells(cells: Sequence[str]) -> str | None:
                 return m.group(0)
     return None
 
+
 def assert_pc_changed(
     before_pc: str | None,
     after_pc: str | None,
     context: str = "",
 ) -> tuple[int, int]:
-    """Assert before_pc and after_pc are valid non-zero hex addresses and strictly different."""
+    """Assert before_pc and after_pc are valid non-zero hex addresses and strictly
+    different.
+    """
     tag = f" ({context})" if context else ""
     if not before_pc:
         raise AssertionError(f"Missing $pc before Step Over{tag}")
@@ -351,8 +381,11 @@ def assert_pc_changed(
         raise AssertionError(f"$pc did not change on Step Over: stayed at {before_pc}{tag}")
     return b_val, a_val
 
+
 def count_live_threads_from_labels(labels: Sequence[str]) -> int:
-    """Count distinct active (non-idle) debugger threads from Call Stack thread combo labels."""
+    """Count distinct active (non-idle) debugger threads from Call Stack thread
+    combo labels.
+    """
     tids: set[int] = set()
     non_idle: set[str] = set()
     for raw in labels:
@@ -366,11 +399,14 @@ def count_live_threads_from_labels(labels: Sequence[str]) -> int:
             non_idle.add(text)
     return len(tids) if tids else len(non_idle)
 
+
 def verify_cpp23_stl_inspection(
     var_cells: Sequence[str],
     watch_cells: Sequence[str],
 ) -> tuple[bool, str]:
-    """Verify C++23 template/STL variable types and evaluated container size values."""
+    """Verify C++23 template/STL variable types and evaluated container size
+    values.
+    """
     joined_vars = " | ".join(str(c) for c in var_cells if str(c).strip())
     has_stl_or_template = any(
         tok in joined_vars
@@ -386,8 +422,11 @@ def verify_cpp23_stl_inspection(
 
     return True, f"vars matched template/STL and watch values={cleaned_watch[:4]}"
 
+
 def format_matrix_parity_table(rows: list[dict[str, Any]]) -> str:
-    """Render a concise pipe-delimited summary table for matrix and backend parity checks."""
+    """Render a concise pipe-delimited summary table for matrix and backend parity
+    checks.
+    """
     header = (
         f"{'kind':<6} | {'name':<30} | {'backend':<8} | {'proc':<10} | {'stopped':<7} | "
         f"{'disasm':<12} | {'registers':>9} | {'orphans':>7} | {'status':<24}"
@@ -411,8 +450,11 @@ def format_matrix_parity_table(rows: list[dict[str, Any]]) -> str:
         )
     return "\n".join(lines)
 
+
 def _snapshot_debugger_pids() -> dict[int, str]:
-    """Read /proc to find live debugger/MPI daemon PIDs without spawning shell tools."""
+    """Read /proc to find live debugger/MPI daemon PIDs without spawning shell
+    tools.
+    """
     found: dict[int, str] = {}
     proc_root = Path("/proc")
     if not proc_root.is_dir():
@@ -439,8 +481,14 @@ def _snapshot_debugger_pids() -> dict[int, str]:
             found[pid] = comm
     return found
 
-def _count_new_orphans(before_pids: dict[int, str], grace_timeout: float = 3.0) -> list[tuple[int, str]]:
-    """Wait briefly for teardown and return any newly spawned debugger/MPI daemons still alive."""
+
+def _count_new_orphans(
+    before_pids: dict[int, str],
+    grace_timeout: float = 3.0,
+) -> list[tuple[int, str]]:
+    """Wait briefly for teardown and return any newly spawned debugger/MPI daemons
+    still alive.
+    """
     deadline = time.monotonic() + grace_timeout
     leftover: list[tuple[int, str]] = []
     while True:
@@ -449,6 +497,7 @@ def _count_new_orphans(before_pids: dict[int, str], grace_timeout: float = 3.0) 
         if not leftover or time.monotonic() >= deadline:
             return leftover
         time.sleep(0.15)
+
 
 def _find_disasm_hex(frame: Any) -> str | None:
     for lbl in find_all(frame, role="label", max_depth=8):
@@ -459,21 +508,25 @@ def _find_disasm_hex(frame: Any) -> str | None:
                 return m.group(0)
     return None
 
+
 def _read_register_cells(frame: Any) -> list[str]:
     reg_panel = find_first(frame, role="panel", name="Registers", max_depth=3)
     if reg_panel is None:
         return []
     return [_safe_node_name(c) for c in find_all(reg_panel, role="table cell", max_depth=6)]
 
+
 def _count_register_hex_cells(frame: Any) -> int:
     cells = _read_register_cells(frame)
     return sum(1 for c in cells if HEX_ADDR_RE.search(c))
+
 
 def _read_current_pc(frame: Any) -> str | None:
     pc = extract_pc_from_register_cells(_read_register_cells(frame))
     if pc:
         return pc
     return _find_disasm_hex(frame)
+
 
 def _read_call_stack_thread_labels(frame: Any) -> list[str]:
     cs_panel = find_first(frame, role="panel", name="Call Stack", max_depth=3)
@@ -490,13 +543,20 @@ def _read_call_stack_thread_labels(frame: Any) -> list[str]:
             return items
     return []
 
+
 def _read_variable_cells(frame: Any) -> list[str]:
     var_panel = find_first(frame, role="panel", name="Variables", max_depth=3)
     if var_panel is None:
         return []
     return [_safe_node_name(c) for c in find_all(var_panel, role="table cell", max_depth=6)]
 
-def _select_preferences_category(pref_dlg: Any, category_name: str, *, pid: int | None = None) -> None:
+
+def _select_preferences_category(
+    pref_dlg: Any,
+    category_name: str,
+    *,
+    pid: int | None = None,
+) -> None:
     cat_tree = find_first(pref_dlg, role="tree", name="Preferences categories", max_depth=6)
     if cat_tree is None:
         raise AssertionError("Preferences categories tree not found")
@@ -586,6 +646,7 @@ def _select_preferences_category(pref_dlg: Any, category_name: str, *, pid: int 
         invoke_action(target_cell)
     time.sleep(0.25)
 
+
 def _find_debugger_engine_combo(pref_dlg: Any) -> tuple[Any | None, list[str]]:
     for combo in find_all(pref_dlg, role="combo box", max_depth=14):
         cname = _safe_node_name(combo).strip()
@@ -605,6 +666,7 @@ def _find_debugger_engine_combo(pref_dlg: Any) -> tuple[Any | None, list[str]]:
             return combo, items
     return None, []
 
+
 def _call_stack_non_empty(frame: Any) -> bool:
     cs_panel = find_first(frame, role="panel", name="Call Stack", max_depth=3)
     if cs_panel is None:
@@ -614,6 +676,7 @@ def _call_stack_non_empty(frame: Any) -> bool:
         return False
     cells = [_safe_node_name(c).strip() for c in find_all(cs_table, role="table cell", max_depth=4)]
     return any(bool(c) for c in cells)
+
 
 def _stop_if_active(frame: Any) -> None:
     tb = find_first(frame, role="tool bar", name="Main Toolbar", max_depth=3)
@@ -625,9 +688,15 @@ def _stop_if_active(frame: Any) -> None:
             invoke_action(stop_btn)
             wait_for(lambda: not is_enabled(stop_btn), timeout=8.0, interval=0.1, description="Stop Session")
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
 
-def _trigger_menu_subprocess(target_pid: int, menu_name: str, item_name: str) -> subprocess.Popen[str]:
+
+def _trigger_menu_subprocess(
+    target_pid: int,
+    menu_name: str,
+    item_name: str,
+) -> subprocess.Popen[str]:
     snippet = "\n".join(
         [
             "import sys, pyatspi",
@@ -651,12 +720,14 @@ def _trigger_menu_subprocess(target_pid: int, menu_name: str, item_name: str) ->
         shell=False,
     )
 
+
 def _finish_helper(proc: subprocess.Popen[str]) -> None:
     try:
         proc.wait(timeout=3.0)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=2.0)
+
 
 def _find_app_dialogs(app: Any) -> list[Any]:
     dialogs: list[Any] = []
@@ -673,6 +744,7 @@ def _find_app_dialogs(app: Any) -> list[Any]:
             dialogs.append(child)
     return dialogs
 
+
 def _dismiss_dialog(app: Any, dlg: Any) -> None:
     for btn_name in ("Cancel", "Close", "OK"):
         btn = find_first(dlg, role="button", name=btn_name, max_depth=6)
@@ -685,6 +757,7 @@ def _dismiss_dialog(app: Any, dlg: Any) -> None:
         interval=0.1,
         description="Preferences dialog dismissed",
     )
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

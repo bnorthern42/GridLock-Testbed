@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Live E2E tests for GridLock MCP server (--mcp-stdio JSON-RPC 2.0 and 127.0.0.1:7331 SSE)."""
+"""Live E2E tests for GridLock MCP server (--mcp-stdio JSON-RPC 2.0 and
+127.0.0.1:7331 SSE).
+"""
 
 from __future__ import annotations
 
@@ -23,14 +25,17 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_first,
+    GridLockSession,
     invoke_action,
     is_enabled,
     wait_for,
 )
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+)
 from e2e.pyatspi_smoke import resolve_gridlock_bin  # noqa: E402
-from e2e.config.test_gui_sessions_and_resilience import _assert_frame_responsive  # noqa: E402
+
 
 MCP_PROTOCOL_VERSION: str = "2025-03-26"
 MCP_PERMISSION_DENIED_CODE: int = -32003
@@ -86,7 +91,9 @@ def encode_jsonrpc_content_length(payload: Mapping[str, Any]) -> bytes:
 
 
 def parse_jsonrpc_response(raw: bytes | str) -> dict[str, Any]:
-    """Parse a JSON-RPC 2.0 message from either newline-delimited JSON or Content-Length framing."""
+    """Parse a JSON-RPC 2.0 message from either newline-delimited JSON or
+    Content-Length framing.
+    """
     data = raw.encode("utf-8") if isinstance(raw, str) else bytes(raw)
     stripped = data.lstrip()
     if stripped.lower().startswith(b"content-length:"):
@@ -116,8 +123,12 @@ def parse_jsonrpc_response(raw: bytes | str) -> dict[str, Any]:
     return parsed
 
 
-def verify_mcp_tool_inventory(tools: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Assert all 11 built-in GridLock MCP tools are exposed in tools/list or /discover."""
+def verify_mcp_tool_inventory(
+    tools: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Assert all 11 built-in GridLock MCP tools are exposed in tools/list or
+    /discover.
+    """
     names = [str(t.get("name", "")).strip() for t in tools if isinstance(t, Mapping)]
     name_set = set(names)
     missing = [expected for expected in EXPECTED_MCP_TOOLS if expected not in name_set]
@@ -129,8 +140,12 @@ def verify_mcp_tool_inventory(tools: Sequence[Mapping[str, Any]]) -> dict[str, A
     }
 
 
-def verify_mcp_resources(resources: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Assert all 4 built-in gridlock:// resources are exposed in resources/list or /discover."""
+def verify_mcp_resources(
+    resources: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Assert all 4 built-in gridlock:// resources are exposed in resources/list
+    or /discover.
+    """
     uris = [str(r.get("uri", "")).strip() for r in resources if isinstance(r, Mapping)]
     uri_set = set(uris)
     missing = [expected for expected in EXPECTED_MCP_RESOURCES if expected not in uri_set]
@@ -143,7 +158,9 @@ def verify_mcp_resources(resources: Sequence[Mapping[str, Any]]) -> dict[str, An
 
 
 def verify_readonly_rejection(response: Mapping[str, Any]) -> dict[str, Any]:
-    """Verify a JSON-RPC 2.0 response rejected a mutating tool with MCP permission-denied (-32003)."""
+    """Verify a JSON-RPC 2.0 response rejected a mutating tool with MCP
+    permission-denied (-32003).
+    """
     err = response.get("error")
     if not isinstance(err, Mapping):
         return {"rejected": False, "code": None, "message": "", "reason": "missing error object"}
@@ -161,7 +178,9 @@ def verify_readonly_rejection(response: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def parse_raw_http_response(raw_bytes: bytes) -> dict[str, Any]:
-    """Parse raw HTTP/1.1 response bytes into status code, headers dict, and decoded body text."""
+    """Parse raw HTTP/1.1 response bytes into status code, headers dict, and
+    decoded body text.
+    """
     sep = raw_bytes.find(b"\r\n\r\n")
     if sep < 0:
         raise ValueError(f"Malformed HTTP response (missing CRLFCRLF): {raw_bytes[:120]!r}")
@@ -185,7 +204,9 @@ def parse_raw_http_response(raw_bytes: bytes) -> dict[str, Any]:
 
 
 def format_mcp_report(rows: Sequence[Mapping[str, Any]]) -> str:
-    """Render a compact summary table for MCP stdio and loopback SSE security checks."""
+    """Render a compact summary table for MCP stdio and loopback SSE security
+    checks.
+    """
     cols = ("check", "details", "status")
     widths = {c: max(len(c), *(len(str(r.get(c, "-"))) for r in rows)) if rows else len(c) for c in cols}
     header = " | ".join(f"{c:<{widths[c]}}" for c in cols)
@@ -224,7 +245,9 @@ def _raw_loopback_http_request(
     body: bytes = b"",
     timeout: float = 5.0,
 ) -> dict[str, Any]:
-    """Send an explicit HTTP/1.1 request strictly to 127.0.0.1:<port> without external DNS lookups."""
+    """Send an explicit HTTP/1.1 request strictly to 127.0.0.1:<port> without
+    external DNS lookups.
+    """
     hdrs = dict(headers or {})
     if "Host" not in hdrs and "host" not in {k.lower() for k in hdrs}:
         hdrs["Host"] = f"{MCP_LOOPBACK_HOST}:{port}"
@@ -262,7 +285,9 @@ def _is_loopback_port_open(port: int, timeout: float = 0.25) -> bool:
 
 
 class _McpStdioClient:
-    """Non-blocking context-managed client for headless `gridlock --mcp-stdio` subprocesses."""
+    """Non-blocking context-managed client for headless `gridlock --mcp-stdio`
+    subprocesses.
+    """
 
     def __init__(
         self,
@@ -384,7 +409,11 @@ class _McpStdioClient:
             raise AssertionError(f"Mismatched JSON-RPC id: expected {req_id}, got {resp}")
         return resp
 
-    def notify(self, method: str, params: Mapping[str, Any] | None = None) -> None:
+    def notify(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+    ) -> None:
         self.send_raw(encode_jsonrpc_line(build_jsonrpc_request(None, method, params)))
 
     def close(self, timeout: float = 6.0) -> int:
@@ -394,6 +423,7 @@ class _McpStdioClient:
             if self.proc.stdin and not self.proc.stdin.closed:
                 self.proc.stdin.close()
         except OSError:
+            # Best-effort filesystem cleanup; ignore missing/closed handle.
             pass
         try:
             rc = self.proc.wait(timeout=timeout)
@@ -409,6 +439,7 @@ class _McpStdioClient:
                 if stream and not stream.closed:
                     stream.close()
             except OSError:
+                # Best-effort filesystem cleanup; ignore missing/closed handle.
                 pass
         self.proc = None
         return rc
@@ -418,7 +449,9 @@ class _McpStdioClient:
 
 
 def _prepare_target_binary(ws_dir: Path) -> Path:
-    """Copy build/bin/c17_demo into ws_dir (or compile a tiny debug helper if missing)."""
+    """Copy build/bin/c17_demo into ws_dir (or compile a tiny debug helper if
+    missing).
+    """
     src_bin = REPO_ROOT / "build" / "bin" / "c17_demo"
     if src_bin.is_file() and os.access(src_bin, os.X_OK):
         dst = ws_dir / "c17_demo"
@@ -443,7 +476,9 @@ def _prepare_target_binary(ws_dir: Path) -> Path:
 
 
 def _find_mcp_menu_item(frame: Any) -> Any:
-    """Locate Tools -> Enable Localhost MCP Server (127.0.0.1 SSE) in the main menu bar."""
+    """Locate Tools -> Enable Localhost MCP Server (127.0.0.1 SSE) in the main
+    menu bar.
+    """
     mb = find_first(frame, role="menu bar", max_depth=3)
     if mb is None:
         return None
@@ -480,7 +515,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiMcpServerLive(unittest.TestCase):
-    """Live tests for GridLock headless --mcp-stdio (ReadOnly & ReadWrite) and GUI 127.0.0.1:7331 SSE."""
+    """Live tests for GridLock headless --mcp-stdio (ReadOnly & ReadWrite) and GUI
+    127.0.0.1:7331 SSE.
+    """
 
     gridlock_bin: str = ""
     _prev_qpa: str | None = None
@@ -506,7 +543,9 @@ class TestGuiMcpServerLive(unittest.TestCase):
             print(f"\n[mcp_server] Coverage Summary:\n{format_mcp_report(cls._rows)}\n", flush=True)
 
     def test_01_mcp_stdio_readonly_protocol_tools_resources_and_guards(self) -> None:
-        """Verify --mcp-stdio initialize, 11 tools, 4 gridlock:// resources, and ReadOnly write rejections."""
+        """Verify --mcp-stdio initialize, 11 tools, 4 gridlock:// resources, and
+        ReadOnly write rejections.
+        """
         pre_pids = _snapshot_pids()
         with tempfile.TemporaryDirectory(prefix="gridlock-mcp-ro-") as td:
             cfg_dir = Path(td) / "cfg"
@@ -526,7 +565,8 @@ class TestGuiMcpServerLive(unittest.TestCase):
                 self.assertIn("resources", init_res.get("capabilities", {}))
                 self.assertIn("read_only", str(init_res.get("instructions", "")).lower())
 
-                # Notification (no id) must not emit a response; subsequent ping verifies sync.
+                # Notification (no id) must not emit a response; subsequent
+                # ping verifies sync.
                 mcp.notify("notifications/initialized")
                 ping_resp = mcp.request(2, "ping")
                 self.assertEqual(ping_resp.get("result"), {})
@@ -553,7 +593,8 @@ class TestGuiMcpServerLive(unittest.TestCase):
                     parsed_doc = json.loads(contents[0].get("text", ""))
                     self.assertIsInstance(parsed_doc, dict)
 
-                # 4. ReadOnly mode blocks set_breakpoint, remove_breakpoint, step_execution, and mutating evals
+                # 4. ReadOnly mode blocks set_breakpoint, remove_breakpoint,
+                # step_execution, and mutating evals
                 blocked_calls = [
                     ("set_breakpoint", {"symbol": "main"}),
                     ("remove_breakpoint", {"symbol": "main"}),
@@ -600,7 +641,9 @@ class TestGuiMcpServerLive(unittest.TestCase):
         )
 
     def test_02_mcp_stdio_allow_write_executes_write_tools(self) -> None:
-        """Verify --mcp-stdio --mcp-allow-write permits breakpoint, step, and mutating eval tools on target."""
+        """Verify --mcp-stdio --mcp-allow-write permits breakpoint, step, and
+        mutating eval tools on target.
+        """
         pre_pids = _snapshot_pids()
         with tempfile.TemporaryDirectory(prefix="gridlock-mcp-rw-") as td:
             root = Path(td)
@@ -626,7 +669,8 @@ class TestGuiMcpServerLive(unittest.TestCase):
                 self.assertEqual(sc.get("access_mode"), "read_write")
                 self.assertTrue(sc.get("connected"), f"Expected connected debugger coordinator: {sc}")
 
-                # Allow coordinator briefly to attach target binary before dispatching write tools.
+                # Allow coordinator briefly to attach target binary before
+                # dispatching write tools.
                 time.sleep(0.5)
 
                 bp_set = mcp.request(3, "tools/call", {"name": "set_breakpoint", "arguments": {"symbol": "main"}})
@@ -654,7 +698,8 @@ class TestGuiMcpServerLive(unittest.TestCase):
                 self.assertEqual(step_sc.get("status"), "dispatched")
                 self.assertEqual(step_sc.get("action"), "pause")
 
-                # Mutating eval MUST NOT be rejected with -32003 in ReadWrite mode.
+                # Mutating eval MUST NOT be rejected with -32003 in ReadWrite
+                # mode.
                 mut_eval = mcp.request(
                     6,
                     "tools/call",
@@ -681,7 +726,9 @@ class TestGuiMcpServerLive(unittest.TestCase):
         )
 
     def test_03_gui_loopback_sse_and_anti_dns_rebinding(self) -> None:
-        """Toggle GUI 127.0.0.1:7331 SSE server, verify /health & /discover 200, spoofed Host/Origin 403, and clean shutdown."""
+        """Toggle GUI 127.0.0.1:7331 SSE server, verify /health & /discover 200,
+        spoofed Host/Origin 403, and clean shutdown.
+        """
         try:
             import pyatspi  # type: ignore[import-not-found]  # noqa: F401
         except ImportError as exc:
@@ -732,7 +779,8 @@ class TestGuiMcpServerLive(unittest.TestCase):
                 self.assertEqual(health_json.get("port"), MCP_DEFAULT_PORT)
                 self.assertEqual(health_json.get("accessMode"), "read_only")
 
-                # 3. Verify GET /discover -> HTTP 200 with 11 tools + 4 resources
+                # 3. Verify GET /discover -> HTTP 200 with 11 tools + 4
+                # resources
                 disc_resp = _raw_loopback_http_request(MCP_DEFAULT_PORT, "GET", "/discover")
                 self.assertEqual(disc_resp["status"], 200, f"Expected 200 from /discover: {disc_resp}")
                 disc_json = json.loads(disc_resp["body"])
@@ -752,7 +800,8 @@ class TestGuiMcpServerLive(unittest.TestCase):
                 self.assertEqual(msg_resp["status"], 200, f"Expected 200 from POST /message: {msg_resp}")
                 self.assertEqual(json.loads(msg_resp["body"]).get("id"), 100)
 
-                # 5. Anti-DNS-rebinding: spoofed Host and Origin headers MUST return HTTP 403
+                # 5. Anti-DNS-rebinding: spoofed Host and Origin headers MUST
+                # return HTTP 403
                 bad_host = _raw_loopback_http_request(
                     MCP_DEFAULT_PORT,
                     "GET",
@@ -794,7 +843,8 @@ class TestGuiMcpServerLive(unittest.TestCase):
                     f"SECURITY VIOLATION: spoofed POST /message Host+Origin not rejected with 403: {bad_post}",
                 )
 
-                # 6. Toggle OFF via menu item and verify port 7331 closes cleanly.
+                # 6. Toggle OFF via menu item and verify port 7331 closes
+                # cleanly.
                 mcp_item_off = _find_mcp_menu_item(sess.frame)
                 self.assertIsNotNone(mcp_item_off)
                 invoke_action(mcp_item_off)

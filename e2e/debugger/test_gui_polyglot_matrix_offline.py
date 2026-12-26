@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_polyglot_matrix.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_polyglot_matrix.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -27,7 +29,9 @@ def _touch_exe(path: Path) -> None:
 
 
 class TestGuiPolyglotMatrixOffline(unittest.TestCase):
-    """Validates polyglot binary discovery, MPI arg classification, and report formatting offline."""
+    """Validates polyglot binary discovery, MPI arg classification, and report
+    formatting offline.
+    """
 
     def test_discover_polyglot_targets_default_selects_one_per_language_and_skips_missing(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-poly-default-") as tmp:
@@ -71,7 +75,8 @@ class TestGuiPolyglotMatrixOffline(unittest.TestCase):
             ]
             for name in names:
                 _touch_exe(root / "build" / "bin" / name)
-            # Duplicate rust_demo in rust/target/debug should not be double-counted
+            # Duplicate rust_demo in rust/target/debug should not be
+            # double-counted
             _touch_exe(root / "rust" / "target" / "debug" / "rust_demo")
 
             full = discover_polyglot_targets(root, full_matrix=True)

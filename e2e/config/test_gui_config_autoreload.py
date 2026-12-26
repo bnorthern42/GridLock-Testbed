@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for GridLock config editor launch, template seeding, and debounced TOML autoreload."""
+"""Live pyatspi GUI tests for GridLock config editor launch, template seeding, and
+debounced TOML autoreload.
+"""
 
 from __future__ import annotations
 
@@ -17,24 +19,24 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
-    find_all,
-    find_first,
-    get_state_names,
-    invoke_action,
-    is_checked,
-    is_enabled,
-    wait_for,
-)
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
-)
 from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
     _capture_window_screenshot,
     _find_x11_window_id,
     detect_capture_and_ocr_tools,
+)
+from e2e.chrome.test_gui_themes import (  # noqa: E402
+    analyze_image_contrast,
+    find_compiled_qss_path,
+)
+from e2e.common.pyatspi_harness import (  # noqa: E402
+    find_all,
+    find_first,
+    get_state_names,
+    GridLockSession,
+    invoke_action,
+    is_checked,
+    is_enabled,
+    wait_for,
 )
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
@@ -43,14 +45,16 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
     _open_menu_dialog,
 )
-from e2e.chrome.test_gui_themes import (  # noqa: E402
-    analyze_image_contrast,
-    find_compiled_qss_path,
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
 )
 
 
 def atomic_write_text(path: str | Path, content: str) -> Path:
-    """Write content atomically via a sibling temp file + os.replace to simulate real editor saves."""
+    """Write content atomically via a sibling temp file + os.replace to simulate
+    real editor saves.
+    """
     target = Path(path).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: Path | None = None
@@ -75,11 +79,14 @@ def atomic_write_text(path: str | Path, content: str) -> Path:
             try:
                 tmp_path.unlink()
             except OSError:
+                # Best-effort filesystem cleanup; ignore missing/closed handle.
                 pass
 
 
 def find_config_actions(action_names: Sequence[str]) -> dict[str, list[str]]:
-    """Match global and workspace config open actions across File menu, Command Palette, and Preferences."""
+    """Match global and workspace config open actions across File menu, Command
+    Palette, and Preferences.
+    """
     global_hits: list[str] = []
     workspace_hits: list[str] = []
     all_hits: list[str] = []
@@ -109,7 +116,9 @@ def find_config_actions(action_names: Sequence[str]) -> dict[str, list[str]]:
 
 
 def verify_config_file_seeded(path: str | Path) -> bool:
-    """Return True iff path exists as a regular file with non-empty TOML template content."""
+    """Return True iff path exists as a regular file with non-empty TOML template
+    content.
+    """
     p = Path(path)
     if not p.is_file():
         return False
@@ -130,7 +139,9 @@ def build_hot_reload_test_toml(
     treesitter_highlight: bool,
     treesitter_max_kb: int,
 ) -> str:
-    """Build a valid config.toml exercising all six hot-reloadable UI configuration areas."""
+    """Build a valid config.toml exercising all six hot-reloadable UI
+    configuration areas.
+    """
     b = lambda v: "true" if bool(v) else "false"
     layout_items = ", ".join(f'"{tok}"' for tok in toolbar_layout)
     return "\n".join(
@@ -173,7 +184,12 @@ def verify_hot_reload_ui_state(
     return len(mismatches) == 0, mismatches
 
 
-def _select_preferences_category(pref_dlg: Any, category_name: str, *, pid: int | None = None) -> None:
+def _select_preferences_category(
+    pref_dlg: Any,
+    category_name: str,
+    *,
+    pid: int | None = None,
+) -> None:
     cat_tree = find_first(pref_dlg, role="tree", name="Preferences categories", max_depth=6)
     if cat_tree is None:
         raise AssertionError("Preferences categories tree not found")
@@ -190,7 +206,8 @@ def _select_preferences_category(pref_dlg: Any, category_name: str, *, pid: int 
         available = [_safe_node_name(c).strip() for c in cells]
         raise AssertionError(f"Preferences category '{category_name}' not found (available: {available})")
 
-    # Qt6 QTreeWidget requires a real click (or Enter) to fire currentItemChanged and switch QStackedWidget page.
+    # Qt6 QTreeWidget requires a real click (or Enter) to fire
+    # currentItemChanged and switch QStackedWidget page.
     xdo = shutil.which("xdotool")
     if xdo:
         import pyatspi  # type: ignore[import-not-found]
@@ -243,7 +260,9 @@ def _inspect_live_hot_reload_ui(
     cfg_dir: Path,
     expected_theme: str,
 ) -> dict[str, Any]:
-    """Read live Main Toolbar, compiled theme QSS, and Preferences UI state without restarting."""
+    """Read live Main Toolbar, compiled theme QSS, and Preferences UI state
+    without restarting.
+    """
     tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
     if tb is None:
         raise AssertionError("Main Toolbar missing during hot-reload UI inspection")
@@ -271,7 +290,8 @@ def _inspect_live_hot_reload_ui(
         )
         reduced_motion_checked = is_checked(rm_chk)
 
-        # Switch to Editing page for relative_line_numbers, edge_column, and [treesitter]
+        # Switch to Editing page for relative_line_numbers, edge_column, and
+        # [treesitter]
         _select_preferences_category(pref_dlg, "Editing", pid=session.pid)
         rel_chk = wait_for(
             lambda: find_first(pref_dlg, role="check box", name="Relative line numbers", max_depth=12)
@@ -365,7 +385,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiConfigAutoreloadLive(unittest.TestCase):
-    """Live AT-SPI2 tests for config editor launch, template seeding, debounced autoreload, and invalid TOML recovery."""
+    """Live AT-SPI2 tests for config editor launch, template seeding, debounced
+    autoreload, and invalid TOML recovery.
+    """
 
     def test_config_entry_points_seeding_autoreload_and_invalid_toml_resilience(self) -> None:
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
@@ -385,7 +407,8 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                 timeout=15.0,
                 artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
             ) as session:
-                # 1. Inspect File menu for global and workspace config open actions
+                # 1. Inspect File menu for global and workspace config open
+                # actions
                 mb = find_first(session.frame, role="menu bar", max_depth=3)
                 self.assertIsNotNone(mb, "Menu bar not found")
                 file_menu = find_first(mb, role="menu item", name="File", max_depth=2)
@@ -409,7 +432,8 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                     f"Missing Open Workspace Config item in File menu (saw {file_names})",
                 )
 
-                # Verify Command Palette exposes matching global & workspace config actions
+                # Verify Command Palette exposes matching global & workspace
+                # config actions
                 pal_dlg, pal_helper = _open_menu_dialog(
                     session.app,
                     session.frame,
@@ -444,7 +468,8 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                 finally:
                     _finish_helper(pal_helper)
 
-                # Verify Edit -> Preferences... exposes the Open Config File button
+                # Verify Edit -> Preferences... exposes the Open Config File
+                # button
                 pref_dlg, pref_helper = _open_menu_dialog(
                     session.app,
                     session.frame,
@@ -470,7 +495,8 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                 finally:
                     _finish_helper(pref_helper)
 
-                # 2. Missing-file template seeding & opening both configs in editor tabs
+                # 2. Missing-file template seeding & opening both configs in
+                # editor tabs
                 global_cfg_path = cfg_dir / "config.toml"
                 ws_cfg_candidates = [
                     ws_dir / ".gridlock" / "workspace.toml",
@@ -543,7 +569,8 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                 )
                 _assert_frame_responsive(session.frame)
 
-                # 4. Invalid TOML resilience: no crash, no overwrite, non-blocking error notice
+                # 4. Invalid TOML resilience: no crash, no overwrite,
+                # non-blocking error notice
                 malformed_toml = "[broken = {{{\ninvalid = = =\n"
                 atomic_write_text(global_cfg_path, malformed_toml)
                 error_msg = wait_for(
@@ -594,7 +621,8 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                     description="status bar config.toml recovery confirmation",
                 )
 
-                # 5. Internal UI write via Preferences OK must not trigger a reload error loop
+                # 5. Internal UI write via Preferences OK must not trigger a
+                # reload error loop
                 pref2, pref2_helper = _open_menu_dialog(
                     session.app,
                     session.frame,
@@ -635,7 +663,9 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                 )
 
     def test_02_hot_reload_ui_side_effects_across_all_six_keys(self) -> None:
-        """Verify hot-reloaded relative_line_numbers, edge_column, toolbar.layout, reduced_motion, theme, and [treesitter] reflect in live UI."""
+        """Verify hot-reloaded relative_line_numbers, edge_column, toolbar.layout,
+        reduced_motion, theme, and [treesitter] reflect in live UI.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         tools = detect_capture_and_ocr_tools()
@@ -701,7 +731,8 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                 ) as session:
                     wid = _find_x11_window_id(session.pid) if use_xcb else None
 
-                    # Baseline: verify default UI state and dark theme luminance before hot-reload
+                    # Baseline: verify default UI state and dark theme
+                    # luminance before hot-reload
                     tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
                     self.assertIsNotNone(tb)
                     rank_spin_init = find_first(tb, role="spin button", name="MPI Rank Count", max_depth=4)
@@ -720,7 +751,8 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                             if st_dark is not None:
                                 dark_mean = float(st_dark["mean"])
 
-                    # Phase 1: Hot-reload all 6 keys via atomic write to config.toml
+                    # Phase 1: Hot-reload all 6 keys via atomic write to
+                    # config.toml
                     atomic_write_text(
                         global_cfg_path,
                         build_hot_reload_test_toml(
@@ -743,7 +775,8 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                         interval=0.1,
                         description="status bar config.toml reload confirmation (Phase 1)",
                     )
-                    # Wait for toolbar.layout change to hide MPI Rank Count on Main Toolbar
+                    # Wait for toolbar.layout change to hide MPI Rank Count on
+                    # Main Toolbar
                     wait_for(
                         lambda: (
                             (sp := find_first(tb, role="spin button", name="MPI Rank Count", max_depth=4)) is None
@@ -762,7 +795,8 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                     )
                     time.sleep(0.25)
 
-                    # Verify rendered luminance actually shifted from dark to light on appearance.theme hot-reload
+                    # Verify rendered luminance actually shifted from dark to
+                    # light on appearance.theme hot-reload
                     light_mean: float | None = None
                     if wid and tools.get("screenshot_bin"):
                         light_png = tmp_path / "after_reload_light.png"
@@ -795,7 +829,8 @@ class TestGuiConfigAutoreloadLive(unittest.TestCase):
                         f"Hot-reloaded UI did not reflect Phase 1 config.toml keys: {mismatches_p1}",
                     )
 
-                    # Phase 2: Revert all 6 keys via atomic write and verify live UI reverts cleanly
+                    # Phase 2: Revert all 6 keys via atomic write and verify
+                    # live UI reverts cleanly
                     atomic_write_text(
                         global_cfg_path,
                         build_hot_reload_test_toml(

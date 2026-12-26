@@ -1,4 +1,6 @@
-"""Additional live test case mixin for e2e/debugger/test_gui_debugger_edge_cases.py."""
+"""Additional live test case mixin for
+e2e/debugger/test_gui_debugger_edge_cases.py.
+"""
 
 from __future__ import annotations
 
@@ -6,11 +8,11 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -18,9 +20,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -28,43 +30,47 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import _safe_node_name  # noqa: E402
-from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
-    _add_function_breakpoint,
-    _stop_session_if_active,
-    verify_registers_populated,
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
 )
-from e2e.config.test_gui_sessions_and_resilience import _assert_frame_responsive  # noqa: E402
-
 from e2e.debugger.debugger_edge_helpers import (  # noqa: E402
-    generate_bulk_breakpoints_list,
-    count_breakpoints_dock_rows_for_location,
-    count_gdb_breakpoints_for_location,
-    is_reverse_recording_unsupported_error,
-    verify_ip_changed,
-    find_child_debugger_pids,
-    format_debugger_edge_report,
-    _is_showing,
     _find_gdb_console_controls,
+    _find_line_bp_dialog_atspi,
+    _find_line_bp_x11_windows,
+    _gdb_info_breakpoints_latest,
+    _is_showing,
+    _read_breakpoints_dock_cells,
+    _read_live_pc_hex,
     _read_text_tail,
     _send_gdb_cmd,
-    _read_live_pc_hex,
     _wait_for_stopped,
-    _find_line_bp_x11_windows,
-    _read_breakpoints_dock_cells,
-    _find_line_bp_dialog_atspi,
-    _gdb_info_breakpoints_latest,
+    count_breakpoints_dock_rows_for_location,
+    count_gdb_breakpoints_for_location,
+    find_child_debugger_pids,
+    format_debugger_edge_report,
+    generate_bulk_breakpoints_list,
+    is_reverse_recording_unsupported_error,
+    verify_ip_changed,
 )
 from e2e.debugger.debugger_edge_ui_helpers import (  # noqa: E402
     _right_click_editor_gutter_at_line,
     _x11_send_keysym,
 )
+from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
+    _add_function_breakpoint,
+    _stop_session_if_active,
+    verify_registers_populated,
+)
+from e2e.pyatspi_smoke import _safe_node_name  # noqa: E402
+
 
 class DebuggerEdgeExtraCasesMixin:
     """Additional live test cases mixed into DebuggerEdgeCasesLiveTests."""
 
     def test_03_reverse_stepping_record_history(self) -> None:
-        """Enable Record Execution History, step forward, verify Back and Reverse Continue (Rev) IP revert."""
+        """Enable Record Execution History, step forward, verify Back and Reverse
+        Continue (Rev) IP revert.
+        """
         with tempfile.TemporaryDirectory(prefix="gl_dbg_edge_03_") as td:
             ws = Path(td) / "ws"
             cfg = Path(td) / "cfg"
@@ -107,7 +113,8 @@ class DebuggerEdgeExtraCasesMixin:
                         description="Back and Rev buttons enabled after Record Execution History",
                     )
 
-                    # Step forward two lines so Back reverts ip2 -> ip1 and Rev runs back to main (ip0)
+                    # Step forward two lines so Back reverts ip2 -> ip1 and Rev
+                    # runs back to main (ip0)
                     invoke_action(step_over, "Press")
                     time.sleep(0.5)
                     _wait_for_stopped(session.frame, timeout=8.0)
@@ -133,7 +140,8 @@ class DebuggerEdgeExtraCasesMixin:
                             self.skipTest(f"GDB reverse recording unsupported on host ({unsupported}; ip={ip2})")
                     verify_ip_changed(ip2, ip_back)
 
-                    # 2. Reverse Continue (Rev) back to earlier main breakpoint (ip0)
+                    # 2. Reverse Continue (Rev) back to earlier main breakpoint
+                    # (ip0)
                     self.assertTrue(is_enabled(rev_btn), "Expected Rev (Reverse Continue) button enabled")
                     invoke_action(rev_btn, "Press")
                     time.sleep(0.8)
@@ -163,7 +171,9 @@ class DebuggerEdgeExtraCasesMixin:
                     _stop_session_if_active(session.frame)
 
     def test_04_high_volume_250_breakpoints_and_clear_all(self) -> None:
-        """Load 250 breakpoints via batch GDB script, verify responsiveness, then delete all cleanly."""
+        """Load 250 breakpoints via batch GDB script, verify responsiveness, then
+        delete all cleanly.
+        """
         with tempfile.TemporaryDirectory(prefix="gl_dbg_edge_04_") as td:
             ws = Path(td) / "ws"
             cfg = Path(td) / "cfg"
@@ -174,7 +184,8 @@ class DebuggerEdgeExtraCasesMixin:
 
             bulk_list = generate_bulk_breakpoints_list(count=250, prefix="c17_bulk_")
             self.assertEqual(len(bulk_list), 250)
-            # Write a GDB batch script installing 250 pending breakpoints safely (set breakpoint pending on)
+            # Write a GDB batch script installing 250 pending breakpoints
+            # safely (set breakpoint pending on)
             gdb_batch = Path(td) / "bulk_250_bps.gdb"
             gdb_batch.write_text(
                 "set breakpoint pending on\n"
@@ -197,13 +208,15 @@ class DebuggerEdgeExtraCasesMixin:
                     invoke_action(find_first(tb, role="button", name="Run", max_depth=2), "Press")
                     _wait_for_stopped(session.frame, timeout=12.0)
 
-                    # Source 250 breakpoints and confirm GDB reports the 250th bulk breakpoint while GridLock stays responsive
+                    # Source 250 breakpoints and confirm GDB reports the 250th
+                    # bulk breakpoint while GridLock stays responsive
                     _send_gdb_cmd(session.frame, f"source {gdb_batch}", wait_s=1.2)
                     info_out = _send_gdb_cmd(session.frame, "info breakpoints 251", wait_s=0.5)
                     self.assertIn("c17_bulk_250", info_out, f"Expected 250th bulk breakpoint installed in GDB: {info_out[-400:]!r}")
                     _assert_frame_responsive(session.frame)
 
-                    # Clear all breakpoints cleanly and confirm zero breakpoints remain
+                    # Clear all breakpoints cleanly and confirm zero
+                    # breakpoints remain
                     _send_gdb_cmd(session.frame, "set confirm off", wait_s=0.2)
                     _send_gdb_cmd(session.frame, "delete breakpoints", wait_s=0.5)
                     after_out = _send_gdb_cmd(session.frame, "info breakpoints", wait_s=0.4)
@@ -222,7 +235,9 @@ class DebuggerEdgeExtraCasesMixin:
         print("\n" + format_debugger_edge_report(rows))
 
     def test_05_mid_session_gdb_sigkill_crash_recovery(self) -> None:
-        """SIGKILL child gdb mid-session, assert GridLock stays alive/responsive, then start a clean new session."""
+        """SIGKILL child gdb mid-session, assert GridLock stays alive/responsive,
+        then start a clean new session.
+        """
         with tempfile.TemporaryDirectory(prefix="gl_dbg_edge_05_") as td:
             ws = Path(td) / "ws"
             cfg = Path(td) / "cfg"
@@ -248,7 +263,8 @@ class DebuggerEdgeExtraCasesMixin:
                     invoke_action(run_btn, "Press")
                     _wait_for_stopped(session.frame, timeout=12.0)
 
-                    # Find ONLY child gdb PID(s) spawned by this GridLockSession and SIGKILL them
+                    # Find ONLY child gdb PID(s) spawned by this
+                    # GridLockSession and SIGKILL them
                     gdb_pids = wait_for(
                         lambda: pids if (pids := find_child_debugger_pids(session.pid, direct_only=False)) else None,
                         timeout=5.0,
@@ -257,7 +273,8 @@ class DebuggerEdgeExtraCasesMixin:
                     for gpid in gdb_pids:
                         os.kill(gpid, signal.SIGKILL)
 
-                    # Verify killed gdb PIDs exit and GridLock stays alive & responsive (zero segfault/hang)
+                    # Verify killed gdb PIDs exit and GridLock stays alive &
+                    # responsive (zero segfault/hang)
                     wait_for(
                         lambda: not any(p in find_child_debugger_pids(session.pid, direct_only=False) for p in gdb_pids),
                         timeout=5.0,
@@ -267,7 +284,8 @@ class DebuggerEdgeExtraCasesMixin:
                     self.assertIsNone(session.proc.poll(), "GridLock must NOT crash when child gdb dies via SIGKILL")
                     _assert_frame_responsive(session.frame)
 
-                    # Ensure session resets cleanly and start a brand-new debug session
+                    # Ensure session resets cleanly and start a brand-new debug
+                    # session
                     _stop_session_if_active(session.frame)
                     time.sleep(0.4)
                     invoke_action(run_btn, "Press")
@@ -295,7 +313,9 @@ class DebuggerEdgeExtraCasesMixin:
         print("\n" + format_debugger_edge_report(rows))
 
     def test_06_conditional_bp_dialog_atspi_f9_and_no_duplicate_bp(self) -> None:
-        """Verify Prompt 645: ConditionalBreakpointDialog AT-SPI2 exposure, F9 remove from condition edit, and zero duplicate BPs."""
+        """Verify Prompt 645: ConditionalBreakpointDialog AT-SPI2 exposure, F9
+        remove from condition edit, and zero duplicate BPs.
+        """
         if not shutil.which("xdotool"):
             self.skipTest("xdotool is required to trigger gutter context menu and F9 keypress")
         rows: list[dict[str, Any]] = []
@@ -338,7 +358,8 @@ class DebuggerEdgeExtraCasesMixin:
                             description="main.c editor tab open for Prompt 645 check",
                         )
 
-                        # 1. Open ConditionalBreakpointDialog on fresh line main.c:62 (no pre-existing BP)
+                        # 1. Open ConditionalBreakpointDialog on fresh line
+                        # main.c:62 (no pre-existing BP)
                         self.assertEqual(
                             count_breakpoints_dock_rows_for_location(
                                 _read_breakpoints_dock_cells(session.frame), "main.c", 62
@@ -379,7 +400,8 @@ class DebuggerEdgeExtraCasesMixin:
                             }
                         )
 
-                        # 2. Set condition on fresh line -> Done -> assert exact 1 dock row & 1 GDB BP (no duplicate)
+                        # 2. Set condition on fresh line -> Done -> assert
+                        # exact 1 dock row & 1 GDB BP (no duplicate)
                         set_text(cond_edit, "step == 2")
                         invoke_action(done_btn, "Press")
                         wait_for(
@@ -420,7 +442,8 @@ class DebuggerEdgeExtraCasesMixin:
                             }
                         )
 
-                        # 3. Reopen Edit Breakpoint / Condition... -> focus m_conditionEdit -> press F9 -> removes & closes
+                        # 3. Reopen Edit Breakpoint / Condition... -> focus
+                        # m_conditionEdit -> press F9 -> removes & closes
                         with self.subTest("p645_f9_remove_from_condition_edit"):
                             _right_click_editor_gutter_at_line(session, "main.c", 62, menu_down_steps=2)
                             dlg2 = wait_for(
@@ -434,9 +457,12 @@ class DebuggerEdgeExtraCasesMixin:
                             try:
                                 cond_edit2.queryComponent().grabFocus()
                             except Exception:
+                                # Best-effort AT-SPI2/UI probe; continue on
+                                # transient error.
                                 pass
                             time.sleep(0.1)
-                            # Also click inside cond_edit2 via its AT-SPI extents to ensure X11 focus on m_conditionEdit
+                            # Also click inside cond_edit2 via its AT-SPI
+                            # extents to ensure X11 focus on m_conditionEdit
                             import pyatspi  # type: ignore[import-not-found]
 
                             cext = cond_edit2.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
@@ -454,8 +480,10 @@ class DebuggerEdgeExtraCasesMixin:
                                     time.sleep(0.06)
                                     subprocess.run(["xdotool", "click", "1"], check=False)
                                     time.sleep(0.1)
-                            # Send pure unmodified XK_F9 (0xFFC6, state=0) via XSendEvent so xdotool does not
-                            # synthesize Control_L+F9 (which collides with KDE Plasma Expose = Ctrl+F9).
+                            # Send pure unmodified XK_F9 (0xFFC6, state=0) via
+                            # XSendEvent so xdotool does not
+                            # synthesize Control_L+F9 (which collides with KDE
+                            # Plasma Expose = Ctrl+F9).
                             _x11_send_keysym(int(pw), 0xFFC6, state=0)
                             wait_for(
                                 lambda: _find_line_bp_dialog_atspi(session.app, session.frame) is None

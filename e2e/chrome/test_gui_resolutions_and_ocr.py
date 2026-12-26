@@ -1,4 +1,6 @@
-"""Live pyatspi multi-resolution layout geometry audit and Tesseract OCR legibility test."""
+"""Live pyatspi multi-resolution layout geometry audit and Tesseract OCR
+legibility test.
+"""
 
 from __future__ import annotations
 
@@ -19,11 +21,60 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.resolutions_ocr_helpers import (  # noqa: E402, F401
+    _capture_window_screenshot,
+    _collect_central_split_snapshot,
+    _collect_dock_snapshot,
+    _collect_showing_interactive_widgets,
+    _find_dock_tab,
+    _find_x11_window_id,
+    _fold_confusables,
+    _get_bottom_tab_strip,
+    _live_prereqs,
+    _norm_ws,
+    _resize_x11_window,
+    _run_tesseract_ocr,
+    _safe_role_name,
+    _select_bottom_tab_with_category,
+    audit_widget_geometry,
+    build_tab_ocr_targets,
+    CENTER_MIN_HEIGHT,
+    CENTER_MIN_WIDTH,
+    check_dock_header_overlap,
+    check_ocr_anchors,
+    classify_dock_geometry,
+    DEFAULT_RESOLUTIONS,
+    detect_capture_and_ocr_tools,
+    DOCK_MIN_HEIGHT,
+    DOCK_MIN_WIDTH,
+    format_dock_matrix,
+    format_resolution_report,
+    format_tab_ocr_report,
+    INTERACTIVE_ROLES,
+    KNOWN_DOCKS,
+    normalize_ocr_text,
+    OCR_ANCHORS,
+    parse_resolutions,
+    SCREENSHOT_CANDIDATES,
+)
+from e2e.chrome.terminal_io_helpers import (  # noqa: E402, F401
+    _find_terminal_container_and_surface,
+    _list_child_shell_commands,
+    _list_child_shell_pids,
+    _probe_terminal_state,
+    DEFAULT_TERMINAL_LOAD_TIMEOUT,
+    detect_terminal_backend,
+    parse_stty_size,
+    SHELL_BASENAMES,
+    verify_shell_exit_and_respawn,
+    verify_terminal_resize_reflow,
+    wait_for_terminal_loaded,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     wait_for,
@@ -33,61 +84,15 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     resolve_gridlock_bin,
 )
 
-from e2e.chrome.resolutions_ocr_helpers import (  # noqa: E402, F401
-    DEFAULT_RESOLUTIONS,
-    INTERACTIVE_ROLES,
-    OCR_ANCHORS,
-    SCREENSHOT_CANDIDATES,
-    KNOWN_DOCKS,
-    DOCK_MIN_WIDTH,
-    DOCK_MIN_HEIGHT,
-    CENTER_MIN_WIDTH,
-    CENTER_MIN_HEIGHT,
-    _safe_role_name,
-    parse_resolutions,
-    audit_widget_geometry,
-    normalize_ocr_text,
-    _fold_confusables,
-    check_ocr_anchors,
-    detect_capture_and_ocr_tools,
-    check_dock_header_overlap,
-    classify_dock_geometry,
-    format_dock_matrix,
-    build_tab_ocr_targets,
-    format_tab_ocr_report,
-    format_resolution_report,
-    _find_x11_window_id,
-    _resize_x11_window,
-    _capture_window_screenshot,
-    _run_tesseract_ocr,
-    _collect_showing_interactive_widgets,
-    _find_dock_tab,
-    _collect_dock_snapshot,
-    _collect_central_split_snapshot,
-    _norm_ws,
-    _get_bottom_tab_strip,
-    _select_bottom_tab_with_category,
-    _live_prereqs,
-)
-from e2e.chrome.terminal_io_helpers import (  # noqa: E402, F401
-    DEFAULT_TERMINAL_LOAD_TIMEOUT,
-    SHELL_BASENAMES,
-    _list_child_shell_pids,
-    _list_child_shell_commands,
-    detect_terminal_backend,
-    parse_stty_size,
-    verify_terminal_resize_reflow,
-    verify_shell_exit_and_respawn,
-    _find_terminal_container_and_surface,
-    _probe_terminal_state,
-    wait_for_terminal_loaded,
-)
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiResolutionsAndOcrLive(unittest.TestCase):
-    """Live multi-resolution AT-SPI2 geometry audit and Tesseract OCR legibility verification."""
+    """Live multi-resolution AT-SPI2 geometry audit and Tesseract OCR legibility
+    verification.
+    """
 
     def test_multi_resolution_geometry_and_ocr(self) -> None:
         import pyatspi  # type: ignore[import-not-found]
@@ -101,7 +106,8 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
         out_dir = REPO_ROOT / "qa_results" / "artifacts" / "resolutions"
         out_dir.mkdir(parents=True, exist_ok=True)
 
-        # Use XCB when DISPLAY + xdotool exist so window resizing & window-exact capture work deterministically
+        # Use XCB when DISPLAY + xdotool exist so window resizing &
+        # window-exact capture work deterministically
         prev_qpa = os.environ.get("QT_QPA_PLATFORM")
         use_xcb = bool(os.environ.get("DISPLAY") and shutil.which("xdotool"))
         if use_xcb:
@@ -134,7 +140,8 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                         actual_w, actual_h = frame_bounds[2], frame_bounds[3]
                         geom = audit_widget_geometry(frame_bounds, widgets, tolerance=4)
 
-                        # Check Main Toolbar overflow button presence (informational at narrower widths)
+                        # Check Main Toolbar overflow button presence
+                        # (informational at narrower widths)
                         tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
                         more_btn = (
                             find_first(tb, role="check box", name="More Toolbar Actions", max_depth=2)
@@ -170,7 +177,8 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                                             f"[res_ocr] {res_label} missing OCR anchors: {check['missing']}",
                                             flush=True,
                                         )
-                                    # Require at least 4/6 anchors (menu + toolbar/dock + status bar) legible
+                                    # Require at least 4/6 anchors (menu +
+                                    # toolbar/dock + status bar) legible
                                     ocr_ok = len(check["matched"]) >= 4
 
                         if not geom["ok"]:
@@ -247,7 +255,8 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                     timeout=15.0,
                     artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
                 ) as session:
-                    # Switch to DEBUG perspective so debug docks + DISASM split are exercised together
+                    # Switch to DEBUG perspective so debug docks + DISASM split
+                    # are exercised together
                     tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
                     dbg_btn = find_first(tb, role="check box", name="DEBUG", max_depth=2) if tb else None
                     if dbg_btn is not None and not is_checked(dbg_btn):
@@ -388,7 +397,8 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                     flush=True,
                 )
 
-        # Fail strictly on any SQUOOSHED, CLIPPED, or crushed Central Editor / DISASM layout defect
+        # Fail strictly on any SQUOOSHED, CLIPPED, or crushed Central Editor /
+        # DISASM layout defect
         hard_defects = [
             o
             for o in offenders
@@ -515,6 +525,8 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                         try:
                             _select_bottom_tab_with_category(session.frame, initial_tab, "Build")
                         except Exception:
+                            # Best-effort AT-SPI2/UI probe; continue on
+                            # transient error.
                             pass
         finally:
             if prev_qpa is None:
@@ -530,7 +542,9 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
             )
 
     def test_terminal_interactive_io_sigwinch_and_respawn(self) -> None:
-        """Verify live Terminal echo I/O, Ctrl+C interrupt, resize/SIGWINCH reflow, and shell exit/respawn."""
+        """Verify live Terminal echo I/O, Ctrl+C interrupt, resize/SIGWINCH
+        reflow, and shell exit/respawn.
+        """
         if not shutil.which("xdotool"):
             self.skipTest("xdotool not installed; required for interactive Terminal keyboard input")
 
@@ -758,7 +772,8 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                     )
                     pids_after_exit = [p for p, _ in _list_child_shell_pids(session.pid)]
 
-                    # Trigger respawn: Enter respawns fallback shell; QTermWidget6 spawns fresh shell on '+' tab
+                    # Trigger respawn: Enter respawns fallback shell;
+                    # QTermWidget6 spawns fresh shell on '+' tab
                     subprocess.run(
                         ["xdotool", "key", "Return"],
                         capture_output=True,
@@ -808,6 +823,7 @@ class TestGuiResolutionsAndOcrLive(unittest.TestCase):
                 os.environ.pop("QT_QPA_PLATFORM", None)
             else:
                 os.environ["QT_QPA_PLATFORM"] = prev_qpa
+
 
 if __name__ == "__main__":
     unittest.main()

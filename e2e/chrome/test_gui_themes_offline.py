@@ -14,15 +14,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.chrome.test_gui_themes import (  # noqa: E402
-    COLOR_SCHEME_MODE_CASES,
-    HIDDEN_BUILTIN_THEMES,
-    LEGACY_ALIAS_EXPECTED_SWATCHES,
-    LEGACY_THEME_ALIASES,
-    THEME_OCR_ANCHORS,
-    WCAG_AA_MIN_RATIO,
     _write_theme_config,
     audit_qss_widget_wcag,
     check_contrast_stats,
+    COLOR_SCHEME_MODE_CASES,
     compute_pixel_crop_wcag,
     evaluate_theme_ocr,
     find_compiled_qss_for_theme_or_alias,
@@ -30,17 +25,24 @@ from e2e.chrome.test_gui_themes import (  # noqa: E402
     find_legacy_theme_artifacts,
     format_theme_report,
     hex_to_rgb,
+    HIDDEN_BUILTIN_THEMES,
+    LEGACY_ALIAS_EXPECTED_SWATCHES,
+    LEGACY_THEME_ALIASES,
     relative_luminance,
     require_pillow_for_crop_audit,
     resolve_theme_id,
     slugify_theme_name,
+    THEME_OCR_ANCHORS,
+    WCAG_AA_MIN_RATIO,
     wcag_contrast_ratio,
     write_appearance_config_toml,
 )
 
 
 class TestGuiThemesOffline(unittest.TestCase):
-    """Covers theme slugification, theme ID resolution, OCR evaluation, contrast gating, and report formatting."""
+    """Covers theme slugification, theme ID resolution, OCR evaluation, contrast
+    gating, and report formatting.
+    """
 
     def test_slugify_theme_name_produces_safe_unique_lowercase_filenames(self) -> None:
         names = [
@@ -174,7 +176,8 @@ class TestGuiThemesOffline(unittest.TestCase):
         legible = compute_pixel_crop_wcag(legible_pixels)
         self.assertGreater(legible["contrast_ratio"], 7.0)
 
-        # 90% cream background + 10% near-white text (invisible light-on-light bug)
+        # 90% cream background + 10% near-white text (invisible light-on-light
+        # bug)
         washed_pixels = [(253, 246, 227)] * 90 + [(238, 232, 213)] * 10
         washed = compute_pixel_crop_wcag(washed_pixels)
         self.assertLess(washed["contrast_ratio"], 1.5)
@@ -200,7 +203,8 @@ class TestGuiThemesOffline(unittest.TestCase):
             self.assertIn("[appearance.palette_overrides.gridlock_slate]", txt)
             self.assertIn('accent = "#ffaa00"', txt)
 
-            # Only XDG-separated cfg/cache/acss is accepted (legacy cfg/acss is rejected)
+            # Only XDG-separated cfg/cache/acss is accepted (legacy cfg/acss is
+            # rejected)
             legacy_qss = cfg / "acss" / "gridlock_slate-0.18.1.qss"
             legacy_qss.parent.mkdir(parents=True, exist_ok=True)
             legacy_qss.write_text("QLineEdit { color: #f5f7fa; background: #101820; }\n", encoding="utf-8")
@@ -225,7 +229,8 @@ class TestGuiThemesOffline(unittest.TestCase):
             self.assertEqual(parsed.get("appearance", {}).get("theme"), "solarized_dark")
             self.assertEqual(parsed.get("appearance", {}).get("color_scheme_mode"), "dark")
 
-            # Legacy deleted config files must NEVER be created by _write_theme_config
+            # Legacy deleted config files must NEVER be created by
+            # _write_theme_config
             self.assertFalse((cfg / "workstation.conf").exists())
             self.assertFalse((cfg / "debugger.conf").exists())
             self.assertFalse((ws / ".gridlock" / "workspace.toml").exists())

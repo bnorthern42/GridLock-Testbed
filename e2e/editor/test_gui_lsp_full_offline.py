@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_lsp_full.py (no display or GridLock binary required)."""
+"""Offline unit tests for e2e/test_gui_lsp_full.py (no display or GridLock binary
+required).
+"""
 
 from __future__ import annotations
 
@@ -9,16 +11,18 @@ from pathlib import Path
 
 import e2e.editor.test_gui_lsp_full as lsp_mod
 from e2e.editor.test_gui_lsp_full import (
-    LSP_SERVER_BINARIES,
     detect_lsp_servers,
     format_lsp_report,
+    LSP_SERVER_BINARIES,
     verify_rename_applied,
     write_lsp_config,
 )
 
 
 class TestGuiLspFullOffline(unittest.TestCase):
-    """Verify LSP server detection, rename checker, TOML config builder, and summary table."""
+    """Verify LSP server detection, rename checker, TOML config builder, and
+    summary table.
+    """
 
     def test_detect_lsp_servers_reports_all_four_servers(self) -> None:
         fake_bins = {

@@ -7,33 +7,36 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from typing import Any, Callable, Sequence
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
+    check_ocr_anchors,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     is_enabled,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
-)
-from e2e.chrome.test_gui_resolutions_and_ocr import check_ocr_anchors  # noqa: E402
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _dismiss_dialogs,
     _finish_helper,
     _open_menu_dialog,
 )
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
+)
+
 
 THEME_OCR_ANCHORS: tuple[str | tuple[str, ...], ...] = (
     "File",
@@ -102,17 +105,21 @@ COLOR_SCHEME_MODE_CASES: tuple[tuple[str, str], ...] = (
     ("light", "solarized_light"),
     ("dark", "gridlock_slate"),
     ("auto", "tokyo_night"),
-    # Mismatched color_scheme_mode overrides: must keep theme polarity and WCAG AA >= 4.5:1
+    # Mismatched color_scheme_mode overrides: must keep theme polarity and WCAG
+    # AA >= 4.5:1
     ("dark", "solarized_light"),
     ("light", "gridlock_slate"),
 )
+
 
 def require_pillow_for_crop_audit(
     *,
     require_strict: bool = False,
     import_fn: Callable[[str], Any] | None = None,
 ) -> None:
-    """Ensure Pillow is available before running rendered pixel WCAG widget crop checks."""
+    """Ensure Pillow is available before running rendered pixel WCAG widget crop
+    checks.
+    """
     loader = import_fn or importlib.import_module
     try:
         loader("PIL.Image")
@@ -122,6 +129,7 @@ def require_pillow_for_crop_audit(
             raise AssertionError(msg) from exc
         raise unittest.SkipTest(msg) from exc
 
+
 def slugify_theme_name(name: str) -> str:
     """Convert a theme display name into a safe lowercase filename slug."""
     cleaned = re.sub(r"[^a-z0-9]+", "_", str(name or "").strip().lower()).strip("_")
@@ -129,8 +137,11 @@ def slugify_theme_name(name: str) -> str:
         raise ValueError(f"Cannot build theme slug from empty/invalid name: {name!r}")
     return cleaned
 
+
 def resolve_theme_id(display_name: str) -> str:
-    """Map a GridLock Preferences theme display name to its canonical serialized theme_id."""
+    """Map a GridLock Preferences theme display name to its canonical serialized
+    theme_id.
+    """
     key = " ".join(str(display_name or "").strip().lower().split())
     if key in DISPLAY_NAME_TO_THEME_ID:
         return DISPLAY_NAME_TO_THEME_ID[key]
@@ -138,6 +149,7 @@ def resolve_theme_id(display_name: str) -> str:
     if stripped in DISPLAY_NAME_TO_THEME_ID:
         return DISPLAY_NAME_TO_THEME_ID[stripped]
     return slugify_theme_name(stripped or key)
+
 
 def evaluate_theme_ocr(
     ocr_text: str,
@@ -156,8 +168,11 @@ def evaluate_theme_ocr(
         "ok": total > 0 and len(res["missing"]) == 0,
     }
 
+
 def analyze_image_contrast(png_path: Path) -> dict[str, float] | None:
-    """Compute grayscale mean/stddev luminance using Pillow or ImageMagick (graceful None fallback)."""
+    """Compute grayscale mean/stddev luminance using Pillow or ImageMagick
+    (graceful None fallback).
+    """
     if not png_path.is_file():
         return None
     try:
@@ -171,6 +186,7 @@ def analyze_image_contrast(png_path: Path) -> dict[str, float] | None:
                 "stddev": round(float(stat.stddev[0]), 2),
             }
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
 
     magick = shutil.which("magick") or shutil.which("identify")
@@ -188,15 +204,19 @@ def analyze_image_contrast(png_path: Path) -> dict[str, float] | None:
             if len(parts) >= 2:
                 return {"mean": round(float(parts[0]), 2), "stddev": round(float(parts[1]), 2)}
     except (OSError, ValueError, subprocess.TimeoutExpired):
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     return None
+
 
 def check_contrast_stats(
     stats: dict[str, float] | None,
     *,
     min_stddev: float = 5.0,
 ) -> dict[str, Any]:
-    """Flag near-blank or single-color screenshots based on grayscale luminance stddev."""
+    """Flag near-blank or single-color screenshots based on grayscale luminance
+    stddev.
+    """
     if stats is None:
         return {"ok": True, "reason": "pixel-stats skipped"}
     stddev = float(stats.get("stddev", 0.0))
@@ -208,8 +228,11 @@ def check_contrast_stats(
         }
     return {"ok": True, "reason": f"mean={mean:.1f} stddev={stddev:.1f}"}
 
+
 def format_theme_report(rows: Sequence[dict[str, Any]]) -> str:
-    """Render an aligned summary table: theme | applied | screenshot | ocr_hits | status."""
+    """Render an aligned summary table: theme | applied | screenshot | ocr_hits |
+    status.
+    """
     cols = ("theme", "applied", "screenshot", "ocr_hits", "status")
     widths = {
         c: max(len(c), max((len(str(r.get(c, "-"))) for r in rows), default=len(c)))
@@ -222,9 +245,11 @@ def format_theme_report(rows: Sequence[dict[str, Any]]) -> str:
         lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
     return "\n".join(lines)
 
+
 WCAG_AA_MIN_RATIO = 4.5
 
 WCAG_RENDERED_CROP_MIN_RATIO = 3.0
+
 
 def hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
     """Parse '#rgb' or '#rrggbb' into an (r, g, b) 0..255 tuple."""
@@ -235,6 +260,7 @@ def hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
         raise ValueError(f"Invalid hex color: {hex_color!r}")
     return int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16)
 
+
 def relative_luminance(rgb: tuple[int, int, int]) -> float:
     """Compute WCAG 2.1 relative luminance for an 8-bit sRGB tuple."""
     r, g, b = (max(0, min(255, int(c))) / 255.0 for c in rgb)
@@ -244,11 +270,14 @@ def relative_luminance(rgb: tuple[int, int, int]) -> float:
 
     return 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)
 
+
 def wcag_contrast_ratio(
     fg: str | tuple[int, int, int],
     bg: str | tuple[int, int, int],
 ) -> float:
-    """Compute WCAG 2.1 contrast ratio in [1.0, 21.0] between two hex or RGB colors."""
+    """Compute WCAG 2.1 contrast ratio in [1.0, 21.0] between two hex or RGB
+    colors.
+    """
     fg_rgb = hex_to_rgb(fg) if isinstance(fg, str) else fg
     bg_rgb = hex_to_rgb(bg) if isinstance(bg, str) else bg
     l1 = relative_luminance(fg_rgb)
@@ -256,12 +285,15 @@ def wcag_contrast_ratio(
     lighter, darker = max(l1, l2), min(l1, l2)
     return (lighter + 0.05) / (darker + 0.05)
 
+
 def audit_qss_widget_wcag(
     qss_text: str,
     *,
     min_ratio: float = WCAG_AA_MIN_RATIO,
 ) -> dict[str, Any]:
-    """Audit compiled QSS foreground/background WCAG 2.1 ratios for inputs, tables, selected rows, and headers."""
+    """Audit compiled QSS foreground/background WCAG 2.1 ratios for inputs,
+    tables, selected rows, and headers.
+    """
     cleaned = re.sub(r"/\*.*?\*/", "", str(qss_text or ""), flags=re.S)
     blocks = re.findall(r"([^{}]+)\{([^{}]*)\}", cleaned, flags=re.S)
 
@@ -301,17 +333,25 @@ def audit_qss_widget_wcag(
         "failures": failures,
     }
 
-def compute_pixel_crop_wcag(rgb_pixels: Sequence[tuple[int, int, int]]) -> dict[str, Any]:
-    """Estimate foreground-vs-background WCAG 2.1 contrast ratio from rendered RGB pixels in a widget crop."""
+
+def compute_pixel_crop_wcag(
+    rgb_pixels: Sequence[tuple[int, int, int]],
+) -> dict[str, Any]:
+    """Estimate foreground-vs-background WCAG 2.1 contrast ratio from rendered RGB
+    pixels in a widget crop.
+    """
     if not rgb_pixels:
         return {"bg_rgb": (0, 0, 0), "fg_rgb": (0, 0, 0), "contrast_ratio": 1.0}
 
     lums = sorted((relative_luminance(px), px) for px in rgb_pixels)
     n = len(lums)
-    # Background is approximated by the median luminance pixel (dominant fill in a text widget crop).
+    # Background is approximated by the median luminance pixel (dominant fill
+    # in a text widget crop).
     bg_lum, bg_rgb = lums[n // 2]
-    # Sparse wide widgets (such as QLineEdit or QTreeView tables) can have < 1% glyph ink pixels;
-    # sample the 0.3rd / 99.7th percentile (trimming single-pixel outliers while capturing real glyph ink).
+    # Sparse wide widgets (such as QLineEdit or QTreeView tables) can have < 1%
+    # glyph ink pixels;
+    # sample the 0.3rd / 99.7th percentile (trimming single-pixel outliers
+    # while capturing real glyph ink).
     low_idx = max(0, min(n - 1, int(n * 0.003)))
     high_idx = max(0, min(n - 1, int(n * 0.997)))
     low_lum, low_rgb = lums[low_idx]
@@ -332,11 +372,14 @@ def compute_pixel_crop_wcag(rgb_pixels: Sequence[tuple[int, int, int]]) -> dict[
         "contrast_ratio": round(float(best_ratio), 2),
     }
 
+
 def measure_region_wcag_contrast(
     png_path: Path,
     box: tuple[int, int, int, int],
 ) -> dict[str, Any] | None:
-    """Crop (x, y, w, h) inside png_path and compute its rendered WCAG 2.1 contrast ratio via Pillow."""
+    """Crop (x, y, w, h) inside png_path and compute its rendered WCAG 2.1
+    contrast ratio via Pillow.
+    """
     if not png_path.is_file():
         return None
     try:
@@ -351,7 +394,8 @@ def measure_region_wcag_contrast(
         with Image.open(png_path) as img:
             rgb_img = img.convert("RGB")
             iw, ih = rgb_img.size
-            # Trim 2px border inset so widget frame outlines do not skew interior text contrast
+            # Trim 2px border inset so widget frame outlines do not skew
+            # interior text contrast
             inset = 2 if w > 8 and h > 8 else 0
             x1 = max(0, min(iw - 1, x + inset))
             y1 = max(0, min(ih - 1, y + inset))
@@ -366,6 +410,7 @@ def measure_region_wcag_contrast(
     except Exception:
         return None
 
+
 def write_appearance_config_toml(
     cfg_dir: Path,
     *,
@@ -373,7 +418,9 @@ def write_appearance_config_toml(
     color_scheme_mode: str = "auto",
     palette_overrides: dict[str, str] | None = None,
 ) -> Path:
-    """Write an isolated config.toml configuring [appearance] theme, color_scheme_mode, and palette_overrides."""
+    """Write an isolated config.toml configuring [appearance] theme,
+    color_scheme_mode, and palette_overrides.
+    """
     cfg_dir.mkdir(parents=True, exist_ok=True)
     lines = [
         "schema_version = 1",
@@ -394,6 +441,7 @@ def write_appearance_config_toml(
     out.write_text("\n".join(lines), encoding="utf-8")
     return out
 
+
 def find_compiled_qss_path(cfg_dir: Path, theme_id: str) -> Path | None:
     """Locate compiled <theme_id>-*.qss strictly under cfg_dir/cache/acss."""
     acss_dir = cfg_dir / "cache" / "acss"
@@ -404,12 +452,15 @@ def find_compiled_qss_path(cfg_dir: Path, theme_id: str) -> Path | None:
             return p
     return None
 
+
 def find_compiled_qss_for_theme_or_alias(
     cfg_dir: Path,
     requested_id: str,
     canonical_id: str | None = None,
 ) -> Path | None:
-    """Locate compiled QSS under cfg_dir/cache/acss matching either requested_id or its canonical alias target."""
+    """Locate compiled QSS under cfg_dir/cache/acss matching either requested_id
+    or its canonical alias target.
+    """
     qss = find_compiled_qss_path(cfg_dir, requested_id)
     if qss is not None:
         return qss
@@ -417,8 +468,14 @@ def find_compiled_qss_for_theme_or_alias(
         return find_compiled_qss_path(cfg_dir, canonical_id)
     return None
 
-def find_legacy_theme_artifacts(cfg_dir: Path, ws_dir: Path | None = None) -> list[str]:
-    """Return paths of any forbidden legacy artifacts (workstation.conf or non-cache <cfg>/acss/)."""
+
+def find_legacy_theme_artifacts(
+    cfg_dir: Path,
+    ws_dir: Path | None = None,
+) -> list[str]:
+    """Return paths of any forbidden legacy artifacts (workstation.conf or
+    non-cache <cfg>/acss/).
+    """
     found: list[str] = []
     for candidate in (cfg_dir / "workstation.conf", cfg_dir / "acss"):
         if candidate.exists() or candidate.is_symlink():
@@ -429,8 +486,11 @@ def find_legacy_theme_artifacts(cfg_dir: Path, ws_dir: Path | None = None) -> li
             found.append(str(ws_conf))
     return sorted(found)
 
+
 def _enumerate_themes_from_preferences(session: GridLockSession) -> list[str]:
-    """Open Edit -> Preferences... and enumerate every theme listed in the theme combo box."""
+    """Open Edit -> Preferences... and enumerate every theme listed in the theme
+    combo box.
+    """
     dlg, helper = _open_menu_dialog(
         session.app,
         session.frame,
@@ -467,6 +527,7 @@ def _enumerate_themes_from_preferences(session: GridLockSession) -> list[str]:
         _dismiss_dialogs(session.app, session.frame)
         _finish_helper(helper)
 
+
 def _write_theme_config(
     cfg_dir: Path,
     ws_dir: Path,
@@ -475,7 +536,9 @@ def _write_theme_config(
     color_scheme_mode: str = "auto",
     palette_overrides: dict[str, str] | None = None,
 ) -> Path:
-    """Write canonical schema_version = 1 config.toml only (zero legacy conf or v0 workspace.toml writes)."""
+    """Write canonical schema_version = 1 config.toml only (zero legacy conf or v0
+    workspace.toml writes).
+    """
     cfg_dir.mkdir(parents=True, exist_ok=True)
     ws_dir.mkdir(parents=True, exist_ok=True)
     return write_appearance_config_toml(
@@ -485,6 +548,7 @@ def _write_theme_config(
         palette_overrides=palette_overrides,
     )
 
+
 def _verify_theme_applied(cfg_dir: Path, theme_id: str) -> tuple[bool, str]:
     qss_path = find_compiled_qss_path(cfg_dir, theme_id)
     if qss_path is not None:
@@ -493,8 +557,11 @@ def _verify_theme_applied(cfg_dir: Path, theme_id: str) -> tuple[bool, str]:
     found_any = sorted(p.name for p in acss_dir.glob("*.qss")) if acss_dir.is_dir() else []
     return False, f"no (qss={found_any or ['none']})"
 
+
 def _verify_core_chrome_visible(frame: Any) -> list[str]:
-    """Verify menu bar, Main Toolbar, and status bar are present and visible via AT-SPI2."""
+    """Verify menu bar, Main Toolbar, and status bar are present and visible via
+    AT-SPI2.
+    """
     issues: list[str] = []
     mb = find_first(frame, role="menu bar", max_depth=3)
     if mb is None:
@@ -511,6 +578,7 @@ def _verify_core_chrome_visible(frame: Any) -> list[str]:
     if sb is None or "showing" not in get_state_names(sb):
         issues.append("status bar not showing")
     return issues
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

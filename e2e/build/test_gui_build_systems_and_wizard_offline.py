@@ -18,7 +18,9 @@ from e2e.build.test_gui_build_systems_and_wizard import (
 
 
 class TestGuiBuildSystemsAndWizardOffline(unittest.TestCase):
-    """Verify disposable project generators, tool detection, and profile contracts without launching GUI."""
+    """Verify disposable project generators, tool detection, and profile contracts
+    without launching GUI.
+    """
 
     def test_write_meson_project_creates_valid_tree(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gl_meson_off_") as td:

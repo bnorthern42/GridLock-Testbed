@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_chrome_and_menus.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_chrome_and_menus.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -67,7 +69,11 @@ class _MockNode:
         return self._states
 
 
-def _make_full_mock_frame(*, omit_toolbar_name: str | None = None, omit_menu: str | None = None) -> _MockNode:
+def _make_full_mock_frame(
+    *,
+    omit_toolbar_name: str | None = None,
+    omit_menu: str | None = None,
+) -> _MockNode:
     build_menu = _MockNode(
         "",
         "menu",
@@ -174,7 +180,9 @@ def _make_full_mock_frame(*, omit_toolbar_name: str | None = None, omit_menu: st
 
 
 class TestGuiChromeAndMenusOffline(unittest.TestCase):
-    """Validates toolbar, address-space bar, window chrome, and menu bar check helpers offline."""
+    """Validates toolbar, address-space bar, window chrome, and menu bar check
+    helpers offline.
+    """
 
     def test_main_toolbar_completeness_passes_and_reports_missing_control(self) -> None:
         full_frame = _make_full_mock_frame()

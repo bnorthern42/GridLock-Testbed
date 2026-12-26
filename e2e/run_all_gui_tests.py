@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Sequential native pyatspi GUI test runner for GridLock (e2e/run_all_gui_tests.py).
+"""Sequential native pyatspi GUI test runner for GridLock.
 
-Runs all four live pyatspi GUI test suites sequentially, persists per-suite results
-(with full stdout/stderr) into qa_results/results.db via qa/db.py, and exits non-zero
-if any suite fails.
+Runs live pyatspi GUI test suites sequentially, persists per-suite results
+(with full stdout/stderr) into ``qa_results/results.db`` via ``qa/db.py``,
+and exits non-zero if any suite fails.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     resolve_workspace_root,
 )
 from qa.db import open_qa_db  # noqa: E402
+
 
 GUI_SUITES: tuple[tuple[str, str], ...] = (
     ("test_gui_chrome_and_menus", "e2e/chrome/test_gui_chrome_and_menus.py"),
@@ -91,7 +92,16 @@ def _classify_unittest_result(returncode: int, combined_output: str) -> str:
 
 
 def format_progress_start(index: int, total: int, suite_name: str) -> str:
-    """Format the live unbuffered start line emitted before each suite runs."""
+    """Format the live unbuffered start line emitted before each suite runs.
+
+    Args:
+        index: 1-based suite index in the current run.
+        total: Total number of suites scheduled.
+        suite_name: Logical suite name.
+
+    Returns:
+        Formatted progress header string.
+    """
     return f"[{index}/{total}] Running {suite_name} ..."
 
 
@@ -102,7 +112,18 @@ def format_progress_result(
     suite_name: str,
     duration_ms: int,
 ) -> str:
-    """Format the live unbuffered completion line emitted after each suite finishes."""
+    """Format the live unbuffered completion line emitted after each suite.
+
+    Args:
+        index: 1-based suite index in the current run.
+        total: Total number of suites scheduled.
+        status: Suite outcome label (``PASS``, ``FAIL``, or ``SKIP``).
+        suite_name: Logical suite name.
+        duration_ms: Elapsed duration in milliseconds.
+
+    Returns:
+        Formatted progress result line.
+    """
     secs = max(0, int(duration_ms)) / 1000.0
     return f"[{index}/{total}] {status} {suite_name} ({secs:.2f}s)"
 
@@ -114,7 +135,17 @@ def should_continue_after_failure(
     is_tty: bool | None = None,
     input_fn: Callable[[str], str] | None = None,
 ) -> bool:
-    """Prompt interactively on suite failure only when --prompt-on-fail is set on a TTY."""
+    """Prompt interactively after a suite failure when enabled on a TTY.
+
+    Args:
+        suite_name: Name of the suite that failed.
+        prompt_on_fail: Whether interactive failure prompting is enabled.
+        is_tty: Optional override for stdin TTY detection.
+        input_fn: Optional input reader function for testing.
+
+    Returns:
+        ``True`` to continue running remaining suites, ``False`` to stop.
+    """
     if not prompt_on_fail:
         return True
     tty = sys.stdin.isatty() if is_tty is None else bool(is_tty)
@@ -133,6 +164,14 @@ def should_continue_after_failure(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run selected pyatspi GUI suites sequentially and report results.
+
+    Args:
+        argv: Optional CLI argument list (defaults to ``sys.argv[1:]``).
+
+    Returns:
+        Exit code ``0`` when zero suites fail, otherwise ``1``.
+    """
     parser = argparse.ArgumentParser(description="Run all native pyatspi GUI test suites for GridLock")
     parser.add_argument("--gridlock", default=None, help="Path to GridLock binary")
     parser.add_argument("--workspace", default=None, help="Workspace path (default: repo root)")

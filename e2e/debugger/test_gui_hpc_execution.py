@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for real OpenMP & MPI execution, DISASM, Registers, Call Stack, and Watch."""
+"""Live pyatspi GUI tests for real OpenMP & MPI execution, DISASM, Registers, Call
+Stack, and Watch.
+"""
 
 from __future__ import annotations
 
@@ -18,9 +20,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -32,6 +34,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
 )
+
 
 HEX_ADDR_RE = re.compile(r"0x[0-9a-fA-F]+")
 ARCH_REG_NAMES: frozenset[str] = frozenset(
@@ -68,7 +71,9 @@ def parse_disasm_address_header(frame: Any) -> str:
 
 
 def verify_registers_populated(frame: Any) -> dict[str, Any]:
-    """Verify Registers dock exposes architecture register names and 0x... hex values."""
+    """Verify Registers dock exposes architecture register names and 0x... hex
+    values.
+    """
     reg_panel = find_first(frame, role="panel", name="Registers", max_depth=3)
     if reg_panel is None:
         raise AssertionError("Registers dock panel not found")
@@ -79,7 +84,8 @@ def verify_registers_populated(frame: Any) -> dict[str, Any]:
         raise AssertionError("Registers dock has zero populated table cells")
 
     arch_regs = sorted({c.lower() for c in non_empty if c.lower() in ARCH_REG_NAMES})
-    # Also accept ABI entry cells mentioning ($rdi)/($rsi)/($rdx)/($rcx) if GP table is scrolled
+    # Also accept ABI entry cells mentioning ($rdi)/($rsi)/($rdx)/($rcx) if GP
+    # table is scrolled
     if not arch_regs:
         arch_regs = sorted(
             {
@@ -104,7 +110,9 @@ def verify_registers_populated(frame: Any) -> dict[str, Any]:
 
 
 def verify_call_stack_has_frame(frame: Any, symbol: str = "main") -> list[str]:
-    """Verify Call stack frames table contains at least one cell referencing symbol."""
+    """Verify Call stack frames table contains at least one cell referencing
+    symbol.
+    """
     cs_panel = find_first(frame, role="panel", name="Call Stack", max_depth=3)
     if cs_panel is None:
         raise AssertionError("Call Stack dock panel not found")
@@ -123,7 +131,9 @@ def verify_call_stack_has_frame(frame: Any, symbol: str = "main") -> list[str]:
 
 
 def verify_target_present(frame: Any, target_label: str) -> Any:
-    """Locate target_label among the list items of the Main Toolbar target combo box."""
+    """Locate target_label among the list items of the Main Toolbar target combo
+    box.
+    """
     toolbar = find_first(frame, role="tool bar", name="Main Toolbar", max_depth=3)
     if toolbar is None:
         raise AssertionError("Main Toolbar not found")
@@ -191,6 +201,7 @@ def _stop_session_if_active(frame: Any) -> None:
                 description="Stop Session disabled after stop",
             )
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
 
 
@@ -216,7 +227,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiHpcExecutionLive(unittest.TestCase):
-    """Live AT-SPI2 end-to-end debugging tests for OpenMP and MPI fixtures in GridLock."""
+    """Live AT-SPI2 end-to-end debugging tests for OpenMP and MPI fixtures in
+    GridLock.
+    """
 
     def test_01_workspace_target_combo_lists_hpc_fixtures(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-hpc-combo-cfg-") as cfg_dir:
@@ -283,7 +296,8 @@ class TestGuiHpcExecutionLive(unittest.TestCase):
                     description="OpenMP execution paused at main",
                 )
 
-                # Switch to DEBUG perspective to verify Registers + DISASM + CFG/Decompile
+                # Switch to DEBUG perspective to verify Registers + DISASM +
+                # CFG/Decompile
                 dbg_btn = find_first(tb, role="check box", name="DEBUG", max_depth=2)
                 self.assertIsNotNone(dbg_btn)
                 invoke_action(dbg_btn, "Press")
@@ -300,7 +314,8 @@ class TestGuiHpcExecutionLive(unittest.TestCase):
                 addr = parse_disasm_address_header(session.frame)
                 self.assertRegex(addr, HEX_ADDR_RE)
 
-                # Toggle CFG (Space) and Decompile and verify non-empty content, then restore
+                # Toggle CFG (Space) and Decompile and verify non-empty
+                # content, then restore
                 for toggle_name in ("CFG (Space)", "Decompile"):
                     chk = find_first(session.frame, role="check box", name=toggle_name, max_depth=8)
                     self.assertIsNotNone(chk)
@@ -331,7 +346,8 @@ class TestGuiHpcExecutionLive(unittest.TestCase):
                         description=f"{toggle_name} restored",
                     )
 
-                # Exercise Step Over, Step Instruction (stepi), and Step Over Instruction (nexti) with live $pc checks
+                # Exercise Step Over, Step Instruction (stepi), and Step Over
+                # Instruction (nexti) with live $pc checks
                 from e2e.debugger.test_gui_debugger_edge_cases import _read_live_pc_hex, verify_ip_changed
 
                 pc_before_over = _read_live_pc_hex(session.frame)
@@ -450,7 +466,8 @@ class TestGuiHpcExecutionLive(unittest.TestCase):
                 addr = parse_disasm_address_header(session.frame)
                 self.assertRegex(addr, HEX_ADDR_RE)
 
-                # Switch Call Stack to Merged parallel call stack mode and verify ranks
+                # Switch Call Stack to Merged parallel call stack mode and
+                # verify ranks
                 cs_panel = find_first(session.frame, role="panel", name="Call Stack", max_depth=3)
                 self.assertIsNotNone(cs_panel)
                 merged_btn = find_first(

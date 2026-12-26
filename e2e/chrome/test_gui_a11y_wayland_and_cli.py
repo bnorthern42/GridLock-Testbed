@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for keyboard focus/a11y unnamed-node gate, native Wayland, HiDPI, reduced_motion, CLI matrix, and packaged artifacts."""
+"""Live pyatspi GUI tests for keyboard focus/a11y unnamed-node gate, native
+Wayland, HiDPI, reduced_motion, CLI matrix, and packaged artifacts.
+"""
 
 from __future__ import annotations
 
@@ -19,27 +21,30 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    _safe_node_role,
-    resolve_gridlock_bin,
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
 )
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
     _dismiss_dialogs,
     _finish_helper,
     _open_menu_dialog,
 )
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    _safe_node_role,
+    resolve_gridlock_bin,
+)
+
 
 INTERACTIVE_A11Y_ROLES: frozenset[str] = frozenset(
     {
@@ -66,7 +71,9 @@ def audit_unnamed_interactive_nodes(
     *,
     max_unnamed: int = 40,
 ) -> dict[str, Any]:
-    """Count interactive AT-SPI2 nodes lacking both name and accessible label and enforce ceiling."""
+    """Count interactive AT-SPI2 nodes lacking both name and accessible label and
+    enforce ceiling.
+    """
     total_interactive = 0
     unnamed_samples: list[dict[str, Any]] = []
     for idx, node in enumerate(nodes):
@@ -113,7 +120,8 @@ def check_cli_matrix_result(
         reason = "OK" if ok else f"Expected rc=0 and GridLock version for {f}, got rc={returncode} out={out!r}"
         return {"flag": f, "ok": ok, "reason": reason}
 
-    # Unknown / invalid flag contract: must exit non-zero cleanly with stderr diagnostic
+    # Unknown / invalid flag contract: must exit non-zero cleanly with stderr
+    # diagnostic
     ok = returncode != 0 and bool(err.strip())
     reason = "OK" if ok else f"Expected non-zero rc and stderr message for unknown flag {f}, got rc={returncode} err={err!r}"
     return {"flag": f, "ok": ok, "reason": reason}
@@ -136,7 +144,11 @@ def _is_showing(node: Any) -> bool:
     return "visible" in st and "showing" in st
 
 
-def _collect_interactive_node_dicts(root: Any, *, max_depth: int = 8) -> list[dict[str, Any]]:
+def _collect_interactive_node_dicts(
+    root: Any,
+    *,
+    max_depth: int = 8,
+) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for node in find_all(root, max_depth=max_depth):
         role = _safe_node_role(node).strip().lower()
@@ -161,7 +173,9 @@ def _read_focused_node_signature(root: Any, *, max_depth: int = 8) -> str:
 
 
 class A11yWaylandAndCliLiveTests(unittest.TestCase):
-    """Live pyatspi + CLI tests for a11y unnamed-node gate, keyboard traversal, Wayland/HiDPI, reduced_motion, and CLI."""
+    """Live pyatspi + CLI tests for a11y unnamed-node gate, keyboard traversal,
+    Wayland/HiDPI, reduced_motion, and CLI.
+    """
 
     gridlock_bin: str = ""
 
@@ -179,7 +193,9 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
         cls.gridlock_bin = str(resolved)
 
     def test_01_keyboard_focus_traversal_and_unnamed_nodes_gate(self) -> None:
-        """Audit showing interactive AT-SPI2 unnamed-node ceiling and exercise Tab/Shift+Tab/Escape in Preferences."""
+        """Audit showing interactive AT-SPI2 unnamed-node ceiling and exercise
+        Tab/Shift+Tab/Escape in Preferences.
+        """
         max_unnamed = int(os.environ.get("GRIDLOCK_MAX_UNNAMED_NODES", "40"))
         prev_qpa = os.environ.get("QT_QPA_PLATFORM")
         rows: list[dict[str, Any]] = []
@@ -218,7 +234,8 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
                         }
                     )
 
-                    # Open Edit -> Preferences..., cycle Tab / Shift+Tab (no focus trap), and dismiss via Escape
+                    # Open Edit -> Preferences..., cycle Tab / Shift+Tab (no
+                    # focus trap), and dismiss via Escape
                     dlg, helper = _open_menu_dialog(
                         session.app,
                         session.frame,
@@ -281,7 +298,9 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
         print("\n" + format_a11y_cli_report(rows))
 
     def test_02_native_wayland_hidpi_and_reduced_motion(self) -> None:
-        """Verify native Wayland (when WAYLAND_DISPLAY is set), HiDPI 1.5x/2.0x scaling, and reduced_motion=true."""
+        """Verify native Wayland (when WAYLAND_DISPLAY is set), HiDPI 1.5x/2.0x
+        scaling, and reduced_motion=true.
+        """
         prev_qpa = os.environ.get("QT_QPA_PLATFORM")
         prev_scale = os.environ.get("QT_SCALE_FACTOR")
         rows: list[dict[str, Any]] = []
@@ -325,7 +344,8 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
                         }
                     )
 
-                # 2. HiDPI scaling: QT_SCALE_FACTOR=1.5 and 2.0 (with reduced_motion=true)
+                # 2. HiDPI scaling: QT_SCALE_FACTOR=1.5 and 2.0 (with
+                # reduced_motion=true)
                 if os.environ.get("DISPLAY"):
                     os.environ["QT_QPA_PLATFORM"] = "xcb"
                 for scale in ("1.5", "2.0"):
@@ -360,7 +380,9 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
         print("\n" + format_a11y_cli_report(rows))
 
     def test_03_cli_flag_matrix_and_positional_args(self) -> None:
-        """Verify --help, --version, unknown flag error, --headless --snapshot, and positional file/dir args."""
+        """Verify --help, --version, unknown flag error, --headless --snapshot,
+        and positional file/dir args.
+        """
         rows: list[dict[str, Any]] = []
 
         # 1. --help, --version, unknown flag
@@ -377,7 +399,8 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
             self.assertTrue(res["ok"], f"CLI matrix check failed for {flag}: {res['reason']}")
             rows.append({"check": f"cli:{flag}", "details": f"rc={proc.returncode}", "status": "PASS"})
 
-        # 2. --headless --snapshot <png> + --no-init-lua + positional directory & file args
+        # 2. --headless --snapshot <png> + --no-init-lua + positional directory
+        # & file args
         with tempfile.TemporaryDirectory(prefix="gl_cli_matrix_") as td:
             root = Path(td)
             ws = root / "ws"
@@ -450,7 +473,9 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
         print("\n" + format_a11y_cli_report(rows))
 
     def test_04_packaged_artifact_smoke_optional(self) -> None:
-        """Run --version and headless smoke on GRIDLOCK_APPIMAGE / GRIDLOCK_DEB_BIN if configured, else SKIP."""
+        """Run --version and headless smoke on GRIDLOCK_APPIMAGE /
+        GRIDLOCK_DEB_BIN if configured, else SKIP.
+        """
         pkg_bin = os.environ.get("GRIDLOCK_APPIMAGE", "").strip() or os.environ.get("GRIDLOCK_DEB_BIN", "").strip()
         if not pkg_bin:
             rows = [

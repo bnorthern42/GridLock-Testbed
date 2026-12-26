@@ -104,7 +104,8 @@ class XdgAndCachePruningOfflineTests(unittest.TestCase):
             self.assertFalse(res_unpruned_qss["ok"])
             self.assertEqual(len(res_unpruned_qss["remaining_stale_qss"]), len(seeded["stale_qss"]))
 
-            # Prune stale .qss; with no generated terminal theme, fallback build passes cleanly
+            # Prune stale .qss; with no generated terminal theme, fallback
+            # build passes cleanly
             for p in seeded["stale_qss"]:
                 p.unlink()
             res_fallback = verify_cache_pruning(seeded, cache_dir)
@@ -112,7 +113,8 @@ class XdgAndCachePruningOfflineTests(unittest.TestCase):
             self.assertFalse(res_fallback["terminal_theme_generated"])
             self.assertEqual(res_fallback["remaining_stale_qss"], [])
 
-            # Once a terminal .colorscheme is generated, leftover stale hash files MUST fail
+            # Once a terminal .colorscheme is generated, leftover stale hash
+            # files MUST fail
             generated_cs = cache_dir / "terminal_themes" / "GridLock_dark_teal_11223344.colorscheme"
             generated_cs.write_text("[General]\nDescription=GridLock dark_teal\n", encoding="utf-8")
             res_unpruned_cs = verify_cache_pruning(seeded, cache_dir)
@@ -160,7 +162,8 @@ class XdgAndCachePruningOfflineTests(unittest.TestCase):
             self.assertEqual(clean_diff["added_gridlock_entries"], [])
             self.assertEqual(clean_diff["workstation_conf_created"], [])
 
-            # Modifying mtime on an existing file inside ~/.config/gridlock/ must fail
+            # Modifying mtime on an existing file inside ~/.config/gridlock/
+            # must fail
             st = cfg_file.stat()
             os.utime(cfg_file, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
             after_mtime = snapshot_real_config_state(fake_cfg)
@@ -168,7 +171,8 @@ class XdgAndCachePruningOfflineTests(unittest.TestCase):
             self.assertFalse(mtime_diff["ok"])
             self.assertIn("config.toml", mtime_diff["modified_gridlock_entries"])
 
-            # Creating workstation.conf inside ~/.config/gridlock/ must be flagged explicitly
+            # Creating workstation.conf inside ~/.config/gridlock/ must be
+            # flagged explicitly
             ws_conf = gl_dir / "workstation.conf"
             ws_conf.write_text("[General]\nlegacy=true\n", encoding="utf-8")
             after_ws = snapshot_real_config_state(fake_cfg)

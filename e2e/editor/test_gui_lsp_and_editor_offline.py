@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_lsp_and_editor.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_lsp_and_editor.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -20,7 +22,12 @@ from e2e.editor.test_gui_lsp_and_editor import (  # noqa: E402
 
 
 class _MockNode:
-    def __init__(self, name: str, role: str, children: list[_MockNode] | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        role: str,
+        children: list[_MockNode] | None = None,
+    ) -> None:
         self.name = name
         self._role = role
         self._children = children or []
@@ -40,7 +47,9 @@ class _MockNode:
 
 
 class TestGuiLspAndEditorOffline(unittest.TestCase):
-    """Validates LSP diagnostics parsing, diagnostics panel checks, and temp source copy isolation."""
+    """Validates LSP diagnostics parsing, diagnostics panel checks, and temp
+    source copy isolation.
+    """
 
     def test_parse_status_bar_diagnostics_parses_valid_and_rejects_malformed(self) -> None:
         self.assertEqual(parse_status_bar_diagnostics("0 Errors  5 Warnings"), (0, 5))
@@ -101,7 +110,8 @@ class TestGuiLspAndEditorOffline(unittest.TestCase):
             self.assertNotEqual(copied.resolve(), orig.resolve())
             self.assertEqual(copied.read_bytes(), orig_bytes)
 
-            # Mutating the disposable copy must leave the repository fixture untouched
+            # Mutating the disposable copy must leave the repository fixture
+            # untouched
             copied.write_text("// modified temp copy\n", encoding="utf-8")
             self.assertEqual(orig.read_bytes(), orig_bytes)
 

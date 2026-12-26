@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for GridLock bottom tabs, DISASM controls, and status bar."""
+"""Live pyatspi GUI tests for GridLock bottom tabs, DISASM controls, and status
+bar.
+"""
 
 from __future__ import annotations
 
@@ -18,10 +20,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -31,6 +33,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
 )
+
 
 EXPECTED_CATEGORY_TOGGLES: list[str] = [
     "Build",
@@ -84,7 +87,9 @@ def parse_cfg_stats_label(label_text: str) -> tuple[int, int] | None:
 
 
 def find_decompiler_text(frame: Any) -> str:
-    """Locate the showing read-only decompiler text widget and return its pseudo-C content."""
+    """Locate the showing read-only decompiler text widget and return its pseudo-C
+    content.
+    """
     split_root = find_first(frame, role="split pane", max_depth=3) or frame
     best = ""
     for node in find_all(split_root, role="text", max_depth=9):
@@ -130,7 +135,9 @@ def check_bottom_category_toggles(frame: Any) -> dict[str, Any]:
 
 
 def check_bottom_tabs(frame: Any) -> dict[str, Any]:
-    """Verify the bottom panel tab strip has all 15 tabs, Scroll Left/Right, and Pop Out."""
+    """Verify the bottom panel tab strip has all 15 tabs, Scroll Left/Right, and
+    Pop Out.
+    """
     tab_lists = find_all(frame, role="page tab list", max_depth=6)
     candidates: list[tuple[int, Any, list[Any]]] = []
     for tl in tab_lists:
@@ -174,7 +181,10 @@ def check_bottom_tabs(frame: Any) -> dict[str, Any]:
     }
 
 
-def _find_bottom_tab_list_and_tab(frame: Any, target_norm: str) -> tuple[Any, Any]:
+def _find_bottom_tab_list_and_tab(
+    frame: Any,
+    target_norm: str,
+) -> tuple[Any, Any]:
     """Locate the bottom QTabBar page tab list and the matching page tab node."""
     tab_lists = find_all(frame, role="page tab list", max_depth=6)
     candidates: list[tuple[int, Any, list[Any]]] = []
@@ -217,6 +227,7 @@ def select_bottom_tab(
             if "selected" in get_state_names(cur_tab):
                 return True
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
         try:
             return _norm_ws(_safe_node_name(cur_list)) == target_norm
@@ -231,10 +242,12 @@ def select_bottom_tab(
         now = time.monotonic()
         if last_press_at == 0.0 or (now - last_press_at) >= press_interval:
             if last_press_at > 0.0:
-                # Re-query before retrying in case Qt refreshed QTabBar accessible children
+                # Re-query before retrying in case Qt refreshed QTabBar
+                # accessible children
                 try:
                     tab_list, tab_node = _find_bottom_tab_list_and_tab(frame, target_norm)
                 except Exception:
+                    # Best-effort AT-SPI2/UI probe; continue on transient error.
                     pass
                 if _is_selected(tab_list, tab_node):
                     return True
@@ -242,7 +255,8 @@ def select_bottom_tab(
             try:
                 invoke_action(tab_node, "Press")
             except Exception:
-                # Node went stale during category/layout change; re-query and retry immediately
+                # Node went stale during category/layout change; re-query and
+                # retry immediately
                 tab_list, tab_node = _find_bottom_tab_list_and_tab(frame, target_norm)
                 invoke_action(tab_node, "Press")
             return _is_selected(tab_list, tab_node)
@@ -258,7 +272,9 @@ def select_bottom_tab(
 
 
 def check_disasm_controls(frame: Any) -> dict[str, Any]:
-    """Verify DISASM header label and split/binary controls exist with expected enablement."""
+    """Verify DISASM header label and split/binary controls exist with expected
+    enablement.
+    """
     found: dict[str, Any] = {}
     missing: list[str] = []
     disabled: list[str] = []
@@ -280,7 +296,9 @@ def check_disasm_controls(frame: Any) -> dict[str, Any]:
 
 
 def check_status_bar(frame: Any) -> dict[str, Any]:
-    """Verify status bar telemetry label, diagnostics button, and GIT status label."""
+    """Verify status bar telemetry label, diagnostics button, and GIT status
+    label.
+    """
     status_bar = find_first(frame, role="status bar", max_depth=3)
     if status_bar is None:
         raise AssertionError("Top-level status bar (role='status bar') not found")
@@ -332,7 +350,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiTabsAndViewsLive(unittest.TestCase):
-    """Live AT-SPI2 tests exercising bottom tabs, DISASM view controls, and status bar."""
+    """Live AT-SPI2 tests exercising bottom tabs, DISASM view controls, and status
+    bar.
+    """
 
     session: GridLockSession
     _cfg_tmp: tempfile.TemporaryDirectory[str]
@@ -379,7 +399,8 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
             visited.append(target)
         self.assertEqual(len(visited), 15)
 
-        # Also exercise the Docs category toggle and confirm Reference Manual activates cleanly
+        # Also exercise the Docs category toggle and confirm Reference Manual
+        # activates cleanly
         toggles = check_bottom_category_toggles(self.session.frame)
         docs_btn = toggles["Docs"]
         invoke_action(docs_btn, "Press")
@@ -421,7 +442,9 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
         self.assertRegex(_safe_node_name(sb["git"]), GIT_STATUS_RE)
 
     def test_05_cfg_minimap_nodes_and_decompiler_rendering(self) -> None:
-        """Verify live CFG basic-block nodes, Minimap toggle, CFG/Decompile controls, and non-empty decompiler text."""
+        """Verify live CFG basic-block nodes, Minimap toggle, CFG/Decompile
+        controls, and non-empty decompiler text.
+        """
         c17_src = (REPO_ROOT / "build" / "bin" / "c17_demo").resolve()
         if not c17_src.is_file():
             self.skipTest("build/bin/c17_demo not built")
@@ -450,7 +473,8 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
                 invoke_action(bin_chk, "Press")
                 wait_for(lambda: is_checked(bin_chk), timeout=3.0, interval=0.05, description="BINARY perspective")
 
-                # 1. Verify CFG basic block stats label (BB:<n> E:<m> with n > 0)
+                # 1. Verify CFG basic block stats label (BB:<n> E:<m> with n >
+                # 0)
                 def _find_cfg_stats() -> tuple[int, int] | None:
                     for lbl in find_all(s.frame, role="label", max_depth=9):
                         parsed = parse_cfg_stats_label(_safe_node_name(lbl))
@@ -466,7 +490,8 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
                 )
                 self.assertGreater(bb_count, 0, "Expected non-zero CFG basic blocks in BINARY mode")
 
-                # 2. Verify Minimap overlay toggle is visible/enabled and toggles state cleanly
+                # 2. Verify Minimap overlay toggle is visible/enabled and
+                # toggles state cleanly
                 minimap_chk = wait_for(
                     lambda: find_first(s.frame, role="check box", name="Minimap", max_depth=10),
                     timeout=4.0,
@@ -490,13 +515,15 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
                     description="CFG Minimap restored",
                 )
 
-                # Exercise any optional CFG zoom buttons if exposed in this build
+                # Exercise any optional CFG zoom buttons if exposed in this
+                # build
                 for zoom_name in ("Zoom In", "Zoom Out", "Reset Zoom"):
                     zbtn = find_first(s.frame, role="button", name=zoom_name, max_depth=10)
                     if zbtn is not None and is_enabled(zbtn):
                         invoke_action(zbtn, "Press")
 
-                # 3. Verify Decompiler renders non-empty pseudo-C text and Refresh works
+                # 3. Verify Decompiler renders non-empty pseudo-C text and
+                # Refresh works
                 decomp_txt = wait_for(
                     lambda: (t if len(t := find_decompiler_text(s.frame)) >= 40 else None),
                     timeout=5.0,
@@ -509,7 +536,8 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
                     f"Unexpected decompiler text: {decomp_txt[:160]!r}",
                 )
 
-                # Toggle Decompile off/on (or Refresh) and verify text stays populated
+                # Toggle Decompile off/on (or Refresh) and verify text stays
+                # populated
                 refresh_btn = find_first(s.frame, role="button", name="Refresh", max_depth=10)
                 if refresh_btn is not None and is_enabled(refresh_btn):
                     invoke_action(refresh_btn, "Press")

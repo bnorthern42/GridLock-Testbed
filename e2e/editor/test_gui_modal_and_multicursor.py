@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for Vim modal editing, Emacs chords, Which-Key leader popup, and multi-cursor atomic undo/redo."""
+"""Live pyatspi GUI tests for Vim modal editing, Emacs chords, Which-Key leader
+popup, and multi-cursor atomic undo/redo.
+"""
 
 from __future__ import annotations
 
@@ -17,29 +19,29 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
+    _find_x11_window_id,
+    _resize_x11_window,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
     wait_for,
-)
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
-)
-from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
-    _find_x11_window_id,
-    _resize_x11_window,
 )
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
     _find_visible_dialogs,
     _finish_helper,
     _open_menu_dialog,
+)
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
 )
 
 
@@ -50,7 +52,9 @@ def write_modal_config(
     leader_key: str = "Space",
     which_key_delay_ms: int = 150,
 ) -> Path:
-    """Write a canonical schema_version = 1 config.toml configuring modal input_mode and which-key settings."""
+    """Write a canonical schema_version = 1 config.toml configuring modal
+    input_mode and which-key settings.
+    """
     cfg_root = Path(config_dir).resolve()
     cfg_root.mkdir(parents=True, exist_ok=True)
     if vim_mode:
@@ -82,7 +86,9 @@ def verify_batch_edit_and_undo(
     *,
     redone_lines: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """Assert multi-line batch insertion/replacement hit every line and Undo/Redo act atomically."""
+    """Assert multi-line batch insertion/replacement hit every line and Undo/Redo
+    act atomically.
+    """
     before = [str(ln) for ln in before_lines]
     after = [str(ln) for ln in after_lines]
     undone = [str(ln) for ln in undone_lines]
@@ -119,7 +125,9 @@ def verify_batch_edit_and_undo(
 
 
 def format_modal_report(rows: Sequence[dict[str, Any]]) -> str:
-    """Render an aligned coverage summary table: feature | mode | verified | status."""
+    """Render an aligned coverage summary table: feature | mode | verified |
+    status.
+    """
     cols = ("feature", "mode", "verified", "status")
     widths = {
         c: max(len(c), max((len(str(r.get(c, "-"))) for r in rows), default=len(c)))
@@ -254,6 +262,7 @@ def _focus_editor_canvas(session: GridLockSession, wid: str) -> None:
         try:
             editor.queryComponent().grabFocus()
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
         try:
             ext = editor.queryComponent().getExtents(0)
@@ -263,6 +272,7 @@ def _focus_editor_canvas(session: GridLockSession, wid: str) -> None:
             time.sleep(0.2)
             return
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     fext = session.frame.queryComponent().getExtents(0)
     _xdo("mousemove", str(int(fext.x) + 640), str(int(fext.y) + 260), "click", "1")
@@ -302,7 +312,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiModalAndMulticursorLive(unittest.TestCase):
-    """Live AT-SPI2 + X11 keystroke tests for Vim, Which-Key, Emacs, and multi-cursor atomic undo/redo."""
+    """Live AT-SPI2 + X11 keystroke tests for Vim, Which-Key, Emacs, and
+    multi-cursor atomic undo/redo.
+    """
 
     _prev_qpa: str | None = None
     _rows: list[dict[str, Any]] = []
@@ -323,7 +335,9 @@ class TestGuiModalAndMulticursorLive(unittest.TestCase):
             print(f"\n[modal_multicursor] Coverage Summary:\n{format_modal_report(cls._rows)}\n", flush=True)
 
     def test_01_vim_modal_editing_and_which_key(self) -> None:
-        """Verify Vim NORMAL/INSERT transitions, Space Which-Key popup, j/w/x/dd, and u/Ctrl+R."""
+        """Verify Vim NORMAL/INSERT transitions, Space Which-Key popup, j/w/x/dd,
+        and u/Ctrl+R.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         with tempfile.TemporaryDirectory(prefix="gridlock-vim-e2e-") as tmp:
@@ -414,7 +428,8 @@ class TestGuiModalAndMulticursorLive(unittest.TestCase):
                 after_insert = vim_file.read_text(encoding="utf-8")
                 self.assertIn("VIM_alpha one", after_insert)
 
-                # Re-focus editor; exercise motion (j, w) + char delete (x), saving & asserting BEFORE dd
+                # Re-focus editor; exercise motion (j, w) + char delete (x),
+                # saving & asserting BEFORE dd
                 _focus_editor_canvas(sess, wid)
                 _xdo("key", "g")
                 _xdo("key", "g")
@@ -477,7 +492,9 @@ class TestGuiModalAndMulticursorLive(unittest.TestCase):
                 )
 
     def test_02_emacs_mode_chords(self) -> None:
-        """Verify Emacs Ctrl+E, Ctrl+A, Ctrl+K (kill-line), and Ctrl+Y (yank) editing chords."""
+        """Verify Emacs Ctrl+E, Ctrl+A, Ctrl+K (kill-line), and Ctrl+Y (yank)
+        editing chords.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         with tempfile.TemporaryDirectory(prefix="gridlock-emacs-e2e-") as tmp:
@@ -553,7 +570,9 @@ class TestGuiModalAndMulticursorLive(unittest.TestCase):
                 )
 
     def test_03_multicursor_batch_edit_and_atomic_undo_redo(self) -> None:
-        """Verify Ctrl+D multi-cursor batch replacement across 3 lines plus atomic Undo and Redo."""
+        """Verify Ctrl+D multi-cursor batch replacement across 3 lines plus atomic
+        Undo and Redo.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         with tempfile.TemporaryDirectory(prefix="gridlock-mc-e2e-") as tmp:

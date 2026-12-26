@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_polyglot_parallel.py (no display or GridLock binary required)."""
+"""Offline unit tests for e2e/test_gui_polyglot_parallel.py (no display or
+GridLock binary required).
+"""
 
 from __future__ import annotations
 
@@ -24,7 +26,13 @@ class _FakeValue:
 
 
 class _FakeNode:
-    def __init__(self, role: str, name: str, children: list[_FakeNode] | None = None, val: float | None = None) -> None:
+    def __init__(
+        self,
+        role: str,
+        name: str,
+        children: list[_FakeNode] | None = None,
+        val: float | None = None,
+    ) -> None:
         self._role = role
         self.name = name
         self._children = list(children or [])
@@ -56,7 +64,9 @@ class _FakeNode:
 
 
 class TestGuiPolyglotParallelOffline(unittest.TestCase):
-    """Verify fixture discovery, toolbar np linkage args, POLY_MPI parser, thread parser, and orphan audit."""
+    """Verify fixture discovery, toolbar np linkage args, POLY_MPI parser, thread
+    parser, and orphan audit.
+    """
 
     def test_discover_parallel_fixtures_finds_odin_zig_and_rust_bins(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

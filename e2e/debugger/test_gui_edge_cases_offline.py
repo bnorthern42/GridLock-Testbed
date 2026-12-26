@@ -15,14 +15,14 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.debugger.test_gui_edge_cases import (  # noqa: E402
+    check_rapid_perspective_cycle,
+    verify_dual_session_isolation,
+)
 from e2e.run_all_gui_tests import (  # noqa: E402
     format_progress_result,
     format_progress_start,
     should_continue_after_failure,
-)
-from e2e.debugger.test_gui_edge_cases import (  # noqa: E402
-    check_rapid_perspective_cycle,
-    verify_dual_session_isolation,
 )
 from qa.db import open_qa_db  # noqa: E402
 
@@ -124,7 +124,9 @@ def _make_perspective_frame(*, omit: str | None = None) -> _MockNode:
 
 
 class TestGuiEdgeCasesOffline(unittest.TestCase):
-    """Validates edge-case helpers and run_all_gui_tests.py dry-run persistence offline."""
+    """Validates edge-case helpers and run_all_gui_tests.py dry-run persistence
+    offline.
+    """
 
     def test_rapid_perspective_cycle_restores_initial_and_fails_when_missing(self) -> None:
         frame = _make_perspective_frame()

@@ -15,9 +15,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.vcs.test_gui_git_vcs import (  # noqa: E402
-    EXPECTED_GIT_TABS,
     audit_active_tab_layout,
     create_temp_git_repo,
+    EXPECTED_GIT_TABS,
     format_git_layout_matrix_table,
     validate_git_split_tabs,
     verify_bisect_inactive_not_in_graph,
@@ -86,7 +86,9 @@ class _MockNode:
 
 
 class TestGuiGitVcsOffline(unittest.TestCase):
-    """Validates disposable temp Git repo, split-tab hygiene, overlap/clipping audits, and refresh selection."""
+    """Validates disposable temp Git repo, split-tab hygiene, overlap/clipping
+    audits, and refresh selection.
+    """
 
     def test_create_temp_git_repo_has_commits_diffs_untracked_and_stash(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-git-offline-") as tmp:
@@ -222,7 +224,8 @@ class TestGuiGitVcsOffline(unittest.TestCase):
     def test_audit_active_tab_layout_overlap_rules(self) -> None:
         panel_rect = (0, 0, 1000, 320)
 
-        # Disjoint siblings + 2px border touch + parent-child nesting + non-showing sibling -> PASS
+        # Disjoint siblings + 2px border touch + parent-child nesting +
+        # non-showing sibling -> PASS
         controls_ok = [
             {
                 "id": "toolbar",
@@ -247,7 +250,8 @@ class TestGuiGitVcsOffline(unittest.TestCase):
                 "ancestor_ids": ["toolbar"],
                 "role": "push button",
                 "name": "Stage",
-                # Touches btn_a by exactly 2px horizontally (92 - 90 = 2px <= tolerance)
+                # Touches btn_a by exactly 2px horizontally (92 - 90 = 2px <=
+                # tolerance)
                 "rect": (90, 12, 80, 26),
                 "visible": True,
                 "showing": True,
@@ -267,7 +271,8 @@ class TestGuiGitVcsOffline(unittest.TestCase):
         self.assertEqual(res_ok["overlaps"], [])
         self.assertEqual(res_ok["clipped"], [])
 
-        # Genuine 10px vertical overlap between two showing sibling controls -> OVERLAP with both rects
+        # Genuine 10px vertical overlap between two showing sibling controls ->
+        # OVERLAP with both rects
         controls_overlap = [
             {
                 "id": "btn_top",

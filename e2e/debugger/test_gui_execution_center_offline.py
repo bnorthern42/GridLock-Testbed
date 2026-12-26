@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_execution_center.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_execution_center.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -69,7 +71,9 @@ class _MockNode:
 
 
 class TestGuiExecutionCenterOffline(unittest.TestCase):
-    """Covers ECC control classification, dialog control auditing, and coverage table formatting."""
+    """Covers ECC control classification, dialog control auditing, and coverage
+    table formatting.
+    """
 
     def test_classify_ecc_control_separates_safe_and_destructive(self) -> None:
         for role, name in (

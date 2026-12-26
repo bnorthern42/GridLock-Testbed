@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for GridLock clangd LSP diagnostics, editor actions, and formatting."""
+"""Live pyatspi GUI tests for GridLock clangd LSP diagnostics, editor actions, and
+formatting.
+"""
 
 from __future__ import annotations
 
@@ -19,10 +21,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -37,6 +39,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     resolve_gridlock_bin,
 )
 
+
 STATUS_DIAG_RE = re.compile(r"(\d+)\s+Errors\s+(\d+)\s+Warnings", re.IGNORECASE)
 TAB_COUNT_RE = re.compile(r"^Code Diagnostics\s*\((\d+)\)$", re.IGNORECASE)
 
@@ -49,8 +52,14 @@ def parse_status_bar_diagnostics(text: str) -> tuple[int, int]:
     return int(m.group(1)), int(m.group(2))
 
 
-def verify_diagnostics_populated(container: Any, *, require_rows: bool = False) -> dict[str, int]:
-    """Verify diagnostics rows (strictly when require_rows=True) or non-zero counts exist under container."""
+def verify_diagnostics_populated(
+    container: Any,
+    *,
+    require_rows: bool = False,
+) -> dict[str, int]:
+    """Verify diagnostics rows (strictly when require_rows=True) or non-zero
+    counts exist under container.
+    """
     if container is None:
         raise AssertionError("Diagnostics container is None")
 
@@ -95,7 +104,9 @@ DIAG_SEVERITIES = frozenset({"error", "warning", "info", "hint"})
 
 
 def _find_code_diagnostics_tree(frame: Any) -> Any | None:
-    """Locate the showing Code Diagnostics tree table by its Severity/Message column headers."""
+    """Locate the showing Code Diagnostics tree table by its Severity/Message
+    column headers.
+    """
     candidates: list[Any] = []
     for node in find_all(frame, max_depth=12):
         role = _safe_node_role(node).lower()
@@ -119,7 +130,9 @@ def _find_code_diagnostics_tree(frame: Any) -> Any | None:
 
 
 def _count_code_diagnostics_table_rows(tree: Any) -> tuple[int, list[str]]:
-    """Count real diagnostic rows (Severity/Location cells) inside the Code Diagnostics tree."""
+    """Count real diagnostic rows (Severity/Location cells) inside the Code
+    Diagnostics tree.
+    """
     if tree is None:
         return 0, []
     cells = [
@@ -134,7 +147,9 @@ def _count_code_diagnostics_table_rows(tree: Any) -> tuple[int, list[str]]:
 
 
 def prepare_temp_source_copy(src_path: str | Path, tmp_dir: str | Path) -> Path:
-    """Copy src_path into tmp_dir so editor mutations never touch tracked fixtures."""
+    """Copy src_path into tmp_dir so editor mutations never touch tracked
+    fixtures.
+    """
     src = Path(src_path).resolve()
     if not src.is_file():
         raise FileNotFoundError(f"Source fixture not found: {src}")
@@ -191,8 +206,14 @@ def _select_code_diagnostics_tab(frame: Any) -> Any:
     return diag_tab
 
 
-def _trigger_modal_menu_subprocess(target_pid: int, menu_name: str, item_name: str) -> subprocess.Popen[str]:
-    """Trigger a modal QAction from a separate process so our main AT-SPI2 D-Bus connection stays unblocked."""
+def _trigger_modal_menu_subprocess(
+    target_pid: int,
+    menu_name: str,
+    item_name: str,
+) -> subprocess.Popen[str]:
+    """Trigger a modal QAction from a separate process so our main AT-SPI2 D-Bus
+    connection stays unblocked.
+    """
     snippet = (
         "import sys, pyatspi; "
         "from e2e.pyatspi_smoke import _poll_gridlock_app; "
@@ -256,7 +277,9 @@ def _exercise_go_to_line(session: GridLockSession, line_number: int) -> None:
 
 
 def _read_current_line_via_go_to_line(session: GridLockSession) -> int:
-    """Read the editor's active 1-based cursor line from Edit -> Go to Line... without moving the caret."""
+    """Read the editor's active 1-based cursor line from Edit -> Go to Line...
+    without moving the caret.
+    """
     assert session.pid is not None
     helper = _trigger_modal_menu_subprocess(session.pid, "Edit", "Go to Line...")
     try:
@@ -334,8 +357,13 @@ def _live_prereqs() -> tuple[bool, str]:
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
-def _cleanup_gridlock_side_effects(fixture_path: Path, existed_before: dict[Path, bool]) -> None:
-    """Remove untracked .gridlock/ or auto-built binary created beside fixture during live run."""
+def _cleanup_gridlock_side_effects(
+    fixture_path: Path,
+    existed_before: dict[Path, bool],
+) -> None:
+    """Remove untracked .gridlock/ or auto-built binary created beside fixture
+    during live run.
+    """
     for path, existed in existed_before.items():
         if existed or not path.exists():
             continue
@@ -345,6 +373,7 @@ def _cleanup_gridlock_side_effects(fixture_path: Path, existed_before: dict[Path
             else:
                 path.unlink(missing_ok=True)
         except OSError:
+            # Best-effort filesystem cleanup; ignore missing/closed handle.
             pass
 
 
@@ -358,7 +387,9 @@ def _snapshot_side_effects(fixture_path: Path) -> dict[Path, bool]:
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiLspAndEditorLive(unittest.TestCase):
-    """Live AT-SPI2 tests for clangd diagnostics, editor navigation, formatting, and View/LSP toggles."""
+    """Live AT-SPI2 tests for clangd diagnostics, editor navigation, formatting,
+    and View/LSP toggles.
+    """
 
     def test_01_clangd_diagnostics_on_c_and_cpp_fixtures(self) -> None:
         for rel_fixture in ("c/c17/diagnostics_demo.c", "refactor/warnings_sample.cpp"):
@@ -426,7 +457,8 @@ class TestGuiLspAndEditorLive(unittest.TestCase):
                     timeout=15.0,
                     artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
                 ) as session:
-                    # Wait for editor tab to mount so active SourceCodeView is ready
+                    # Wait for editor tab to mount so active SourceCodeView is
+                    # ready
                     wait_for(
                         lambda: find_first(
                             session.frame, role="page tab", name="warnings_sample.cpp", max_depth=8
@@ -527,7 +559,9 @@ class TestGuiLspAndEditorLive(unittest.TestCase):
         self.assertEqual(orig_fixture.read_bytes(), orig_bytes)
 
     def test_04_go_to_definition_and_switch_header_source(self) -> None:
-        """Verify Edit -> Go to Definition jumps to exact definition line and File -> Switch Header / Source swaps .cpp <-> .hpp."""
+        """Verify Edit -> Go to Definition jumps to exact definition line and File
+        -> Switch Header / Source swaps .cpp <-> .hpp.
+        """
         if not shutil.which("clangd"):
             self.skipTest("clangd binary not installed on host")
 
@@ -545,7 +579,8 @@ class TestGuiLspAndEditorLive(unittest.TestCase):
                 "int nav_pair_target(int x);\n",
                 encoding="utf-8",
             )
-            # Place call to nav_pair_target at column 0 on line 9 so Go to Line -> Go to Definition lands directly on token.
+            # Place call to nav_pair_target at column 0 on line 9 so Go to Line
+            # -> Go to Definition lands directly on token.
             src.write_text(
                 '#include "nav_pair.hpp"\n\n'
                 "int nav_pair_target(int x) {\n"
@@ -608,7 +643,8 @@ class TestGuiLspAndEditorLive(unittest.TestCase):
                 )
                 self.assertTrue(_is_editor_tab_selected(session.frame, src.name))
 
-                # 2. Edit -> Go to Definition from call on line 9 -> definition on line 3
+                # 2. Edit -> Go to Definition from call on line 9 -> definition
+                # on line 3
                 _exercise_go_to_line(session, 9)
                 self.assertEqual(_read_current_line_via_go_to_line(session), 9)
                 goto_def_act = find_first(edit_m, role="menu item", name="Go to Definition", max_depth=4)

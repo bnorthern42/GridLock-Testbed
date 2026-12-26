@@ -5,10 +5,10 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from typing import Any, Mapping, Sequence
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -16,9 +16,14 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import find_all  # noqa: E402
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
+)
+from e2e.plugins.test_gui_plugin_abi_and_lockfile import (  # noqa: E402
+    _find_matching_so,
+)
 from e2e.pyatspi_smoke import resolve_gridlock_bin  # noqa: E402
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.plugins.test_gui_plugin_abi_and_lockfile import _find_matching_so  # noqa: E402
+
 
 EXPECTED_LIFECYCLE_HOOKS: tuple[str, ...] = (
     "on_session_start",
@@ -48,11 +53,17 @@ EXPECTED_DBG_NULL_SLOTS: tuple[str, ...] = (
     "register_variable_action",
 )
 
+
 def _c_escape(text: str) -> str:
     return str(text).replace("\\", "\\\\").replace('"', '\\"')
 
-def find_sparse_matrix_viz_so(gridlock_root: str | Path | None = None) -> Path | None:
-    """Locate built libsparse_matrix_viz.so under sibling Gridlock bazel-bin / build-cmake / build."""
+
+def find_sparse_matrix_viz_so(
+    gridlock_root: str | Path | None = None,
+) -> Path | None:
+    """Locate built libsparse_matrix_viz.so under sibling Gridlock bazel-bin /
+    build-cmake / build.
+    """
     roots: list[Path] = []
     if gridlock_root is not None:
         base = Path(gridlock_root).resolve()
@@ -66,8 +77,14 @@ def find_sparse_matrix_viz_so(gridlock_root: str | Path | None = None) -> Path |
             roots.extend([sibling / "bazel-bin", sibling / "build-cmake", sibling / "build"])
     return _find_matching_so(roots, ("libsparse_matrix_viz.so",))
 
-def write_c99_abi_v21_probe_source(tmp_dir: str | Path, log_path: str | Path) -> Path:
-    """Generate a strict pure-C99 (-std=c99 -Wall -Wextra -Werror) ABI v2.1 host-vtable & lifecycle probe plugin."""
+
+def write_c99_abi_v21_probe_source(
+    tmp_dir: str | Path,
+    log_path: str | Path,
+) -> Path:
+    """Generate a strict pure-C99 (-std=c99 -Wall -Wextra -Werror) ABI v2.1
+    host-vtable & lifecycle probe plugin.
+    """
     out_dir = Path(tmp_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     esc_log = _c_escape(str(Path(log_path).resolve()))
@@ -703,7 +720,11 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
     src_path = out_dir / "e2e_c99_abi_v21_probe.c"
     return atomic_write_text(src_path, src)
 
-def write_single_file_cpp_plugin_source(tmp_dir: str | Path, sentinel_path: str | Path) -> Path:
+
+def write_single_file_cpp_plugin_source(
+    tmp_dir: str | Path,
+    sentinel_path: str | Path,
+) -> Path:
     """Write a minimal single-file C++23 extern \"C\" ABI v2.1 plugin for PluginInstaller compilation."""
     out_dir = Path(tmp_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -744,8 +765,11 @@ extern "C" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_i
 """
     return atomic_write_text(out_dir / "e2e_cpp23_single.cpp", src)
 
+
 def parse_probe_log(log_text: str) -> dict[str, Any]:
-    """Parse structured pipe-delimited records emitted by the pure-C99 ABI v2.1 probe plugin."""
+    """Parse structured pipe-delimited records emitted by the pure-C99 ABI v2.1
+    probe plugin.
+    """
     api_version = ""
     lifecycle_seen: dict[str, dict[str, str]] = {}
     vtables_seen: dict[str, dict[str, str]] = {}
@@ -813,8 +837,11 @@ def parse_probe_log(log_text: str) -> dict[str, Any]:
         "autocmd_events": autocmd_events,
     }
 
+
 def format_c99_abi_report(rows: Sequence[Mapping[str, Any]]) -> str:
-    """Render a compact summary table for C99 ABI v2.1 probe, sparse_matrix_viz, and PluginInstaller checks."""
+    """Render a compact summary table for C99 ABI v2.1 probe, sparse_matrix_viz,
+    and PluginInstaller checks.
+    """
     cols = ("check", "details", "status")
     widths = {c: max(len(c), *(len(str(r.get(c, "-"))) for r in rows)) if rows else len(c) for c in cols}
     header = " | ".join(f"{c:<{widths[c]}}" for c in cols)
@@ -824,11 +851,13 @@ def format_c99_abi_report(rows: Sequence[Mapping[str, Any]]) -> str:
         lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
     return "\n".join(lines)
 
+
 def _find_gridlock_include_dir(gridlock_root: Path) -> Path | None:
     for cand in (gridlock_root / "include", REPO_ROOT.parent / "Gridlock" / "include"):
         if (cand / "gridlock" / "plugin_api.h").is_file():
             return cand.resolve()
     return None
+
 
 def _read_all_editor_texts(frame: Any) -> str:
     chunks: list[str] = []
@@ -840,6 +869,7 @@ def _read_all_editor_texts(frame: Any) -> str:
         except Exception:
             continue
     return "\n".join(chunks)
+
 
 def _prepare_c17_target(ws_dir: Path) -> Path:
     src_bin = REPO_ROOT / "build" / "bin" / "c17_demo"
@@ -856,6 +886,7 @@ def _prepare_c17_target(ws_dir: Path) -> Path:
     dst = ws_dir / "tiny_target"
     subprocess.run([cc, "-O0", "-g", str(c_src), "-o", str(dst)], check=True, shell=False, timeout=15)
     return dst
+
 
 def _live_prereqs() -> tuple[bool, str]:
     if os.environ.get("GRIDLOCK_E2E_OFFLINE") == "1":

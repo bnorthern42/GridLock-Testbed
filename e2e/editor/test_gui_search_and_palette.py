@@ -17,16 +17,39 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
     set_text,
     wait_for,
+)
+from e2e.editor.search_palette_helpers import (  # noqa: E402, F401
+    _activate_search_everywhere_window,
+    _dismiss_dialog_node,
+    _dismiss_extra_dialogs,
+    _find_in_files_container,
+    _find_showing_secondary_dialog,
+    _is_bottom_tab_selected,
+    _live_prereqs,
+    _trigger_and_dismiss_menu_action,
+    classify_palette_command,
+    classify_tmp_safe_palette_command,
+    CURATED_PALETTE_EXECUTIONS,
+    DESTRUCTIVE_PATTERNS,
+    DIALOG_ROLES,
+    filter_palette_items,
+    read_node_text,
+    SAFE_NONMODAL_MENU_PATHS,
+    submit_find_in_files_query,
+    TMP_SAFE_PALETTE_PREFIXES,
+    verify_search_results,
+    verify_workspace_replacement,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_children,
@@ -34,32 +57,10 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
-from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
 
-from e2e.editor.search_palette_helpers import (  # noqa: E402, F401
-    DESTRUCTIVE_PATTERNS,
-    SAFE_NONMODAL_MENU_PATHS,
-    CURATED_PALETTE_EXECUTIONS,
-    TMP_SAFE_PALETTE_PREFIXES,
-    classify_tmp_safe_palette_command,
-    verify_workspace_replacement,
-    classify_palette_command,
-    verify_search_results,
-    filter_palette_items,
-    read_node_text,
-    submit_find_in_files_query,
-    _find_in_files_container,
-    DIALOG_ROLES,
-    _dismiss_extra_dialogs,
-    _find_showing_secondary_dialog,
-    _is_bottom_tab_selected,
-    _dismiss_dialog_node,
-    _activate_search_everywhere_window,
-    _trigger_and_dismiss_menu_action,
-    _live_prereqs,
-)
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
+
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiSearchAndPaletteLive(unittest.TestCase):
@@ -112,7 +113,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
         self.assertIsNotNone(fif["whole_word"])
         self.assertIsNotNone(regex_chk)
 
-        # Ensure search filter toggles start unchecked so literal query is deterministic
+        # Ensure search filter toggles start unchecked so literal query is
+        # deterministic
         for opt_label, opt_chk in (
             ("Match Case", fif["match_case"]),
             ("Match Whole Word", fif["whole_word"]),
@@ -164,7 +166,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
                     description="Regex toggle restored",
                 )
 
-        # 3. No-match query (constructed dynamically so this test file never self-matches)
+        # 3. No-match query (constructed dynamically so this test file never
+        # self-matches)
         no_match_query = "__gl_absent_" + f"{os.getpid()}_" + "z9x8y7__"
         submit_find_in_files_query(query_edit, find_btn, no_match_query)
         wait_for(
@@ -254,7 +257,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
         self.assertGreater(len(safe_palette), 0)
         self.assertGreater(len(skipped_palette), 0)
 
-        # Dismiss discovery pass cleanly before executing curated commands via Return
+        # Dismiss discovery pass cleanly before executing curated commands via
+        # Return
         invoke_action(esc_btn)
         wait_for(
             lambda: _find_showing_secondary_dialog(self.session.app, self.session.frame, "Search Everywhere") is None,
@@ -263,7 +267,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
             description="Command Palette dismissed after discovery",
         )
 
-        # Execute curated safe palette commands (perspectives, docks, dialogs) via real Return
+        # Execute curated safe palette commands (perspectives, docks, dialogs)
+        # via real Return
         # and strictly assert each command's observable UI side effect.
         xdo = shutil.which("xdotool")
         self.assertIsNotNone(xdo, "xdotool is required to execute Command Palette items via Return")
@@ -377,7 +382,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
 
         self.assertEqual(len(executed_palette), len(CURATED_PALETTE_EXECUTIONS))
 
-        # Exercise non-modal menu actions directly: strictly fail if any menu item is missing
+        # Exercise non-modal menu actions directly: strictly fail if any menu
+        # item is missing
         # or fails to open its expected window/panel.
         exercised_dialogs: list[str] = []
         for menu_name, item_name, expect_kind, expect_target in SAFE_NONMODAL_MENU_PATHS:
@@ -412,7 +418,9 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
         )
 
     def test_03_find_filters_click_jump_replace_in_files_and_tmp_palette(self) -> None:
-        """Verify Match Case, Whole Word, glob filter, click-to-jump, Replace All, and tmp-safe palette actions."""
+        """Verify Match Case, Whole Word, glob filter, click-to-jump, Replace All,
+        and tmp-safe palette actions.
+        """
         if not shutil.which("xdotool"):
             self.skipTest("xdotool is required for click-to-jump and non-blocking Replace All click")
 
@@ -470,7 +478,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
                     regex_chk = fif["regex"]
                     tree = fif["tree"]
 
-                    # Locate Replace input (text[1]) and Include globs input (text[2]) inside Find in Files root
+                    # Locate Replace input (text[1]) and Include globs input
+                    # (text[2]) inside Find in Files root
                     all_edits = [e for e in find_all(fif_root, role="text", max_depth=5) if "editable" in get_state_names(e)]
                     self.assertGreaterEqual(len(all_edits), 3, f"Expected query, replace, and glob inputs, got {len(all_edits)}")
                     replace_edit = all_edits[1]
@@ -485,7 +494,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
 
                     _set_opt(regex_chk, False, "regex off")
 
-                    # 1. Match Case ON: 'AlphaToken' matches AlphaToken and excludes lowercase 'alphaToken'
+                    # 1. Match Case ON: 'AlphaToken' matches AlphaToken and
+                    # excludes lowercase 'alphaToken'
                     _set_opt(match_case, True, "Match Case ON")
                     _set_opt(whole_word, False, "Whole Word OFF")
                     set_text(glob_edit, "")
@@ -501,7 +511,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
                         f"Match Case ON should exclude 'alphaToken', got: {case_hits}",
                     )
 
-                    # 2. Match Whole Word ON: 'AlphaToken' excludes 'AlphaTokenExtra'
+                    # 2. Match Whole Word ON: 'AlphaToken' excludes
+                    # 'AlphaTokenExtra'
                     _set_opt(whole_word, True, "Whole Word ON")
                     submit_find_in_files_query(query_edit, find_btn, "AlphaToken")
                     word_hits = wait_for(
@@ -517,7 +528,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
                     )
                     self.assertTrue(any("AlphaToken" in h for h in word_hits))
 
-                    # 3. Glob filter '*.c': matches ONLY alpha.c (excludes beta.h and notes.txt)
+                    # 3. Glob filter '*.c': matches ONLY alpha.c (excludes
+                    # beta.h and notes.txt)
                     set_text(glob_edit, "*.c")
                     submit_find_in_files_query(query_edit, find_btn, "AlphaToken")
                     glob_hits = wait_for(
@@ -534,7 +546,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
                     )
                     self.assertTrue(any("alpha.c" in h for h in glob_hits))
 
-                    # 4. Click/activate a search match row in alpha.c -> verify editor opens alpha.c!
+                    # 4. Click/activate a search match row in alpha.c -> verify
+                    # editor opens alpha.c!
                     match_cell = next(
                         (
                             c
@@ -562,7 +575,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
                         description="Editor opened alpha.c after clicking Find in Files match",
                     )
 
-                    # 5. Replace in Files (Replace All) across all 3 temp workspace files
+                    # 5. Replace in Files (Replace All) across all 3 temp
+                    # workspace files
                     set_text(glob_edit, "")
                     _set_opt(match_case, False, "Match Case OFF")
                     _set_opt(whole_word, False, "Whole Word OFF")
@@ -611,7 +625,8 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
                     )
                     verify_workspace_replacement([alpha_c, beta_h, notes_txt], "OLD_REPLACE_ME", "NEW_REPLACED_OK")
 
-                    # 6. Exercise safe-in-/tmp Command Palette actions in this isolated temp workspace
+                    # 6. Exercise safe-in-/tmp Command Palette actions in this
+                    # isolated temp workspace
                     mb = find_first(s.frame, role="menu bar", max_depth=3)
                     view_menu = find_first(mb, role="menu item", name="View", max_depth=2)
                     cp_item = find_first(view_menu, role="menu item", name="Command Palette...", max_depth=4)
@@ -662,6 +677,7 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
                 os.environ.pop("QT_QPA_PLATFORM", None)
             else:
                 os.environ["QT_QPA_PLATFORM"] = saved_qpa
+
 
 if __name__ == "__main__":
     unittest.main()

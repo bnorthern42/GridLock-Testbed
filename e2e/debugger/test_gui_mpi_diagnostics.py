@@ -21,15 +21,52 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
     wait_for,
+)
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
+)
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
+    _collect_container_item_texts,
+    _snapshot_child_pids,
+    detect_child_orphans,
+)
+from e2e.debugger.mpi_diagnostics_helpers import (  # noqa: E402, F401
+    _add_breakpoint_via_dock,
+    _assert_zero_mpi_orphans,
+    _clean_exit_session,
+    _collect_showing_texts,
+    _compile_mpi_fixture,
+    _find_mpi_diagnostics_root,
+    _find_mpicc,
+    _invoke_menu_item,
+    _live_prereqs,
+    _select_combo_by_text,
+    _select_mpi_subview_btn,
+    _wait_paused,
+    detect_fp_nan_inf_marker,
+    discover_pmpi_library,
+    format_mpi_subview_checklist,
+    FP_NAN_INF_RE,
+    MPI_DIAGNOSTICS_SUBVIEWS,
+    ORPHAN_MPI_COMMS,
+    write_pmpi_rich_mpi_fixture,
+)
+from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
+    _stop_session_if_active,
+)
+from e2e.plugins.test_gui_workspace_trust import (  # noqa: E402
+    write_trust_config,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_children,
@@ -37,44 +74,16 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.debugger.test_gui_hpc_execution import _stop_session_if_active  # noqa: E402
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _assert_frame_responsive,
-    _collect_container_item_texts,
-    _snapshot_child_pids,
-    detect_child_orphans,
-)
-from e2e.chrome.test_gui_tabs_and_views import select_bottom_tab  # noqa: E402
-from e2e.plugins.test_gui_workspace_trust import write_trust_config  # noqa: E402
 
-from e2e.debugger.mpi_diagnostics_helpers import (  # noqa: E402, F401
-    MPI_DIAGNOSTICS_SUBVIEWS,
-    FP_NAN_INF_RE,
-    ORPHAN_MPI_COMMS,
-    discover_pmpi_library,
-    detect_fp_nan_inf_marker,
-    format_mpi_subview_checklist,
-    write_pmpi_rich_mpi_fixture,
-    _find_mpicc,
-    _compile_mpi_fixture,
-    _invoke_menu_item,
-    _add_breakpoint_via_dock,
-    _wait_paused,
-    _select_combo_by_text,
-    _collect_showing_texts,
-    _find_mpi_diagnostics_root,
-    _select_mpi_subview_btn,
-    _clean_exit_session,
-    _assert_zero_mpi_orphans,
-    _live_prereqs,
-)
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiMpiDiagnosticsLive(unittest.TestCase):
-    """Live pyatspi E2E tests for PMPI sidecar, 6 MpiDiagnosticsWidget subviews, DifferentialGrid, and ServerRackView."""
+    """Live pyatspi E2E tests for PMPI sidecar, 6 MpiDiagnosticsWidget subviews,
+    DifferentialGrid, and ServerRackView.
+    """
 
     gridlock_bin: str = ""
     pmpi_so: Path | None = None
@@ -123,7 +132,9 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
         return self.pmpi_so
 
     def test_01_pmpi_sidecar_and_six_mpi_diagnostics_subviews(self) -> None:
-        """Debug 4-rank MPI fixture with libgridlock_pmpi.so active and verify all 6 MpiDiagnosticsWidget subviews."""
+        """Debug 4-rank MPI fixture with libgridlock_pmpi.so active and verify all
+        6 MpiDiagnosticsWidget subviews.
+        """
         self._require_pmpi_and_mpicc()
         before_pids = _snapshot_child_pids()
         try:
@@ -150,7 +161,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                 ) as session:
                     try:
                         _assert_frame_responsive(session.frame)
-                        # Open MPI Diagnostics bottom tab and select Replay: Record BEFORE launch.
+                        # Open MPI Diagnostics bottom tab and select Replay:
+                        # Record BEFORE launch.
                         select_bottom_tab(session.frame, "MPI Diagnostics", timeout=6.0)
                         replay_combo = wait_for(
                             lambda: next(
@@ -171,7 +183,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                         )
                         _select_combo_by_text(replay_combo, "Replay: Record")
 
-                        # Break at pmpi_checkpoint_active where Cart, RMA, Persistent reqs, and Isend/Irecv are all live!
+                        # Break at pmpi_checkpoint_active where Cart, RMA,
+                        # Persistent reqs, and Isend/Irecv are all live!
                         _add_breakpoint_via_dock(session.frame, "pmpi_checkpoint_active")
                         _invoke_menu_item(session.frame, "Debug", "Run Target")
                         _wait_paused(session.frame, timeout=28.0)
@@ -180,7 +193,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                         select_bottom_tab(session.frame, "MPI Diagnostics", timeout=6.0)
                         mpi_root, mode_row = _find_mpi_diagnostics_root(session.frame)
 
-                        # Subview 1: Deadlock (6-column rank wait-state table populated with Rank 0..3 + STATUS badge)
+                        # Subview 1: Deadlock (6-column rank wait-state table
+                        # populated with Rank 0..3 + STATUS badge)
                         _select_mpi_subview_btn(mode_row, r"^Deadlock$")
 
                         def _deadlock_ready() -> list[str] | None:
@@ -202,7 +216,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                             "status": "PASS",
                         }
 
-                        # Subview 2: Network Log (non-empty timestamped/MPI traffic rows)
+                        # Subview 2: Network Log (non-empty timestamped/MPI
+                        # traffic rows)
                         _select_mpi_subview_btn(mode_row, r"^Network Log$")
 
                         def _netlog_ready() -> list[str] | None:
@@ -227,7 +242,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                             "status": "PASS",
                         }
 
-                        # Subview 3: Collectives (CollectiveAlignmentWidget populated)
+                        # Subview 3: Collectives (CollectiveAlignmentWidget
+                        # populated)
                         _select_mpi_subview_btn(mode_row, r"^Collectives$")
 
                         def _collectives_ready() -> str | None:
@@ -248,7 +264,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                             "status": "PASS",
                         }
 
-                        # Subview 4: Message Queues (PMPI-ingested MPI_Isend / MPI_Irecv / Active Requests)
+                        # Subview 4: Message Queues (PMPI-ingested MPI_Isend /
+                        # MPI_Irecv / Active Requests)
                         _select_mpi_subview_btn(mode_row, r"^Message Queues$")
 
                         def _queues_ready() -> list[str] | None:
@@ -275,7 +292,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                             "status": "PASS",
                         }
 
-                        # Subview 5: RMA & Requests (Qt strips '&' mnemonic -> matches 'RMA  Requests' or 'RMA & Requests')
+                        # Subview 5: RMA & Requests (Qt strips '&' mnemonic ->
+                        # matches 'RMA  Requests' or 'RMA & Requests')
                         _select_mpi_subview_btn(mode_row, r"^RMA\s*&?\s*Requests$")
 
                         def _rma_ready() -> str | None:
@@ -299,7 +317,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                             "status": "PASS",
                         }
 
-                        # Subview 6: Deterministic Replay Record -> flush .gridlock/mpi_replay_rank_*.bin -> Enforce run!
+                        # Subview 6: Deterministic Replay Record -> flush
+                        # .gridlock/mpi_replay_rank_*.bin -> Enforce run!
                         def _continue_if_enabled() -> bool:
                             mb = find_first(session.frame, role="menu bar", max_depth=3)
                             dbg = find_first(mb, role="menu item", name="Debug", max_depth=2) if mb is not None else None
@@ -351,7 +370,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                         _stop_session_if_active(session.frame)
                         time.sleep(0.4)
 
-                        # Switch to Replay: Enforce and re-run to verify deterministic replay enforcement completes cleanly!
+                        # Switch to Replay: Enforce and re-run to verify
+                        # deterministic replay enforcement completes cleanly!
                         select_bottom_tab(session.frame, "MPI Diagnostics", timeout=6.0)
                         replay_combo_2 = wait_for(
                             lambda: next(
@@ -417,7 +437,9 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
             _assert_zero_mpi_orphans(before_pids, "test_01_pmpi_sidecar_and_six_mpi_diagnostics_subviews")
 
     def test_02_differential_grid_divergence_and_nan_inf(self) -> None:
-        """Open Differential Grid on 4-rank hpc_c_mpi_halo (--nan) and assert rank divergence + NaN/Inf detection."""
+        """Open Differential Grid on 4-rank hpc_c_mpi_halo (--nan) and assert rank
+        divergence + NaN/Inf detection.
+        """
         self._require_pmpi_and_mpicc()
         halo_src_bin = REPO_ROOT / "build" / "bin" / "hpc_c_mpi_halo"
         if not halo_src_bin.is_file():
@@ -449,10 +471,12 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                 ) as session:
                     try:
                         _assert_frame_responsive(session.frame)
-                        # Pause at mpi_halo.c:112 after --nan injected NAN on rank 1 and propagated to global_sum!
+                        # Pause at mpi_halo.c:112 after --nan injected NAN on
+                        # rank 1 and propagated to global_sum!
                         _add_breakpoint_via_dock(session.frame, "mpi_halo.c:112")
 
-                        # Ensure Differential Grid (Watch dock) is visible and add watches for divergent rank + NaN + Inf!
+                        # Ensure Differential Grid (Watch dock) is visible and
+                        # add watches for divergent rank + NaN + Inf!
                         watch_panel = find_first(session.frame, role="panel", name="Watch", max_depth=4)
                         if watch_panel is None:
                             _invoke_menu_item(session.frame, "View", "Differential Grid")
@@ -474,7 +498,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                         _invoke_menu_item(session.frame, "Debug", "Run Target")
                         _wait_paused(session.frame, timeout=28.0)
 
-                        # Select Watch tab if tabbed behind Variables/Registers so DifferentialGrid is showing.
+                        # Select Watch tab if tabbed behind Variables/Registers
+                        # so DifferentialGrid is showing.
                         watch_tab = find_first(session.frame, role="page tab", name="Watch", max_depth=6)
                         if watch_tab is not None and "selected" not in get_state_names(watch_tab):
                             invoke_action(watch_tab)
@@ -513,7 +538,9 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
             _assert_zero_mpi_orphans(before_pids, "test_02_differential_grid_divergence_and_nan_inf")
 
     def test_03_server_rack_rank_focus_and_cartesian_topology(self) -> None:
-        """Click Rank 1 tile in Server Rack to focus Rank 1 and verify MpiCartesianGridWidget 2x2 topology renders."""
+        """Click Rank 1 tile in Server Rack to focus Rank 1 and verify
+        MpiCartesianGridWidget 2x2 topology renders.
+        """
         self._require_pmpi_and_mpicc()
         xdotool = shutil.which("xdotool")
         if not xdotool:
@@ -546,7 +573,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                 ) as session:
                     try:
                         _assert_frame_responsive(session.frame)
-                        # Materialize Server Rack before launch so rank tiles initialize in sorted 0..3 order.
+                        # Materialize Server Rack before launch so rank tiles
+                        # initialize in sorted 0..3 order.
                         rack_tab_pre = find_first(session.frame, role="page tab", name="Server Rack", max_depth=6)
                         if rack_tab_pre is not None and "selected" not in get_state_names(rack_tab_pre):
                             invoke_action(rack_tab_pre)
@@ -556,8 +584,10 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                         _invoke_menu_item(session.frame, "Debug", "Run Target")
                         _wait_paused(session.frame, timeout=28.0)
 
-                        # Wait for all 4 ranks to finish stopping at pmpi_checkpoint_active so no late
-                        # auto_focus_stopped_rank event steals focus after clicking Rank 1 tile!
+                        # Wait for all 4 ranks to finish stopping at
+                        # pmpi_checkpoint_active so no late
+                        # auto_focus_stopped_rank event steals focus after
+                        # clicking Rank 1 tile!
                         select_bottom_tab(session.frame, "MPI Diagnostics", timeout=6.0)
                         mpi_root, mode_row = _find_mpi_diagnostics_root(session.frame)
                         _select_mpi_subview_btn(mode_row, r"^Deadlock$")
@@ -586,7 +616,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                             description="Server Rack dock panel visible",
                         )
 
-                        # 1. Verify live rank tiles (4 items for Ranks 0..3) and click Rank 1 tile via xdotool!
+                        # 1. Verify live rank tiles (4 items for Ranks 0..3)
+                        # and click Rank 1 tile via xdotool!
                         rack_list = wait_for(
                             lambda: next(
                                 (
@@ -633,11 +664,15 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                                 timeout=4.0,
                             )
                             time.sleep(0.15)
-                        # Focus ServerRackView QListWidget directly and move to Rank 1 tile via keyboard
-                        # (avoids XWayland multi-monitor mousemove --sync hangs while firing currentItemChanged -> rankSelected(1)).
+                        # Focus ServerRackView QListWidget directly and move to
+                        # Rank 1 tile via keyboard
+                        # (avoids XWayland multi-monitor mousemove --sync hangs
+                        # while firing currentItemChanged -> rankSelected(1)).
                         try:
                             rack_list.queryComponent().grabFocus()
                         except Exception:
+                            # Best-effort AT-SPI2/UI probe; continue on
+                            # transient error.
                             pass
                         time.sleep(0.15)
                         nav_keys = ["Home"] + ["Right"] * rank1_idx
@@ -648,7 +683,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                             timeout=4.0,
                         )
 
-                        # Assert Rank 1 tile is selected in Server Rack AND Variables dock Scope switched to Rank 1!
+                        # Assert Rank 1 tile is selected in Server Rack AND
+                        # Variables dock Scope switched to Rank 1!
                         wait_for(
                             lambda: "selected" in get_state_names(find_all(rack_list, role="list item", max_depth=2)[rank1_idx]),
                             timeout=5.0,
@@ -670,7 +706,8 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                             interval=0.15,
                             description="Variables dock Rank Scope updated to 'Rank 1' after clicking Server Rack tile 1",
                         )
-                        # Switch back to Server Rack dock tab before inspecting Comm: combo and Cartesian topology grid.
+                        # Switch back to Server Rack dock tab before inspecting
+                        # Comm: combo and Cartesian topology grid.
                         rack_tab_again = find_first(session.frame, role="page tab", name="Server Rack", max_depth=6)
                         if rack_tab_again is not None and "selected" not in get_state_names(rack_tab_again):
                             invoke_action(rack_tab_again)
@@ -682,7 +719,9 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                             description="Server Rack dock panel visible again",
                         )
 
-                        # 2. Switch Server Rack Comm: combo to the MPI_Cart_create 2x2 communicator -> verify MpiCartesianGridWidget!
+                        # 2. Switch Server Rack Comm: combo to the
+                        # MPI_Cart_create 2x2 communicator -> verify
+                        # MpiCartesianGridWidget!
                         comm_combo = wait_for(
                             lambda: next(
                                 (
@@ -743,6 +782,7 @@ class TestGuiMpiDiagnosticsLive(unittest.TestCase):
                         _clean_exit_session(session)
         finally:
             _assert_zero_mpi_orphans(before_pids, "test_03_server_rack_rank_focus_and_cartesian_topology")
+
 
 if __name__ == "__main__":
     unittest.main()

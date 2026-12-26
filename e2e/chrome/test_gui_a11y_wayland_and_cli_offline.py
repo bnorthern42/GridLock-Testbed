@@ -54,7 +54,8 @@ class A11yWaylandAndCliOfflineTests(unittest.TestCase):
         self.assertFalse(check_cli_matrix_result("--version", 0, "no version here", "")["ok"])
         self.assertFalse(check_cli_matrix_result("--version", 2, "gridlock 0.18.1", "err")["ok"])
 
-        # unknown flag valid (non-zero + stderr) vs invalid (rc=0 or empty stderr)
+        # unknown flag valid (non-zero + stderr) vs invalid (rc=0 or empty
+        # stderr)
         self.assertTrue(
             check_cli_matrix_result("--unknown-xyz", 1, "", "gridlock: Unknown option 'unknown-xyz'.\n")["ok"]
         )

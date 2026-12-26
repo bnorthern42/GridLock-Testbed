@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Offline unit tests for e2e/test_gui_make_autotools.py (no display or GridLock binary required)."""
+"""Offline unit tests for e2e/test_gui_make_autotools.py (no display or GridLock
+binary required).
+"""
 
 from __future__ import annotations
 
@@ -24,7 +26,9 @@ from e2e.build.test_gui_make_autotools import (  # noqa: E402
 
 
 class TestGuiMakeAutotoolsOffline(unittest.TestCase):
-    """Verify PlainMake/Autotools temp fixture generators, settings parser, and tool detection."""
+    """Verify PlainMake/Autotools temp fixture generators, settings parser, and
+    tool detection.
+    """
 
     def test_write_plain_make_project_creates_recursive_makefile_and_sentinel(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gl_plainmake_off_") as td:

@@ -19,8 +19,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.debugger.test_gui_attach_core_and_remote import (  # noqa: E402
-    BROKEN_C_ERROR_LINE,
     allocate_ephemeral_loopback_port,
+    BROKEN_C_ERROR_LINE,
     check_gdbserver_available,
     check_ptrace_allowed,
     parse_build_error_line,
@@ -142,7 +142,8 @@ class AttachCoreAndRemoteOfflineTests(unittest.TestCase):
             self.assertFalse(verify_launch_config_toml(settings, "Missing Profile"))
             self.assertFalse(verify_launch_config_toml(Path(td) / "missing.toml", "E2E Remote Profile"))
 
-            # Stale snake_case args/mpi_ranks keys must not pass canonical camelCase validation
+            # Stale snake_case args/mpi_ranks keys must not pass canonical
+            # camelCase validation
             legacy_settings = Path(td) / "legacy_settings.toml"
             legacy_settings.write_text(
                 '[[launch_config]]\n'

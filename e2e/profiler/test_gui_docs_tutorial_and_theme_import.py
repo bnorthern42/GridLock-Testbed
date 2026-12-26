@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for Docs/Docset browser, Interactive Tutorials, About metadata, and custom theme import."""
+"""Live pyatspi GUI tests for Docs/Docset browser, Interactive Tutorials, About
+metadata, and custom theme import.
+"""
 
 from __future__ import annotations
 
@@ -18,28 +20,19 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_children,
-    _safe_node_name,
-    _safe_node_role,
-    resolve_gridlock_bin,
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
 )
-from e2e.profiler.test_gui_caliper_reports import (  # noqa: E402
-    _click_button_async,
-    _complete_open_file_dialog,
-)
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
     _dismiss_dialogs,
@@ -47,12 +40,28 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
     _open_menu_dialog,
 )
+from e2e.profiler.test_gui_caliper_reports import (  # noqa: E402
+    _click_button_async,
+    _complete_open_file_dialog,
+)
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_children,
+    _safe_node_name,
+    _safe_node_role,
+    resolve_gridlock_bin,
+)
+from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
+
 
 VERSION_RE = re.compile(r"\bv?(\d+\.\d+(?:\.\d+)?)\b")
 HEX6_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
-def write_sample_base16_yaml(tmp_dir: str | Path, *, valid: bool = True) -> Path:
+def write_sample_base16_yaml(
+    tmp_dir: str | Path,
+    *,
+    valid: bool = True,
+) -> Path:
     """Create a disposable valid or malformed Base16 YAML color scheme fixture."""
     out_dir = Path(tmp_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -126,7 +135,11 @@ def write_sample_vim_theme(tmp_dir: str | Path, *, valid: bool = True) -> Path:
     return bad_path
 
 
-def write_sample_emacs_theme(tmp_dir: str | Path, *, valid: bool = True) -> Path:
+def write_sample_emacs_theme(
+    tmp_dir: str | Path,
+    *,
+    valid: bool = True,
+) -> Path:
     """Create a disposable valid or malformed Emacs (*-theme.el) theme fixture."""
     out_dir = Path(tmp_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -167,7 +180,9 @@ def write_sample_emacs_theme(tmp_dir: str | Path, *, valid: bool = True) -> Path
 
 
 def build_appearance_theme_config_toml(theme_id: str) -> str:
-    """Build canonical schema_version = 1 config.toml selecting [appearance] theme."""
+    """Build canonical schema_version = 1 config.toml selecting [appearance]
+    theme.
+    """
     safe_id = str(theme_id).strip()
     if not safe_id:
         raise ValueError("theme_id must be non-empty")
@@ -181,7 +196,9 @@ def validate_imported_theme_toml(
     expected_display_name: str,
     expected_source_format: str,
 ) -> dict[str, Any]:
-    """Parse and strictly validate a ThemeImporter-generated <cfg>/themes/imported_*.toml file."""
+    """Parse and strictly validate a ThemeImporter-generated
+    <cfg>/themes/imported_*.toml file.
+    """
     path = Path(toml_path)
     if not path.is_file():
         raise AssertionError(f"Expected imported theme TOML does not exist: {path}")
@@ -211,7 +228,10 @@ def validate_imported_theme_toml(
     return data
 
 
-def find_compiled_imported_qss(cfg_dir: str | Path, theme_id: str) -> Path | None:
+def find_compiled_imported_qss(
+    cfg_dir: str | Path,
+    theme_id: str,
+) -> Path | None:
     """Locate compiled <theme_id>-*.qss strictly under <cfg_dir>/cache/acss/."""
     acss_dir = Path(cfg_dir) / "cache" / "acss"
     if not acss_dir.is_dir():
@@ -223,7 +243,9 @@ def find_compiled_imported_qss(cfg_dir: str | Path, theme_id: str) -> Path | Non
 
 
 def verify_about_metadata(text: str) -> dict[str, str]:
-    """Assert About dialog metadata contains 'GridLock' and a valid version string."""
+    """Assert About dialog metadata contains 'GridLock' and a valid version
+    string.
+    """
     raw = str(text or "").strip()
     if not raw:
         raise AssertionError("About dialog text is empty")
@@ -292,7 +314,10 @@ def _read_selected_combo_text(combo: Any) -> str:
     return _safe_node_name(combo).strip()
 
 
-def _find_import_file_dialog(session: GridLockSession, prefs_dlg: Any) -> Any | None:
+def _find_import_file_dialog(
+    session: GridLockSession,
+    prefs_dlg: Any,
+) -> Any | None:
     for d in _find_visible_dialogs(session.app, session.frame):
         if d == prefs_dlg:
             continue
@@ -305,7 +330,10 @@ def _find_import_file_dialog(session: GridLockSession, prefs_dlg: Any) -> Any | 
     return None
 
 
-def _find_import_error_dialog(session: GridLockSession, prefs_dlg: Any) -> Any | None:
+def _find_import_error_dialog(
+    session: GridLockSession,
+    prefs_dlg: Any,
+) -> Any | None:
     for d in _find_visible_dialogs(session.app, session.frame):
         if d == prefs_dlg:
             continue
@@ -325,7 +353,9 @@ def _import_theme_via_preferences_ui(
     *,
     expect_error: bool = False,
 ) -> str:
-    """Click Preferences -> Appearance -> Import Theme..., select theme_file, and handle success or warning dialog."""
+    """Click Preferences -> Appearance -> Import Theme..., select theme_file, and
+    handle success or warning dialog.
+    """
     assert session.pid is not None
     btn_helper = _click_button_async(session.pid, "Import Theme...")
     try:
@@ -366,7 +396,9 @@ def _import_theme_via_preferences_ui(
 
 
 class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
-    """Live pyatspi GUI E2E suite for Docs/Docsets, Interactive Tutorials, About dialog, and custom theme import."""
+    """Live pyatspi GUI E2E suite for Docs/Docsets, Interactive Tutorials, About
+    dialog, and custom theme import.
+    """
 
     gridlock_bin: str = ""
 
@@ -384,7 +416,9 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
         cls.gridlock_bin = str(resolved)
 
     def test_01_docs_category_and_reference_manual_browser(self) -> None:
-        """Open Docs bottom category & Reference Manual tab, exercise search/filter and empty-docset resilience."""
+        """Open Docs bottom category & Reference Manual tab, exercise
+        search/filter and empty-docset resilience.
+        """
         with tempfile.TemporaryDirectory(prefix="gl_docs_e2e_") as td:
             root = Path(td)
             ws = root / "ws"
@@ -426,7 +460,8 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
                     invoke_action(ref_tab)
                 time.sleep(0.35)
 
-                # Inspect showing page inside bottom stacked pane for search/filter input
+                # Inspect showing page inside bottom stacked pane for
+                # search/filter input
                 parent = getattr(ref_tab_list, "parent", session.frame) or session.frame
                 layered = find_first(parent, role="layered pane", max_depth=2)
                 scope = (
@@ -455,7 +490,9 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
         print("\n" + format_docs_theme_report(rows))
 
     def test_02_interactive_tutorials_and_about_metadata(self) -> None:
-        """Open Help -> Interactive Tutorials (step through catalog) and Help -> About GridLock (verify metadata)."""
+        """Open Help -> Interactive Tutorials (step through catalog) and Help ->
+        About GridLock (verify metadata).
+        """
         rows: list[dict[str, Any]] = []
         with tempfile.TemporaryDirectory(prefix="gl_help_e2e_") as td:
             root = Path(td)
@@ -508,6 +545,8 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
                                 time.sleep(0.2)
                                 stepped = 2
                             except Exception:
+                                # Best-effort AT-SPI2/UI probe; continue on
+                                # transient error.
                                 pass
 
                     invoke_action(cancel_btn)
@@ -561,7 +600,9 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
         print("\n" + format_docs_theme_report(rows))
 
     def test_03_theme_importer_base16_vim_emacs_and_malformed_resilience(self) -> None:
-        """Click Preferences -> Appearance -> Import Theme... for Base16 YAML, Vim, and Emacs (valid & malformed)."""
+        """Click Preferences -> Appearance -> Import Theme... for Base16 YAML,
+        Vim, and Emacs (valid & malformed).
+        """
         rows: list[dict[str, Any]] = []
         with tempfile.TemporaryDirectory(prefix="gl_theme_import_e2e_") as td:
             root = Path(td).resolve()
@@ -604,7 +645,8 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
 
             themes_dir = cfg / "themes"
 
-            # Phase 1: Import all 3 valid formats and test all 3 malformed formats via real Preferences UI clicks
+            # Phase 1: Import all 3 valid formats and test all 3 malformed
+            # formats via real Preferences UI clicks
             with GridLockSession(
                 gridlock_bin=self.gridlock_bin,
                 workspace=ws,
@@ -641,7 +683,8 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
                     for fmt, src_path, theme_id, display_name, expected_combo in valid_specs:
                         _import_theme_via_preferences_ui(session, dlg, src_path, expect_error=False)
 
-                        # Assert <cfg>/themes/imported_*.toml was generated and is valid TOML
+                        # Assert <cfg>/themes/imported_*.toml was generated and
+                        # is valid TOML
                         expected_toml = themes_dir / f"{theme_id}.toml"
                         wait_for(
                             lambda p=expected_toml: p.is_file(),
@@ -656,8 +699,11 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
                             expected_source_format=fmt,
                         )
 
-                        # Assert the theme combo selected text equals the imported theme name
-                        def _combo_matches(target: str = expected_combo) -> bool:
+                        # Assert the theme combo selected text equals the
+                        # imported theme name
+                        def _combo_matches(
+                            target: str = expected_combo,
+                        ) -> bool:
                             cb = _find_theme_selector_combo(dlg)
                             return cb is not None and _read_selected_combo_text(cb) == target
 
@@ -671,7 +717,8 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
                         self.assertIsNotNone(combo_now, "Appearance theme selector combo box missing")
                         self.assertEqual(_read_selected_combo_text(combo_now), expected_combo)
 
-                        # Apply and assert compiled QSS is produced under <cfg>/cache/acss/
+                        # Apply and assert compiled QSS is produced under
+                        # <cfg>/cache/acss/
                         invoke_action(apply_btn, "Press")
                         qss_path = wait_for(
                             lambda tid=theme_id: find_compiled_imported_qss(cfg, tid),
@@ -694,7 +741,8 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
                             }
                         )
 
-                    # 2. Malformed imports: Base16 YAML, Vim .vim, Emacs *-theme.el
+                    # 2. Malformed imports: Base16 YAML, Vim .vim, Emacs
+                    # *-theme.el
                     tomls_before_bad = sorted(p.name for p in themes_dir.glob("*.toml"))
                     for fmt, bad_path, expected_hint in malformed_specs:
                         warn_text = _import_theme_via_preferences_ui(
@@ -746,8 +794,10 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
                 f"Expected persisted [appearance].theme='imported_e2e_emacs_nordic', got {cfg_data}",
             )
 
-            # Phase 2: Canonical [appearance] theme startup reload in a fresh workspace
-            # (so no prior workspace.toml override masks global config.toml) + broken startup TOML resilience
+            # Phase 2: Canonical [appearance] theme startup reload in a fresh
+            # workspace
+            # (so no prior workspace.toml override masks global config.toml) +
+            # broken startup TOML resilience
             ws_reload = root / "ws_reload"
             ws_reload.mkdir(parents=True, exist_ok=True)
             (ws_reload / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
@@ -758,7 +808,8 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
                 cfg / "config.toml",
                 build_appearance_theme_config_toml("imported_e2e_base16_aurora"),
             )
-            # Delete previously compiled Base16 QSS so startup must genuinely recompile it from [appearance] theme
+            # Delete previously compiled Base16 QSS so startup must genuinely
+            # recompile it from [appearance] theme
             acss_dir = cfg / "cache" / "acss"
             if acss_dir.is_dir():
                 for old_qss in acss_dir.glob("imported_e2e_base16_aurora*.qss"):

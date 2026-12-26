@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for GridLock toolbar Search Everywhere across files, symbols, actions, and size presets."""
+"""Live pyatspi GUI tests for GridLock toolbar Search Everywhere across files,
+symbols, actions, and size presets.
+"""
 
 from __future__ import annotations
 
@@ -17,15 +19,25 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
+    _find_x11_window_id,
+    _resize_x11_window,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
     wait_for,
+)
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
+)
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _assert_frame_responsive,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_children,
@@ -33,12 +45,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
-    _find_x11_window_id,
-    _resize_x11_window,
-)
-from e2e.config.test_gui_sessions_and_resilience import _assert_frame_responsive  # noqa: E402
+
 
 _FILE_EXT_HINTS: tuple[str, ...] = (
     ".c",
@@ -64,7 +71,9 @@ def classify_search_everywhere_hit(
     *,
     needle: str | None = None,
 ) -> bool:
-    """Return True if a Search Everywhere list-item label matches the expected category and optional needle."""
+    """Return True if a Search Everywhere list-item label matches the expected
+    category and optional needle.
+    """
     cleaned = str(text or "").strip()
     if not cleaned:
         return False
@@ -119,7 +128,9 @@ def verify_popup_size_variant(
     large_frame_bounds: Mapping[str, int | float] | None = None,
     tolerance: int = 16,
 ) -> dict[str, Any]:
-    """Verify Search Everywhere popup scales up between presets while staying inside its own frame bounds."""
+    """Verify Search Everywhere popup scales up between presets while staying
+    inside its own frame bounds.
+    """
     sw, sh = float(small_bounds["width"]), float(small_bounds["height"])
     lw, lh = float(large_bounds["width"]), float(large_bounds["height"])
     scaled_up = (lw > sw and lh >= sh) or (lw >= sw and lh > sh)
@@ -177,7 +188,10 @@ def _find_search_everywhere_dialog(app: Any) -> Any | None:
     return None
 
 
-def _open_toolbar_search_everywhere(session: GridLockSession, wid: str | None) -> tuple[Any, Any, Any, Any]:
+def _open_toolbar_search_everywhere(
+    session: GridLockSession,
+    wid: str | None,
+) -> tuple[Any, Any, Any, Any]:
     """Open Search Everywhere via the Main Toolbar 'Search Everywhere' button."""
     btn = find_first(session.frame, role="button", name="Search Everywhere", max_depth=6)
     if btn is None:
@@ -188,6 +202,7 @@ def _open_toolbar_search_everywhere(session: GridLockSession, wid: str | None) -
         invoke_action(btn, "Press")
         opened = True
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     if not opened and wid and shutil.which("xdotool"):
         fext = session.frame.queryComponent().getExtents(0)
@@ -223,8 +238,13 @@ def _open_toolbar_search_everywhere(session: GridLockSession, wid: str | None) -
     return dlg, filter_edit, palette_list, esc_btn
 
 
-def _focus_search_everywhere_dialog(session: GridLockSession, dlg: Any | None = None) -> None:
-    """Activate the Search Everywhere dialog window and focus its filter input before sending key events."""
+def _focus_search_everywhere_dialog(
+    session: GridLockSession,
+    dlg: Any | None = None,
+) -> None:
+    """Activate the Search Everywhere dialog window and focus its filter input
+    before sending key events.
+    """
     xdo = shutil.which("xdotool")
     if xdo and os.environ.get("DISPLAY") and session.pid:
         wproc = subprocess.run(
@@ -271,11 +291,17 @@ def _focus_search_everywhere_dialog(session: GridLockSession, dlg: Any | None = 
             try:
                 fedit.queryComponent().grabFocus()
             except Exception:
+                # Best-effort AT-SPI2/UI probe; continue on transient error.
                 pass
             time.sleep(0.05)
 
 
-def _dismiss_search_everywhere(session: GridLockSession, esc_btn: Any, *, use_escape_key: bool = False) -> None:
+def _dismiss_search_everywhere(
+    session: GridLockSession,
+    esc_btn: Any,
+    *,
+    use_escape_key: bool = False,
+) -> None:
     if use_escape_key:
         xdo = shutil.which("xdotool")
         if not (xdo and os.environ.get("DISPLAY")):
@@ -300,7 +326,11 @@ def _dismiss_search_everywhere(session: GridLockSession, esc_btn: Any, *, use_es
     )
 
 
-def _activate_selected_hit(session: GridLockSession, palette_list: Any, idx: int) -> None:
+def _activate_selected_hit(
+    session: GridLockSession,
+    palette_list: Any,
+    idx: int,
+) -> None:
     palette_list.querySelection().selectChild(idx)
     time.sleep(0.08)
     xdo = shutil.which("xdotool")
@@ -335,7 +365,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiSearchEverywhereLive(unittest.TestCase):
-    """Live AT-SPI2 tests for toolbar Search Everywhere across files, symbols, actions, and size presets."""
+    """Live AT-SPI2 tests for toolbar Search Everywhere across files, symbols,
+    actions, and size presets.
+    """
 
     _prev_qpa: str | None = None
     _rows: list[dict[str, Any]] = []
@@ -357,7 +389,9 @@ class TestGuiSearchEverywhereLive(unittest.TestCase):
             print(f"\n[search_everywhere] Coverage Summary:\n{format_search_everywhere_report(cls._rows)}\n", flush=True)
 
     def test_01_toolbar_search_files_symbols_actions_and_escape(self) -> None:
-        """Open toolbar Search Everywhere, open a file, jump to a C symbol, match an action, and test no-match/Escape."""
+        """Open toolbar Search Everywhere, open a file, jump to a C symbol, match
+        an action, and test no-match/Escape.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
 
@@ -389,7 +423,8 @@ class TestGuiSearchEverywhereLive(unittest.TestCase):
                     _resize_x11_window(wid, 1440, 900)
                     time.sleep(0.25)
 
-                # 1. File search via toolbar Search Everywhere -> open se_probe_alpha.c in editor
+                # 1. File search via toolbar Search Everywhere -> open
+                # se_probe_alpha.c in editor
                 _dlg, filter_edit, plist, esc_btn = _open_toolbar_search_everywhere(sess, wid)
                 set_text(filter_edit, "se_probe_alpha.c")
                 file_idx = wait_for(
@@ -453,7 +488,8 @@ class TestGuiSearchEverywhereLive(unittest.TestCase):
                     }
                 )
 
-                # 3. Action search (>Breakpoints) + empty + no-match + Escape dismissal
+                # 3. Action search (>Breakpoints) + empty + no-match + Escape
+                # dismissal
                 _dlg, filter_edit, plist, esc_btn = _open_toolbar_search_everywhere(sess, wid)
                 set_text(filter_edit, ">Breakpoints")
                 act_hit = wait_for(
@@ -503,7 +539,9 @@ class TestGuiSearchEverywhereLive(unittest.TestCase):
                 )
 
     def test_02_search_popup_size_variants_small_vs_xlarge(self) -> None:
-        """Verify [ui] search_popup_size compact(small) vs xlarge scales popup cleanly within frame bounds."""
+        """Verify [ui] search_popup_size compact(small) vs xlarge scales popup
+        cleanly within frame bounds.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
 

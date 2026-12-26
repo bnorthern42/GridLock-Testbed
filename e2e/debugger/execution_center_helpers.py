@@ -6,10 +6,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Sequence
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -17,10 +17,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -28,19 +28,20 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    resolve_gridlock_bin,
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _dismiss_dialogs,
+    find_visible_dialog,
 )
 from e2e.debugger.test_gui_debugger_edge_cases import (  # noqa: E402
     _find_gdb_console_controls,
     _read_text_tail,
     _send_gdb_cmd,
 )
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _dismiss_dialogs,
-    find_visible_dialog,
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_node_name,
+    resolve_gridlock_bin,
 )
+
 
 ECC_INTERACTIVE_ROLES: tuple[str, ...] = (
     "page tab",
@@ -73,18 +74,23 @@ ECC_DESTRUCTIVE_OR_MODAL_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"\bscroll right\b", "tab bar scroll chrome"),
 )
 
+
 def _safe_role(node: Any) -> str:
     try:
         return str(node.getRoleName() or "").strip().lower()
     except Exception:
         return ""
 
+
 def _clean_section_label(raw: str) -> str:
     cleaned = re.sub(r"^[^\w]+", "", str(raw or "").strip()).strip()
     return cleaned or str(raw or "").strip()
 
+
 def classify_ecc_control(role: str, name: str) -> tuple[bool, str]:
-    """Classify an Execution Control Center control as safe vs. destructive/modal/chrome."""
+    """Classify an Execution Control Center control as safe vs.
+    destructive/modal/chrome.
+    """
     r = str(role or "").strip().lower()
     n = str(name or "").strip()
     n_low = n.lower()
@@ -97,8 +103,11 @@ def classify_ecc_control(role: str, name: str) -> tuple[bool, str]:
                 return False, reason
     return True, ""
 
+
 def audit_ecc_dialog_controls(dialog_node: Any) -> dict[str, Any]:
-    """Catalog and group interactive controls inside the Execution Control Center window."""
+    """Catalog and group interactive controls inside the Execution Control Center
+    window.
+    """
     by_role: dict[str, int] = {r: 0 for r in ECC_INTERACTIVE_ROLES}
     safe: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
@@ -133,8 +142,14 @@ def audit_ecc_dialog_controls(dialog_node: Any) -> dict[str, Any]:
         "sections": sections,
     }
 
-def parse_gdb_signal_disposition(gdb_output: str, signal_name: str) -> dict[str, bool] | None:
-    """Parse 'info signals <SIG>' output (optional [Rank N] prefix) into {'stop', 'print', 'pass'} booleans."""
+
+def parse_gdb_signal_disposition(
+    gdb_output: str,
+    signal_name: str,
+) -> dict[str, bool] | None:
+    """Parse 'info signals <SIG>' output (optional [Rank N] prefix) into {'stop',
+    'print', 'pass'} booleans.
+    """
     sig = str(signal_name or "").strip()
     if not sig:
         return None
@@ -152,8 +167,14 @@ def parse_gdb_signal_disposition(gdb_output: str, signal_name: str) -> dict[str,
         "pass": m.group(3).lower() == "yes",
     }
 
-def parse_gdb_breakpoint_enabled(gdb_output: str, symbol: str = "main") -> bool | None:
-    """Parse GDB 'info breakpoints' output to determine if the latest breakpoint matching symbol is enabled (y/n)."""
+
+def parse_gdb_breakpoint_enabled(
+    gdb_output: str,
+    symbol: str = "main",
+) -> bool | None:
+    """Parse GDB 'info breakpoints' output to determine if the latest breakpoint
+    matching symbol is enabled (y/n).
+    """
     sym = str(symbol or "").strip()
     if not sym:
         return None
@@ -165,11 +186,14 @@ def parse_gdb_breakpoint_enabled(gdb_output: str, symbol: str = "main") -> bool 
                 result = m.group(1).lower() == "y"
     return result
 
+
 def parse_timepoint_elapsed_metrics(
     summary_text: str,
     table_cells: Sequence[str] = (),
 ) -> dict[str, Any] | None:
-    """Parse Timepoint Timing Metrics summary banner and/or duration cells into structured elapsed metrics."""
+    """Parse Timepoint Timing Metrics summary banner and/or duration cells into
+    structured elapsed metrics.
+    """
     duration_re = re.compile(r"\b([0-9]+(?:\.[0-9]+)?)\s*(ns|us|\u00b5s|\u03bcs|ms|s)\b", re.IGNORECASE)
     cell_durations_ms: list[float] = []
     for raw_cell in table_cells:
@@ -216,16 +240,22 @@ def parse_timepoint_elapsed_metrics(
         }
     return None
 
+
 def parse_per_rank_pc(gdb_output: str) -> dict[int, str]:
-    """Parse multi-rank GDB Console 'p/x $pc' output and return the latest hex PC per MPI rank."""
+    """Parse multi-rank GDB Console 'p/x $pc' output and return the latest hex PC
+    per MPI rank.
+    """
     pcs: dict[int, str] = {}
     pat = re.compile(r"\[Rank\s+(\d+)\]\s+\$\d+\s*=\s*(0x[0-9a-fA-F]+)")
     for m in pat.finditer(str(gdb_output or "")):
         pcs[int(m.group(1))] = m.group(2)
     return pcs
 
+
 def format_ecc_coverage_report(rows: Sequence[dict[str, Any]]) -> str:
-    """Render an aligned coverage table: section | controls_found | exercised | skipped | status."""
+    """Render an aligned coverage table: section | controls_found | exercised |
+    skipped | status.
+    """
     cols = ("section", "controls_found", "exercised", "skipped", "status")
     widths = {
         c: max(len(c), max((len(str(r.get(c, "-"))) for r in rows), default=len(c)))
@@ -238,6 +268,7 @@ def format_ecc_coverage_report(rows: Sequence[dict[str, Any]]) -> str:
         lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
     return "\n".join(lines)
 
+
 def _read_text_safe(node: Any) -> str:
     try:
         ti = node.queryText()
@@ -248,8 +279,13 @@ def _read_text_safe(node: Any) -> str:
     except Exception:
         return ""
 
-def _exercise_showing_controls(ecc_dlg: Any) -> tuple[int, int, list[tuple[str, str]]]:
-    """Safely exercise showing editable text, spin button, and checkbox controls; restore defaults."""
+
+def _exercise_showing_controls(
+    ecc_dlg: Any,
+) -> tuple[int, int, list[tuple[str, str]]]:
+    """Safely exercise showing editable text, spin button, and checkbox controls;
+    restore defaults.
+    """
     found_showing = 0
     exercised = 0
     skipped_reasons: list[tuple[str, str]] = []
@@ -279,6 +315,8 @@ def _exercise_showing_controls(ecc_dlg: Any) -> tuple[int, int, list[tuple[str, 
                     try:
                         set_text(node, orig)
                     except Exception:
+                        # Best-effort AT-SPI2/UI probe; continue on transient
+                        # error.
                         pass
         elif role == "spin button":
             if "enabled" in states:
@@ -293,6 +331,7 @@ def _exercise_showing_controls(ecc_dlg: Any) -> tuple[int, int, list[tuple[str, 
                         exercised += 1
                         set_spin_value(node, orig_val)
                 except Exception:
+                    # Best-effort AT-SPI2/UI probe; continue on transient error.
                     pass
         elif role == "check box":
             if "enabled" in states:
@@ -307,9 +346,12 @@ def _exercise_showing_controls(ecc_dlg: Any) -> tuple[int, int, list[tuple[str, 
                             invoke_action(node, "Press")
                             time.sleep(0.05)
                         except Exception:
+                            # Best-effort AT-SPI2/UI probe; continue on
+                            # transient error.
                             pass
 
     return found_showing, exercised, skipped_reasons
+
 
 def _gdb_console_cmd_delta(frame: Any, cmd: str, wait_s: float = 0.5) -> str:
     """Send cmd to the live GDB Console and return only the newly appended output."""
@@ -320,8 +362,11 @@ def _gdb_console_cmd_delta(frame: Any, cmd: str, wait_s: float = 0.5) -> str:
         return after[len(before) :]
     return after[-2400:]
 
+
 def _select_combo_item_by_text(combo: Any, needle: str) -> str:
-    """Select an option matching needle (case-insensitive) inside a Qt6 QComboBox and verify currentText() changes."""
+    """Select an option matching needle (case-insensitive) inside a Qt6 QComboBox
+    and verify currentText() changes.
+    """
     low = needle.lower()
     items = find_all(combo, role="list item", max_depth=4)
     if not items:
@@ -350,9 +395,11 @@ def _select_combo_item_by_text(combo: Any, needle: str) -> str:
             if low in _safe_node_name(combo).strip().lower():
                 return target_text
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
 
-    # Fallback: open QComboBox popup via AT-SPI2 Press and navigate deterministically via Home + Down*idx + Return
+    # Fallback: open QComboBox popup via AT-SPI2 Press and navigate
+    # deterministically via Home + Down*idx + Return
     xdo = shutil.which("xdotool")
     if not xdo:
         raise AssertionError(f"xdotool required to change QComboBox to {target_text!r}")
@@ -369,6 +416,7 @@ def _select_combo_item_by_text(combo: Any, needle: str) -> str:
     time.sleep(0.15)
     return target_text
 
+
 def _find_ecc_sidebar_button(ecc_dlg: Any, label_substring: str) -> Any:
     """Find an ECC sidebar navigation button matching label_substring."""
     low = label_substring.lower()
@@ -384,8 +432,14 @@ def _find_ecc_sidebar_button(ecc_dlg: Any, label_substring: str) -> Any:
         raise AssertionError(f"ECC sidebar button matching {label_substring!r} not found")
     return btn
 
-def _find_signal_row_cells(ecc_dlg: Any, signal_name: str) -> tuple[Any, Any, Any]:
-    """Return the (Stop, Print, Pass) table cell nodes on signal_name's row in execSignalDispositionTable."""
+
+def _find_signal_row_cells(
+    ecc_dlg: Any,
+    signal_name: str,
+) -> tuple[Any, Any, Any]:
+    """Return the (Stop, Print, Pass) table cell nodes on signal_name's row in
+    execSignalDispositionTable.
+    """
     tbl = next(
         (
             t
@@ -412,8 +466,11 @@ def _find_signal_row_cells(ecc_dlg: Any, signal_name: str) -> tuple[Any, Any, An
         raise AssertionError(f"Signal row {signal_name!r} missing Stop/Print/Pass cells")
     return cells[0], cells[1], cells[2]
 
+
 def _click_ecc_table_cell(pid: int, cell: Any) -> None:
-    """Activate the floating ECC window and click the left-side checkbox area of an ECC table cell."""
+    """Activate the floating ECC window and click the left-side checkbox area of
+    an ECC table cell.
+    """
     import pyatspi  # type: ignore[import-not-found]
 
     ecc_wid = _find_ecc_x11_window_id(pid)
@@ -428,8 +485,11 @@ def _click_ecc_table_cell(pid: int, cell: Any) -> None:
     subprocess.run(["xdotool", "mousemove", "--sync", str(cx), str(cy), "click", "1"], shell=False, check=False)
     time.sleep(0.18)
 
+
 def _find_ecc_x11_window_id(pid: int) -> str | None:
-    """Return the X11 window ID of the floating Execution Control Center window owned by pid, if found."""
+    """Return the X11 window ID of the floating Execution Control Center window
+    owned by pid, if found.
+    """
     proc = subprocess.run(
         ["xdotool", "search", "--pid", str(pid)],
         capture_output=True,
@@ -449,8 +509,14 @@ def _find_ecc_x11_window_id(pid: int) -> str | None:
             return wid
     return None
 
-def _open_create_event_point_from_ecc(session: GridLockSession, ecc_dlg: Any) -> Any:
-    """Raise ECC and click '+ New Event Point' via bounded XTEST click so modal exec() never blocks pyatspi."""
+
+def _open_create_event_point_from_ecc(
+    session: GridLockSession,
+    ecc_dlg: Any,
+) -> Any:
+    """Raise ECC and click '+ New Event Point' via bounded XTEST click so modal
+    exec() never blocks pyatspi.
+    """
     import pyatspi  # type: ignore[import-not-found]
 
     new_btn = wait_for(
@@ -492,6 +558,7 @@ def _open_create_event_point_from_ecc(session: GridLockSession, ecc_dlg: Any) ->
             time.sleep(0.2)
     raise AssertionError("Failed to open 'Create Event Point' modal dialog")
 
+
 def _close_ecc_dialog(app: Any, main_frame: Any, ecc_dlg: Any) -> None:
     close_btn = find_first(ecc_dlg, role="button", name="Close EXECUTION CONTROL CENTER", max_depth=6)
     if close_btn is not None and is_enabled(close_btn):
@@ -504,6 +571,7 @@ def _close_ecc_dialog(app: Any, main_frame: Any, ecc_dlg: Any) -> None:
         interval=0.1,
         description="Execution Control Center closed",
     )
+
 
 def _live_prereqs() -> tuple[bool, str]:
     try:

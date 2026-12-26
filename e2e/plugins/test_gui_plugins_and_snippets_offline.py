@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_plugins_and_snippets.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_plugins_and_snippets.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -70,7 +72,9 @@ class _MockNode:
 
 
 class TestGuiPluginsAndSnippetsOffline(unittest.TestCase):
-    """Validates temp Lua/snippet workspace creation, Plugins submenu check, and Hot-Reload banner detection."""
+    """Validates temp Lua/snippet workspace creation, Plugins submenu check, and
+    Hot-Reload banner detection.
+    """
 
     def test_create_temp_lua_workspace_writes_valid_and_malformed_lua(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-lua-ws-") as tmp:

@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for GridLock split Git dock tabs, VCS dialogs, refresh stability, and docked layout."""
+"""Live pyatspi GUI tests for GridLock split Git dock tabs, VCS dialogs, refresh
+stability, and docked layout.
+"""
 
 from __future__ import annotations
 
@@ -19,13 +21,19 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
+    _capture_window_screenshot,
+    _find_x11_window_id,
+    _resize_x11_window,
+    detect_capture_and_ocr_tools,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     audit_active_tab_layout,
     collect_showing_panel_controls,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
@@ -37,48 +45,45 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
-from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
-    _capture_window_screenshot,
-    _find_x11_window_id,
-    _resize_x11_window,
-    detect_capture_and_ocr_tools,
-)
-
 from e2e.vcs.git_vcs_helpers import (  # noqa: E402, F401
-    DIALOG_ROLES,
-    EXPECTED_GIT_TABS,
-    LEGACY_COMBINED_GIT_TABS,
-    FORBIDDEN_CORNER_BUTTON_RE,
-    BISECT_CONTROL_RE,
-    MULTI_HUNK_BASE_C,
-    _run_git,
-    create_temp_git_repo,
-    verify_git_status_label,
-    validate_git_split_tabs,
-    verify_no_corner_wide_buttons,
-    verify_bisect_inactive_not_in_graph,
-    verify_refresh_preserves_selection_and_diff,
-    format_git_layout_matrix_table,
+    _click_changes_row,
+    _find_git_dock_container,
+    _find_git_tab_list,
+    _finish_helper,
+    _get_selected_changes_filepath,
+    _is_showing,
+    _live_prereqs,
     _read_text_node,
-    verify_plumbing_output,
+    _run_git,
+    _select_git_tab,
     _trigger_vcs_menu_subprocess,
     _wait_dialog,
     _wait_dialog_gone,
-    _finish_helper,
-    _is_showing,
-    _find_git_tab_list,
-    _select_git_tab,
-    _find_git_dock_container,
-    _get_selected_changes_filepath,
-    _click_changes_row,
-    _live_prereqs,
+    BISECT_CONTROL_RE,
+    create_temp_git_repo,
+    DIALOG_ROLES,
+    EXPECTED_GIT_TABS,
+    FORBIDDEN_CORNER_BUTTON_RE,
+    format_git_layout_matrix_table,
+    LEGACY_COMBINED_GIT_TABS,
+    MULTI_HUNK_BASE_C,
+    validate_git_split_tabs,
+    verify_bisect_inactive_not_in_graph,
+    verify_git_status_label,
+    verify_no_corner_wide_buttons,
+    verify_plumbing_output,
+    verify_refresh_preserves_selection_and_diff,
 )
+
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiGitVcsLive(unittest.TestCase):
-    """Live AT-SPI2 tests for GridLock split Git tabs, VCS dialogs, refresh selection, and docked layout."""
+    """Live AT-SPI2 tests for GridLock split Git tabs, VCS dialogs, refresh
+    selection, and docked layout.
+    """
 
     _prev_qpa: str | None = None
 
@@ -96,7 +101,9 @@ class TestGuiGitVcsLive(unittest.TestCase):
             os.environ["QT_QPA_PLATFORM"] = cls._prev_qpa
 
     def test_01_split_tabs_hygiene_and_core_controls(self) -> None:
-        """Verify split Git tabs, corner-widget hygiene, More/VCS reachability, and every tab's controls."""
+        """Verify split Git tabs, corner-widget hygiene, More/VCS reachability,
+        and every tab's controls.
+        """
         with tempfile.TemporaryDirectory(prefix="gridlock-git-e2e-") as tmp:
             info = create_temp_git_repo(tmp)
             cfg_dir = Path(tmp) / "cfg"
@@ -139,13 +146,15 @@ class TestGuiGitVcsLive(unittest.TestCase):
                 tab_check = validate_git_split_tabs(tab_names)
                 self.assertGreaterEqual(len(tab_check["tabs"]), 8)
 
-                # Tab-bar corner hygiene: no wide Patches & Email / Plumbing buttons; More button present
+                # Tab-bar corner hygiene: no wide Patches & Email / Plumbing
+                # buttons; More button present
                 verify_no_corner_wide_buttons(dock_container)
                 more_btn = find_first(dock_container, name="More Git tools menu", max_depth=5)
                 self.assertIsNotNone(more_btn, "Git dock corner missing 'More Git tools menu' button")
                 self.assertTrue(_is_showing(more_btn), "'More Git tools menu' button should be showing")
 
-                # Verify Patches & Email... and Plumbing Inspector... open & dismiss cleanly via VCS menu
+                # Verify Patches & Email... and Plumbing Inspector... open &
+                # dismiss cleanly via VCS menu
                 for menu_label, dlg_title in (
                     ("Patches & Email Workflows...", "Patch"),
                     ("Plumbing Inspector / Run Git Command...", "Git Plumbing Inspector"),
@@ -165,7 +174,8 @@ class TestGuiGitVcsLive(unittest.TestCase):
                     finally:
                         _finish_helper(h_dlg)
 
-                # 1. Changes tab controls + confirm Stashes table is NOT embedded here
+                # 1. Changes tab controls + confirm Stashes table is NOT
+                # embedded here
                 changes_tab = _select_git_tab(session.frame, "Changes")
                 for req_name in (
                     "Git changed files table",
@@ -208,7 +218,8 @@ class TestGuiGitVcsLive(unittest.TestCase):
                     )
                     self.assertIsNotNone(node)
 
-                # 3. Graph tab controls + no inactive Bisect bar + no nested sub-tabs
+                # 3. Graph tab controls + no inactive Bisect bar + no nested
+                # sub-tabs
                 graph_tab = _select_git_tab(session.frame, "Graph")
                 for req_name in (
                     "Filter commit graph rows",
@@ -275,7 +286,8 @@ class TestGuiGitVcsLive(unittest.TestCase):
                     )
                     self.assertIsNotNone(node)
 
-                # 6. Branches tab controls + verify Branches tab header text is not clipped behind scroll arrows at 1920x1080
+                # 6. Branches tab controls + verify Branches tab header text is
+                # not clipped behind scroll arrows at 1920x1080
                 branches_tab = _select_git_tab(session.frame, "Branches")
                 br_hdr = find_first(tab_list, role="page tab", name="Branches", max_depth=2)
                 self.assertIsNotNone(br_hdr)
@@ -344,7 +356,9 @@ class TestGuiGitVcsLive(unittest.TestCase):
                 self.assertTrue(is_enabled(find_first(tb, role="check box", name="SOURCE", max_depth=2)))
 
     def test_02_safe_vcs_dialogs_and_plumbing_runner(self) -> None:
-        """Open and dismiss Config & Aliases, Clean Preview, GC/Fsck, Stash/Pop, Add Note, and Plumbing."""
+        """Open and dismiss Config & Aliases, Clean Preview, GC/Fsck, Stash/Pop,
+        Add Note, and Plumbing.
+        """
         with tempfile.TemporaryDirectory(prefix="gridlock-git-vcs-") as tmp:
             info = create_temp_git_repo(tmp)
             cfg_dir = Path(tmp) / "cfg"
@@ -429,7 +443,8 @@ class TestGuiGitVcsLive(unittest.TestCase):
                 invoke_action(note_act)
                 time.sleep(0.25)
 
-                # 6. Plumbing Inspector / Run Git Command... (run rev-parse --short HEAD)
+                # 6. Plumbing Inspector / Run Git Command... (run rev-parse
+                # --short HEAD)
                 plumb_act = find_first(
                     vcs_menu, role="menu item", name="Plumbing Inspector / Run Git Command...", max_depth=4
                 )
@@ -461,7 +476,9 @@ class TestGuiGitVcsLive(unittest.TestCase):
                 _wait_dialog_gone(session.app, session.frame, "Git Plumbing Inspector")
 
     def test_03_changes_refresh_preserves_selection_and_staged_diff(self) -> None:
-        """Verify Prompt 619: Changes keeps non-zero filePath selection and diff preview across Refresh."""
+        """Verify Prompt 619: Changes keeps non-zero filePath selection and diff
+        preview across Refresh.
+        """
         with tempfile.TemporaryDirectory(prefix="gridlock-git-refresh-") as tmp:
             info = create_temp_git_repo(tmp)
             cfg_dir = Path(tmp) / "cfg"
@@ -508,7 +525,8 @@ class TestGuiGitVcsLive(unittest.TestCase):
                 self.assertIsNotNone(staged_btn)
                 self.assertIsNotNone(diff_preview)
 
-                # 1. Select non-zero modified row (multi_hunk.c) -> verify unstaged diff -> Refresh -> verify preserved
+                # 1. Select non-zero modified row (multi_hunk.c) -> verify
+                # unstaged diff -> Refresh -> verify preserved
                 row_idx = _click_changes_row(files_tbl, "multi_hunk.c")
                 self.assertGreaterEqual(row_idx, 1, f"Expected non-zero row for multi_hunk.c, got row {row_idx}")
                 invoke_action(unstaged_btn, "Press")
@@ -530,7 +548,8 @@ class TestGuiGitVcsLive(unittest.TestCase):
                 )
                 verify_refresh_preserves_selection_and_diff(before_path, after_path, after_diff, "a + 101")
 
-                # 2. Select staged_sample.c -> switch to Staged Diff -> Refresh -> verify selection + staged diff kept
+                # 2. Select staged_sample.c -> switch to Staged Diff -> Refresh
+                # -> verify selection + staged diff kept
                 _click_changes_row(files_tbl, "staged_sample.c")
                 invoke_action(staged_btn, "Press")
                 wait_for(
@@ -554,7 +573,9 @@ class TestGuiGitVcsLive(unittest.TestCase):
                 )
 
     def test_04_docked_layout_overlap_and_clipping_matrix(self) -> None:
-        """Audit docked Git split tabs at 1920x1080 and 1280x720 for overlap, clipping, and squished panes."""
+        """Audit docked Git split tabs at 1920x1080 and 1280x720 for overlap,
+        clipping, and squished panes.
+        """
         resolutions: tuple[tuple[int, int], ...] = ((1920, 1080), (1280, 720))
         artifacts_root = Path(
             os.environ.get("GRIDLOCK_ARTIFACTS_DIR", str(REPO_ROOT / "qa_results" / "artifacts"))
@@ -712,6 +733,7 @@ class TestGuiGitVcsLive(unittest.TestCase):
                     "Docked Git layout audit detected overlap/clipping/squished regressions:\n"
                     + "\n".join(failures),
                 )
+
 
 if __name__ == "__main__":
     unittest.main()

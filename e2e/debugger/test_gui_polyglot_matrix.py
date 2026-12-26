@@ -1,4 +1,6 @@
-"""Live pyatspi GUI polyglot matrix test across C, C++, Fortran, ASM, Odin, Zig, and Rust."""
+"""Live pyatspi GUI polyglot matrix test across C, C++, Fortran, ASM, Odin, Zig,
+and Rust.
+"""
 
 from __future__ import annotations
 
@@ -18,9 +20,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -32,6 +34,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
 )
+
 
 HEX_ADDR_RE = re.compile(r"0x[0-9a-fA-F]+")
 
@@ -74,7 +77,9 @@ def _default_breakpoint_symbol(language: str, binary_name: str) -> str:
 
 
 def classify_target_args(target_path: str | Path) -> list[str]:
-    """Return ['--ranks', '2'] for MPI/hybrid targets and [] for serial/threaded targets."""
+    """Return ['--ranks', '2'] for MPI/hybrid targets and [] for serial/threaded
+    targets.
+    """
     low = Path(target_path).name.lower()
     if "mpi" in low or "hybrid" in low:
         return ["--ranks", "2"]
@@ -86,7 +91,9 @@ def discover_polyglot_targets(
     *,
     full_matrix: bool = False,
 ) -> list[dict[str, Any]]:
-    """Discover compiled polyglot demo binaries (1 per language family by default, or all when full_matrix=True)."""
+    """Discover compiled polyglot demo binaries (1 per language family by default,
+    or all when full_matrix=True).
+    """
     root = Path(repo_root).resolve()
     discovered: list[dict[str, Any]] = []
 
@@ -190,6 +197,7 @@ def _stop_if_active(frame: Any) -> None:
             invoke_action(stop_btn)
             wait_for(lambda: not is_enabled(stop_btn), timeout=6.0, interval=0.1, description="Stop Session")
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
 
 
@@ -214,7 +222,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiPolyglotMatrixLive(unittest.TestCase):
-    """Live AT-SPI2 debug smoke pass across every discovered language family in gridlock-testbed."""
+    """Live AT-SPI2 debug smoke pass across every discovered language family in
+    gridlock-testbed.
+    """
 
     def test_polyglot_debug_smoke_matrix(self) -> None:
         full_matrix = os.environ.get("GRIDLOCK_FULL_MATRIX", "").strip() in ("1", "true", "TRUE", "yes")
@@ -260,7 +270,8 @@ class TestGuiPolyglotMatrixLive(unittest.TestCase):
                             if spin is not None:
                                 set_spin_value(spin, 1)
 
-                        # Add entry breakpoint and wait until Breakpoints list reflects it before Run
+                        # Add entry breakpoint and wait until Breakpoints list
+                        # reflects it before Run
                         bp_panel = find_first(session.frame, role="panel", name="Breakpoints", max_depth=3)
                         bp_edit = find_first(bp_panel, role="text", name="Function breakpoint symbol", max_depth=6)
                         bp_add = find_first(bp_panel, role="button", name="+ Add", max_depth=6)
@@ -295,7 +306,8 @@ class TestGuiPolyglotMatrixLive(unittest.TestCase):
                         )
                         row["stopped"] = True
 
-                        # Switch to DEBUG perspective to verify DISASM + Registers
+                        # Switch to DEBUG perspective to verify DISASM +
+                        # Registers
                         dbg_btn = find_first(tb, role="check box", name="DEBUG", max_depth=2)
                         self.assertIsNotNone(dbg_btn)
                         invoke_action(dbg_btn, "Press")

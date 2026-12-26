@@ -17,11 +17,36 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.all_dialogs_helpers import (  # noqa: E402, F401
+    _close_dialog_with_button,
+    _exercise_dialog_safely,
+    _find_calculator_fields,
+    _find_x11_window_id,
+    _finish_helper,
+    _is_showing,
+    _live_prereqs,
+    _open_dialog_via_menu,
+    _read_edit_text,
+    _safe_query_text,
+    _showing_dialogs,
+    _trigger_menu_subprocess,
+    collect_dialog_label_texts,
+    count_interactive_controls,
+    DESTRUCTIVE_BUTTON_WORDS,
+    detect_validation_error_text,
+    DIALOG_ROLES,
+    find_dismiss_button,
+    format_dialog_coverage_report,
+    INTERACTIVE_ROLES,
+    TARGET_DIALOG_MENUS,
+    VALIDATION_ERROR_TOKENS,
+    verify_setting_cancel_vs_persist,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -35,37 +60,15 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     resolve_gridlock_bin,
 )
 
-from e2e.chrome.all_dialogs_helpers import (  # noqa: E402, F401
-    INTERACTIVE_ROLES,
-    DIALOG_ROLES,
-    DESTRUCTIVE_BUTTON_WORDS,
-    TARGET_DIALOG_MENUS,
-    count_interactive_controls,
-    find_dismiss_button,
-    format_dialog_coverage_report,
-    VALIDATION_ERROR_TOKENS,
-    verify_setting_cancel_vs_persist,
-    _safe_query_text,
-    collect_dialog_label_texts,
-    detect_validation_error_text,
-    _find_x11_window_id,
-    _open_dialog_via_menu,
-    _close_dialog_with_button,
-    _is_showing,
-    _showing_dialogs,
-    _trigger_menu_subprocess,
-    _finish_helper,
-    _read_edit_text,
-    _find_calculator_fields,
-    _exercise_dialog_safely,
-    _live_prereqs,
-)
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
+
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiAllDialogsLive(unittest.TestCase):
-    """Live AT-SPI2 audit opening, inspecting, exercising, and closing all 17 menu dialogs."""
+    """Live AT-SPI2 audit opening, inspecting, exercising, and closing all 17 menu
+    dialogs.
+    """
 
     def test_audit_all_menu_dialogs(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-dialogs-cfg-") as tmp:
@@ -92,8 +95,10 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                     act_node = find_first(top_m, role="menu item", name=item_name, max_depth=5) if top_m else None
                     self.assertIsNotNone(act_node, f"Menu action '{label}' not found in menu bar")
 
-                    # Hidden dev-only actions (e.g. Tools -> UI Control Showcase with setVisible(false))
-                    # expose an empty AT-SPI2 state set and cannot be triggered via QMenu.
+                    # Hidden dev-only actions (e.g. Tools -> UI Control
+                    # Showcase with setVisible(false))
+                    # expose an empty AT-SPI2 state set and cannot be triggered
+                    # via QMenu.
                     if not get_state_names(act_node):
                         coverage_rows.append(
                             {
@@ -199,7 +204,8 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                         _finish_helper(helper)
                         time.sleep(0.1)
 
-                # Main GridLock frame must remain responsive after auditing all 17 dialogs
+                # Main GridLock frame must remain responsive after auditing all
+                # 17 dialogs
                 tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
                 self.assertIsNotNone(tb)
                 self.assertTrue(is_enabled(find_first(tb, role="check box", name="SOURCE", max_depth=2)))
@@ -209,7 +215,9 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                 self.assertEqual(len(coverage_rows), len(TARGET_DIALOG_MENUS))
 
     def test_02_preferences_cancel_rollback_and_ok_restart_persistence(self) -> None:
-        """Verify Preferences Cancel rolls back edits while OK persists across full app restart."""
+        """Verify Preferences Cancel rolls back edits while OK persists across
+        full app restart.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
 
@@ -221,7 +229,8 @@ class TestGuiAllDialogsLive(unittest.TestCase):
             after_cancel_state: bool
             expected_changed: bool
 
-            # Phase 1: Toggle Reduced Motion -> Cancel -> verify rolled back -> Toggle -> OK
+            # Phase 1: Toggle Reduced Motion -> Cancel -> verify rolled back ->
+            # Toggle -> OK
             with GridLockSession(
                 gridlock_bin=gridlock_bin,
                 workspace=REPO_ROOT,
@@ -252,7 +261,8 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                     _finish_helper(helper)
                     time.sleep(0.15)
 
-                # Reopen Preferences and verify Cancel rolled back the staged edit
+                # Reopen Preferences and verify Cancel rolled back the staged
+                # edit
                 dlg2, helper2 = _open_dialog_via_menu(session, "Edit", "Preferences...")
                 try:
                     rm_chk2 = wait_for(
@@ -292,7 +302,8 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                 f"Expected reduced_motion = {expected_toml_val} persisted in config.toml",
             )
 
-            # Phase 2: Full app restart against same --config-dir; reopen Preferences and verify persisted
+            # Phase 2: Full app restart against same --config-dir; reopen
+            # Preferences and verify persisted
             with GridLockSession(
                 gridlock_bin=gridlock_bin,
                 workspace=REPO_ROOT,
@@ -323,7 +334,9 @@ class TestGuiAllDialogsLive(unittest.TestCase):
             self.assertTrue(ok, reason)
 
     def test_03_invalid_input_validation_in_numeric_and_path_dialogs(self) -> None:
-        """Verify numeric and path/endpoint dialogs surface real validation errors on invalid input."""
+        """Verify numeric and path/endpoint dialogs surface real validation errors
+        on invalid input.
+        """
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
 
@@ -338,7 +351,8 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                 timeout=15.0,
                 artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
             ) as session:
-                # 1. Numeric validation in Programmer's Calculator (invalid HEX input + recovery)
+                # 1. Numeric validation in Programmer's Calculator (invalid HEX
+                # input + recovery)
                 before = len(_showing_dialogs(session.app, session.frame))
                 calc_dlg, calc_helper = _open_dialog_via_menu(session, "Tools", "Programmer's Calculator...")
                 try:
@@ -379,7 +393,8 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                     _finish_helper(calc_helper)
                     time.sleep(0.1)
 
-                # 2. Remote endpoint / path-style validation in Attach to Process -> Remote Target
+                # 2. Remote endpoint / path-style validation in Attach to
+                # Process -> Remote Target
                 before = len(_showing_dialogs(session.app, session.frame))
                 attach_dlg, attach_helper = _open_dialog_via_menu(session, "Debug", "Attach to Process...")
                 try:
@@ -418,7 +433,8 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                     _finish_helper(attach_helper)
                     time.sleep(0.1)
 
-                # 3. Path validation in File -> New Project... (nonexistent/empty location)
+                # 3. Path validation in File -> New Project...
+                # (nonexistent/empty location)
                 mb = find_first(session.frame, role="menu bar", max_depth=3)
                 file_menu = find_first(mb, role="menu item", name="File", max_depth=2)
                 new_proj_item = find_first(file_menu, role="menu item", name="New Project...", max_depth=5)
@@ -432,7 +448,8 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                             if is_enabled(e) and _is_showing(e)
                         ]
                         if len(wiz_edits) >= 3:
-                            # Clear project name and set an unwritable/invalid workspace directory
+                            # Clear project name and set an unwritable/invalid
+                            # workspace directory
                             set_text(wiz_edits[0], "")
                             set_text(wiz_edits[2], "/proc/nonexistent_gridlock_dir_999/sub")
                             wiz_err = wait_for(
@@ -465,7 +482,9 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                 self.assertTrue(is_enabled(find_first(tb, role="check box", name="SOURCE", max_depth=2)))
 
     def test_04_dialogs_opened_via_shortcuts_and_context_menu(self) -> None:
-        """Verify dialogs open via keyboard shortcuts (Ctrl+,, Ctrl+Alt+C) and Breakpoints context menu."""
+        """Verify dialogs open via keyboard shortcuts (Ctrl+,, Ctrl+Alt+C) and
+        Breakpoints context menu.
+        """
         if not shutil.which("xdotool"):
             self.skipTest("xdotool not installed; required for shortcut and context-menu input")
 
@@ -528,7 +547,8 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                     _close_dialog_with_button(session, pref_dlg, "Cancel", before)
                     time.sleep(0.15)
 
-                    # 2. Open Programmer's Calculator via Ctrl+Alt+C keyboard shortcut
+                    # 2. Open Programmer's Calculator via Ctrl+Alt+C keyboard
+                    # shortcut
                     _activate_main()
                     before = len(_showing_dialogs(session.app, session.frame))
                     subprocess.run(
@@ -562,7 +582,8 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                     )
                     time.sleep(0.15)
 
-                    # 3. Open Add Function Breakpoint dialog via Breakpoints dock right-click context menu
+                    # 3. Open Add Function Breakpoint dialog via Breakpoints
+                    # dock right-click context menu
                     _activate_main()
                     tb_sc = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
                     self.assertIsNotNone(tb_sc, "Main Toolbar not found")
@@ -613,8 +634,10 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                         check=False,
                     )
                     time.sleep(0.25)
-                    # Trigger first context menu item ("Add Function Breakpoint...") via keyboard
-                    # so modal QInputDialog::getText opens cleanly without blocking AT-SPI2.
+                    # Trigger first context menu item ("Add Function
+                    # Breakpoint...") via keyboard
+                    # so modal QInputDialog::getText opens cleanly without
+                    # blocking AT-SPI2.
                     subprocess.run(
                         ["xdotool", "key", "Down"],
                         capture_output=True,
@@ -655,6 +678,7 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                 os.environ.pop("QT_QPA_PLATFORM", None)
             else:
                 os.environ["QT_QPA_PLATFORM"] = prev_qpa
+
 
 if __name__ == "__main__":
     unittest.main()

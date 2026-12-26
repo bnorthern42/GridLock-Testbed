@@ -1,14 +1,16 @@
-"""Additional live test case mixin for e2e/debugger/test_gui_attach_core_and_remote.py."""
+"""Additional live test case mixin for
+e2e/debugger/test_gui_attach_core_and_remote.py.
+"""
 
 from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -16,34 +18,14 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_spin_value,
     set_text,
     wait_for,
-)
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_children,
-    _safe_node_name,
-    _safe_node_role,
-)
-from e2e.debugger.test_gui_backend_and_matrix import (  # noqa: E402
-    find_descendant_process_comms,
-    write_backend_config,
-)
-from e2e.profiler.test_gui_caliper_reports import (  # noqa: E402
-    _click_button_async,
-    _complete_open_file_dialog,
-    _complete_save_file_dialog,
-)
-from e2e.debugger.test_gui_debugger_edge_cases import _wait_for_stopped  # noqa: E402
-from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
-from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
-    _add_function_breakpoint,
-    _stop_session_if_active,
 )
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
@@ -54,29 +36,53 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _snapshot_child_pids,
     detect_child_orphans,
 )
-
 from e2e.debugger.attach_core_remote_helpers import (  # noqa: E402
-    check_ptrace_allowed,
-    read_host_ptrace_scope,
-    allocate_ephemeral_loopback_port,
-    check_gdbserver_available,
-    read_proc_tracer_pid,
-    validate_remote_toml_roundtrip,
-    write_attach_helper_c,
     _click_remote_tab_button_async,
+    _close_gridlock_cleanly,
     _collect_dock_texts,
-    verify_launch_config_toml,
-    format_attach_remote_report,
     _is_showing,
     _terminate_child_cleanly,
-    _close_gridlock_cleanly,
+    allocate_ephemeral_loopback_port,
+    check_gdbserver_available,
+    check_ptrace_allowed,
+    format_attach_remote_report,
+    read_host_ptrace_scope,
+    read_proc_tracer_pid,
+    validate_remote_toml_roundtrip,
+    verify_launch_config_toml,
+    write_attach_helper_c,
 )
+from e2e.debugger.test_gui_backend_and_matrix import (  # noqa: E402
+    find_descendant_process_comms,
+    write_backend_config,
+)
+from e2e.debugger.test_gui_debugger_edge_cases import (  # noqa: E402
+    _wait_for_stopped,
+)
+from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
+    _add_function_breakpoint,
+    _stop_session_if_active,
+)
+from e2e.profiler.test_gui_caliper_reports import (  # noqa: E402
+    _click_button_async,
+    _complete_open_file_dialog,
+    _complete_save_file_dialog,
+)
+from e2e.pyatspi_smoke import (  # noqa: E402
+    _safe_children,
+    _safe_node_name,
+    _safe_node_role,
+)
+from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
+
 
 class AttachCoreRemoteExtraCasesMixin:
     """Additional live test cases mixed into AttachCoreAndRemoteLiveTests."""
 
     def test_06_launch_config_env_vars_runtime_gdb_dap_and_ctrl_f5(self) -> None:
-        """Set E2E_ENV_VAR=hello_world in LaunchConfigDialog and verify runtime env under Ctrl+F5, GDB, and DAP."""
+        """Set E2E_ENV_VAR=hello_world in LaunchConfigDialog and verify runtime
+        env under Ctrl+F5, GDB, and DAP.
+        """
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
         if not cc:
             self.skipTest("C compiler (cc/gcc/clang) required for runtime envVars probe binary")
@@ -154,6 +160,8 @@ class AttachCoreRemoteExtraCasesMixin:
                                 invoke_action(cont_btn, "Press")
                                 last_continue = time.monotonic()
                             except Exception:
+                                # Best-effort AT-SPI2/UI probe; continue on
+                                # transient error.
                                 pass
                     time.sleep(0.1)
                 raise TimeoutError(
@@ -161,7 +169,8 @@ class AttachCoreRemoteExtraCasesMixin:
                     f"observed_comms={sorted(observed_comms)}"
                 )
 
-            # Phase 1: Configure E2E_ENV_VAR=hello_world via LaunchConfigDialog UI, then verify Ctrl+F5 and GDB
+            # Phase 1: Configure E2E_ENV_VAR=hello_world via LaunchConfigDialog
+            # UI, then verify Ctrl+F5 and GDB
             with GridLockSession(
                 gridlock_bin=self.gridlock_bin,
                 workspace=ws_dir,
@@ -193,7 +202,8 @@ class AttachCoreRemoteExtraCasesMixin:
                     ) or edits[1]
                     set_text(target_edit, str(probe_bin))
 
-                    # Click "Paste KEY=VALUE..." to enter E2E_ENV_VAR=hello_world via EnvVarsEditorWidget
+                    # Click "Paste KEY=VALUE..." to enter
+                    # E2E_ENV_VAR=hello_world via EnvVarsEditorWidget
                     paste_btn = find_first(dlg, role="button", name="Paste KEY=VALUE...", max_depth=14)
                     self.assertIsNotNone(paste_btn, "LaunchConfigDialog missing 'Paste KEY=VALUE...' button")
                     paste_helper = _click_button_async(session.pid, "Paste KEY=VALUE...")
@@ -279,7 +289,8 @@ class AttachCoreRemoteExtraCasesMixin:
                     rows.append({"check": "env_runtime_ctrl_f5", "details": f"observed={ctrl_f5_val!r}", "status": "FAIL"})
                     failures.append(f"Ctrl+F5 (Run without Debugger): expected 'hello_world', got {ctrl_f5_val!r}")
 
-                # 2. GDB backend launch (auto-Continue past stopAtMainOnLaunch if paused)
+                # 2. GDB backend launch (auto-Continue past stopAtMainOnLaunch
+                # if paused)
                 if out_file.exists():
                     out_file.unlink()
                 tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
@@ -313,7 +324,8 @@ class AttachCoreRemoteExtraCasesMixin:
                     failures.append(f"GDB launch: expected 'hello_world', got {gdb_val!r}")
                 _close_gridlock_cleanly(session)
 
-            # Phase 2: DAP (lldb-dap) launch using the exact same LaunchConfigDialog-persisted .gridlock/settings.toml
+            # Phase 2: DAP (lldb-dap) launch using the exact same
+            # LaunchConfigDialog-persisted .gridlock/settings.toml
             dap_bin = shutil.which("lldb-dap") or shutil.which("lldb-vscode")
             if not dap_bin:
                 rows.append({"check": "env_runtime_dap", "details": "lldb-dap not installed on host", "status": "SKIP"})
@@ -377,7 +389,9 @@ class AttachCoreRemoteExtraCasesMixin:
         self.assertEqual(failures, [], "LaunchConfigDialog envVars runtime propagation failed:\n  - " + "\n  - ".join(failures))
 
     def test_07_live_attach_and_detach_process(self) -> None:
-        """When ptrace_scope == 0, attach to a live child helper, verify Call Stack & Registers, and detach cleanly."""
+        """When ptrace_scope == 0, attach to a live child helper, verify Call
+        Stack & Registers, and detach cleanly.
+        """
         scope_raw = read_host_ptrace_scope()
         ptrace_ok, ptrace_reason = check_ptrace_allowed(scope_raw)
         if not ptrace_ok:
@@ -480,6 +494,8 @@ class AttachCoreRemoteExtraCasesMixin:
                                     if _safe_node_role(ch) == "table cell" and helper_pid_str in _safe_node_name(ch):
                                         return ch
                             except Exception:
+                                # Best-effort AT-SPI2/UI probe; continue on
+                                # transient error.
                                 pass
                             return None
 
@@ -490,17 +506,22 @@ class AttachCoreRemoteExtraCasesMixin:
                             description=f"helper PID {helper_pid_str} in filtered AttachProcessDialog tree",
                         )
 
-                        # Select the filtered row so 'Attach to Selected' (in bounded dlg[-1]) enables.
+                        # Select the filtered row so 'Attach to Selected' (in
+                        # bounded dlg[-1]) enables.
                         attach_btn = find_first(btn_panel, name="Attach to Selected", max_depth=2)
                         self.assertIsNotNone(attach_btn, "Attach dialog missing 'Attach to Selected' button in dlg[-1]")
                         try:
                             invoke_action(pid_cell)
                         except Exception:
+                            # Best-effort AT-SPI2/UI probe; continue on
+                            # transient error.
                             pass
                         if not is_enabled(attach_btn):
                             try:
                                 proc_tree.queryComponent().grabFocus()
                             except Exception:
+                                # Best-effort AT-SPI2/UI probe; continue on
+                                # transient error.
                                 pass
                             xdotool = shutil.which("xdotool")
                             if xdotool:
@@ -516,6 +537,8 @@ class AttachCoreRemoteExtraCasesMixin:
                                     if int(ti.nRows) > 0:
                                         ti.addRowSelection(0)
                                 except Exception:
+                                    # Best-effort AT-SPI2/UI probe; continue on
+                                    # transient error.
                                     pass
                         wait_for(
                             lambda: is_enabled(attach_btn),
@@ -532,11 +555,14 @@ class AttachCoreRemoteExtraCasesMixin:
                                 if cb is not None:
                                     invoke_action(cb)
                             except Exception:
+                                # Best-effort AT-SPI2/UI probe; continue on
+                                # transient error.
                                 pass
                         _finish_helper(dlg_helper)
 
                     try:
-                        # Confirm GDB attached to our live helper PID and paused it
+                        # Confirm GDB attached to our live helper PID and
+                        # paused it
                         _wait_for_stopped(session.frame, timeout=16.0)
                         tracer_while_attached = wait_for(
                             lambda: t if (t := read_proc_tracer_pid(helper_pid)) and t > 0 else None,
@@ -552,7 +578,8 @@ class AttachCoreRemoteExtraCasesMixin:
                             }
                         )
 
-                        # Verify Call Stack dock populates frames (sleep / nanosleep / attach_helper_wait_loop / 0x...)
+                        # Verify Call Stack dock populates frames (sleep /
+                        # nanosleep / attach_helper_wait_loop / 0x...)
                         def _call_stack_ready() -> list[str] | None:
                             txts = _collect_dock_texts(session.frame, "Call Stack")
                             if any(
@@ -577,7 +604,8 @@ class AttachCoreRemoteExtraCasesMixin:
                             }
                         )
 
-                        # Verify Registers dock populates live CPU registers (rip / rsp / rax / 0x...)
+                        # Verify Registers dock populates live CPU registers
+                        # (rip / rsp / rax / 0x...)
                         def _registers_ready() -> list[str] | None:
                             txts = _collect_dock_texts(session.frame, "Registers")
                             if any(
@@ -602,10 +630,12 @@ class AttachCoreRemoteExtraCasesMixin:
                             }
                         )
                     finally:
-                        # Detach cleanly via Stop (-target-detach for attached targets)
+                        # Detach cleanly via Stop (-target-detach for attached
+                        # targets)
                         _stop_session_if_active(session.frame)
 
-                    # Assert helper process detached cleanly (TracerPid == 0) and stayed ALIVE!
+                    # Assert helper process detached cleanly (TracerPid == 0)
+                    # and stayed ALIVE!
                     wait_for(
                         lambda: read_proc_tracer_pid(helper_pid) == 0,
                         timeout=8.0,
@@ -635,7 +665,9 @@ class AttachCoreRemoteExtraCasesMixin:
         print("\n" + format_attach_remote_report(rows))
 
     def test_08_remote_toml_roundtrip_and_loopback_gdbserver(self) -> None:
-        """Verify EXPORT/IMPORT REMOTE.TOML round-trip in temp dir and live 127.0.0.1 gdbserver connect when installed."""
+        """Verify EXPORT/IMPORT REMOTE.TOML round-trip in temp dir and live
+        127.0.0.1 gdbserver connect when installed.
+        """
         demo_src_bin = REPO_ROOT / "build" / "bin" / "c17_demo"
         if not demo_src_bin.is_file():
             self.skipTest(f"c17_demo binary missing: {demo_src_bin}")
@@ -734,7 +766,8 @@ class AttachCoreRemoteExtraCasesMixin:
                         if sym_edit is not None:
                             set_text(sym_edit, str(demo_copy))
 
-                        # 1. Exercise EXPORT... -> verify exported_remote.toml on disk
+                        # 1. Exercise EXPORT... -> verify exported_remote.toml
+                        # on disk
                         exp_helper = _click_remote_tab_button_async(session.pid, "EXPORT")
                         try:
                             save_dlg = wait_for(
@@ -778,7 +811,8 @@ class AttachCoreRemoteExtraCasesMixin:
                             }
                         )
 
-                        # 2. Mutate endpoint in UI to a different port, then IMPORT REMOTE.TOML... -> verify restoration
+                        # 2. Mutate endpoint in UI to a different port, then
+                        # IMPORT REMOTE.TOML... -> verify restoration
                         set_text(endpoint_edit, "127.0.0.1:9999")
                         self.assertEqual(_read_text_node(endpoint_edit, 256).strip(), "127.0.0.1:9999")
 
@@ -838,6 +872,8 @@ class AttachCoreRemoteExtraCasesMixin:
                                 if cb is not None:
                                     invoke_action(cb)
                             except Exception:
+                                # Best-effort AT-SPI2/UI probe; continue on
+                                # transient error.
                                 pass
                         _finish_helper(dlg_helper)
 
@@ -854,7 +890,8 @@ class AttachCoreRemoteExtraCasesMixin:
                         print("\n" + format_attach_remote_report(rows))
                         self.skipTest(f"EXPORT/IMPORT REMOTE.TOML verified; live loopback gdbserver skipped ({gdbserver_info})")
 
-                    # Live loopback gdbserver verification: hit main, inspect Registers, stop cleanly
+                    # Live loopback gdbserver verification: hit main, inspect
+                    # Registers, stop cleanly
                     try:
                         _wait_for_stopped(session.frame, timeout=16.0)
                         tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)

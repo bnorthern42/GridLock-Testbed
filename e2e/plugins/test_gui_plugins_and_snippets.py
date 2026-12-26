@@ -1,4 +1,6 @@
-"""Live pyatspi GUI tests for GridLock Lua init.lua reload, plugins, and snippets UI."""
+"""Live pyatspi GUI tests for GridLock Lua init.lua reload, plugins, and snippets
+UI.
+"""
 
 from __future__ import annotations
 
@@ -18,10 +20,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
@@ -33,6 +35,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
+
 
 VALID_INIT_LUA = """-- GridLock E2E isolated init.lua fixture
 local gridlock_e2e_ok = true
@@ -59,8 +62,14 @@ int main(void) {
 """
 
 
-def create_temp_lua_workspace(tmp_dir: str | Path, *, valid: bool = True) -> dict[str, Path]:
-    """Create an isolated config_dir (with init.lua) and workspace_dir (with snippets.toml + sample.c)."""
+def create_temp_lua_workspace(
+    tmp_dir: str | Path,
+    *,
+    valid: bool = True,
+) -> dict[str, Path]:
+    """Create an isolated config_dir (with init.lua) and workspace_dir (with
+    snippets.toml + sample.c).
+    """
     root = Path(tmp_dir).resolve()
     config_dir = root / "config"
     workspace_dir = root / "workspace"
@@ -90,7 +99,9 @@ def create_temp_lua_workspace(tmp_dir: str | Path, *, valid: bool = True) -> dic
 
 
 def verify_plugins_menu_accessible(plugins_menu: Any) -> dict[str, Any]:
-    """Verify the Tools -> Plugins submenu exposes its enabled Manage Plugins... action."""
+    """Verify the Tools -> Plugins submenu exposes its enabled Manage Plugins...
+    action.
+    """
     if plugins_menu is None:
         raise AssertionError("Tools -> Plugins submenu is None")
 
@@ -104,22 +115,31 @@ def verify_plugins_menu_accessible(plugins_menu: Any) -> dict[str, Any]:
 
 
 def detect_hot_reload_banner(status_bar: Any) -> Any | None:
-    """Return the Hot-Reload Now button in status_bar if present, never touching Restart GridLock Now."""
+    """Return the Hot-Reload Now button in status_bar if present, never touching
+    Restart GridLock Now.
+    """
     if status_bar is None:
         return None
     return find_first(status_bar, role="button", name="Hot-Reload Now", max_depth=5)
 
 
 def verify_snippet_in_toml(toml_text: str, trigger: str) -> bool:
-    """Return True when trigger appears as a persisted snippet entry in snippets.toml text."""
+    """Return True when trigger appears as a persisted snippet entry in
+    snippets.toml text.
+    """
     trig = str(trigger or "").strip()
     if not trig:
         return False
     return f'"{trig}"' in str(toml_text or "") or f"'{trig}'" in str(toml_text or "")
 
 
-def verify_snippet_expansion_result(file_text: str, expected_snippet_body: str) -> bool:
-    """Return True when expected_snippet_body appears in the expanded editor/file text."""
+def verify_snippet_expansion_result(
+    file_text: str,
+    expected_snippet_body: str,
+) -> bool:
+    """Return True when expected_snippet_body appears in the expanded editor/file
+    text.
+    """
     needle = str(expected_snippet_body or "").strip()
     return bool(needle) and needle in str(file_text or "")
 
@@ -128,7 +148,9 @@ def verify_declarative_surface_markers(
     observed_names: Sequence[str],
     required_titles: Sequence[str],
 ) -> list[str]:
-    """Return any required declarative plugin UI surface titles missing from observed AT-SPI2 names."""
+    """Return any required declarative plugin UI surface titles missing from
+    observed AT-SPI2 names.
+    """
     corpus = [str(n or "") for n in observed_names]
     missing: list[str] = []
     for title in required_titles:
@@ -137,8 +159,13 @@ def verify_declarative_surface_markers(
     return missing
 
 
-def write_declarative_ui_surfaces_c99_source(tmp_dir: str | Path, event_log_path: str | Path) -> Path:
-    """Generate a strict pure-C99 ABI v2.1+ plugin exercising Bottom/Right/Popup panels, 2D canvas, status segment, and Tools->Plugins command."""
+def write_declarative_ui_surfaces_c99_source(
+    tmp_dir: str | Path,
+    event_log_path: str | Path,
+) -> Path:
+    """Generate a strict pure-C99 ABI v2.1+ plugin exercising Bottom/Right/Popup
+    panels, 2D canvas, status segment, and Tools->Plugins command.
+    """
     out_dir = Path(tmp_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     esc_log = str(Path(event_log_path).resolve()).replace("\\", "\\\\").replace('"', '\\"')
@@ -339,7 +366,11 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
     return src_path
 
 
-def _trigger_modal_menu_subprocess(target_pid: int, menu_name: str, item_name: str) -> subprocess.Popen[str]:
+def _trigger_modal_menu_subprocess(
+    target_pid: int,
+    menu_name: str,
+    item_name: str,
+) -> subprocess.Popen[str]:
     snippet = (
         "import sys, pyatspi; "
         "from e2e.pyatspi_smoke import _poll_gridlock_app; "
@@ -377,7 +408,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
-    """Live AT-SPI2 tests for isolated Lua init.lua reload, plugins dock, and snippets UI."""
+    """Live AT-SPI2 tests for isolated Lua init.lua reload, plugins dock, and
+    snippets UI.
+    """
 
     def test_01_lua_init_reload_plugins_dock_and_malformed_resilience(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-lua-e2e-") as tmp:
@@ -405,17 +438,20 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                 invoke_action(reload_lua)
                 time.sleep(0.25)
 
-                # 2. Verify Tools -> Plugins submenu exposes Manage Plugins... cleanly
+                # 2. Verify Tools -> Plugins submenu exposes Manage Plugins...
+                # cleanly
                 verify_plugins_menu_accessible(plugins_sub)
 
-                # 3. Check optional Hot-Reload Now banner (never click Restart GridLock Now)
+                # 3. Check optional Hot-Reload Now banner (never click Restart
+                # GridLock Now)
                 sb = find_first(session.frame, role="status bar", max_depth=3)
                 hot_btn = detect_hot_reload_banner(sb)
                 if hot_btn is not None and "showing" in get_state_names(hot_btn) and is_enabled(hot_btn):
                     invoke_action(hot_btn)
                     time.sleep(0.25)
 
-                # 4. Write malformed Lua, reload, and verify GridLock does not crash or freeze
+                # 4. Write malformed Lua, reload, and verify GridLock does not
+                # crash or freeze
                 create_temp_lua_workspace(tmp, valid=False)
                 invoke_action(reload_lua)
                 time.sleep(0.35)
@@ -494,7 +530,9 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                 self.assertTrue(is_enabled(find_first(tb, role="check box", name="SOURCE", max_depth=2)))
 
     def test_03_create_save_expand_and_delete_snippet_end_to_end(self) -> None:
-        """Create a snippet in Preferences -> Snippets, save it, expand it in a temp editor file, then delete it."""
+        """Create a snippet in Preferences -> Snippets, save it, expand it in a
+        temp editor file, then delete it.
+        """
         if not shutil.which("xdotool"):
             self.skipTest("xdotool is required to select Preferences -> Snippets and type/expand trigger in editor")
 
@@ -511,7 +549,9 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                 ws = create_temp_lua_workspace(tmp, valid=True)
                 gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
 
-                def _open_snippets_prefs(session: GridLockSession) -> tuple[Any, subprocess.Popen[str]]:
+                def _open_snippets_prefs(
+                    session: GridLockSession,
+                ) -> tuple[Any, subprocess.Popen[str]]:
                     assert session.pid is not None
                     helper = _trigger_modal_menu_subprocess(session.pid, "Edit", "Preferences...")
                     dlg = wait_for(
@@ -552,7 +592,12 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                     )
                     return dlg, helper
 
-                def _close_prefs(session: GridLockSession, dlg: Any, helper: subprocess.Popen[str], btn_name: str = "OK") -> None:
+                def _close_prefs(
+                    session: GridLockSession,
+                    dlg: Any,
+                    helper: subprocess.Popen[str],
+                    btn_name: str = "OK",
+                ) -> None:
                     try:
                         btn = find_first(dlg, role="button", name=btn_name, max_depth=8) or find_first(
                             dlg, role="button", name="Cancel", max_depth=8
@@ -590,7 +635,8 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                     timeout=15.0,
                     artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
                 ) as session:
-                    # 1. Create and save custom snippet in Preferences -> Snippets
+                    # 1. Create and save custom snippet in Preferences ->
+                    # Snippets
                     dlg, helper = _open_snippets_prefs(session)
                     try:
                         new_btn = find_first(dlg, role="button", name="+ New Snippet", max_depth=12)
@@ -601,7 +647,9 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                         time.sleep(0.15)
 
                         # Showing editable text inputs on the right pane:
-                        # [0] search filter (left), [1] Name, [2] Trigger Prefix, [3] Version, [4] Description, [5] Body (multi-line)
+                        # [0] search filter (left), [1] Name, [2] Trigger
+                        # Prefix, [3] Version, [4] Description, [5] Body
+                        # (multi-line)
                         showing_edits = [
                             e
                             for e in find_all(dlg, role="text", max_depth=12)
@@ -630,20 +678,23 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                         description=f"Snippet trigger '{trigger}' persisted to snippets.toml",
                     )
 
-                    # 2. Open sample.c, type trigger, expand snippet via Ctrl+Space -> Return, save, and verify on disk!
+                    # 2. Open sample.c, type trigger, expand snippet via
+                    # Ctrl+Space -> Return, save, and verify on disk!
                     _open_file_in_editor(session, ws["source_file"], timeout=8.0)
                     wid = _find_x11_window_id(session.pid or 0)
                     if wid:
                         subprocess.run(["xdotool", "windowactivate", "--sync", wid], check=False)
                         time.sleep(0.15)
 
-                    # Click inside the central editor viewport (center of main window) and insert on a fresh line inside main
+                    # Click inside the central editor viewport (center of main
+                    # window) and insert on a fresh line inside main
                     fbb = session.frame.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
                     ex = int(fbb.x + fbb.width // 2)
                     ey = int(fbb.y + fbb.height // 3)
                     subprocess.run(["xdotool", "mousemove", str(ex), str(ey), "click", "1"], check=False)
                     time.sleep(0.15)
-                    # Navigate to line 4 (inside main) -> end of line -> new line -> type trigger -> Ctrl+Space -> Return
+                    # Navigate to line 4 (inside main) -> end of line -> new
+                    # line -> type trigger -> Ctrl+Space -> Return
                     subprocess.run(["xdotool", "key", "ctrl+Home"], check=False)
                     time.sleep(0.08)
                     subprocess.run(["xdotool", "key", "Down", "Down", "Down", "End", "Return"], check=False)
@@ -655,7 +706,8 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                     subprocess.run(["xdotool", "key", "Return"], check=False)
                     time.sleep(0.25)
 
-                    # Save file via File -> Save (or Ctrl+S) and assert expanded snippet body is on disk!
+                    # Save file via File -> Save (or Ctrl+S) and assert
+                    # expanded snippet body is on disk!
                     subprocess.run(["xdotool", "key", "ctrl+s"], check=False)
                     wait_for(
                         lambda: verify_snippet_expansion_result(
@@ -667,7 +719,8 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                         description=f"Expanded snippet body '{snippet_body}' saved into sample.c",
                     )
 
-                    # 3. Re-open Preferences -> Snippets, filter for trigger, click Delete, and verify removal
+                    # 3. Re-open Preferences -> Snippets, filter for trigger,
+                    # click Delete, and verify removal
                     dlg2, helper2 = _open_snippets_prefs(session)
                     try:
                         search_edits = [
@@ -701,7 +754,9 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                 os.environ["QT_QPA_PLATFORM"] = saved_qpa
 
     def test_04_declarative_plugin_ui_surfaces_and_command_execution(self) -> None:
-        """Verify declarative Bottom/Right/Popup panels, 2D canvas, status segment, and Tools->Plugins command render and execute."""
+        """Verify declarative Bottom/Right/Popup panels, 2D canvas, status
+        segment, and Tools->Plugins command render and execute.
+        """
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
         if not cc:
             self.skipTest("No C compiler (cc/gcc/clang) available for declarative UI surface probe")
@@ -766,7 +821,8 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                     description="declarative UI surface probe plugin initialized",
                 )
 
-                # 1. Floating Popup panel dialog visible with rendered table content, then dismiss cleanly.
+                # 1. Floating Popup panel dialog visible with rendered table
+                # content, then dismiss cleanly.
                 popup_win = wait_for(
                     lambda: next(
                         (
@@ -790,7 +846,8 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                 )
                 _dismiss_dialogs(session.app, session.frame)
 
-                # 2. Verify Bottom panel, Right panel, and 2D Canvas page tabs exist.
+                # 2. Verify Bottom panel, Right panel, and 2D Canvas page tabs
+                # exist.
                 wait_for(
                     lambda: verify_declarative_surface_markers(
                         [_safe_node_name(t) for t in find_all(session.frame, role="page tab", max_depth=12)],
@@ -816,7 +873,8 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                     description="'bottom_val_ok' row rendered in E2E Bottom Panel",
                 )
 
-                # 4. Verify Right-rail panel ('Plugin Panels' dock -> 'E2E Right Panel') rendered table cell.
+                # 4. Verify Right-rail panel ('Plugin Panels' dock -> 'E2E
+                # Right Panel') rendered table cell.
                 right_tab = find_first(session.frame, role="page tab", name="E2E Right Panel", max_depth=12)
                 self.assertIsNotNone(right_tab)
                 invoke_action(right_tab)
@@ -830,7 +888,8 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                     description="'right_val_ok' row rendered in E2E Right Panel",
                 )
 
-                # 5. Select 2D Canvas tab and verify non-zero rendered widget geometry.
+                # 5. Select 2D Canvas tab and verify non-zero rendered widget
+                # geometry.
                 canvas_tab = find_first(session.frame, role="page tab", name="E2E 2D Canvas", max_depth=12)
                 self.assertIsNotNone(canvas_tab)
                 invoke_action(canvas_tab)
@@ -847,7 +906,8 @@ class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
                     description="plugin status bar segment 'E2E-SURF-SEG' rendered",
                 )
 
-                # 7. Execute Tools -> Plugins -> 'E2E Surface Action' and assert live log + status segment update!
+                # 7. Execute Tools -> Plugins -> 'E2E Surface Action' and
+                # assert live log + status segment update!
                 mb = find_first(session.frame, role="menu bar", max_depth=3)
                 self.assertIsNotNone(mb)
                 tools_menu = find_first(mb, role="menu item", name="Tools", max_depth=2)

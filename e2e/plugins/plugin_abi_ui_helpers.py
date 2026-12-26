@@ -1,13 +1,15 @@
-"""Additional helper utilities for e2e/plugins/test_gui_plugin_abi_and_lockfile.py."""
+"""Additional helper utilities for
+e2e/plugins/test_gui_plugin_abi_and_lockfile.py.
+"""
 
 from __future__ import annotations
 
 import shutil
 import subprocess
-import time
-from typing import Any
 import sys
+import time
 from pathlib import Path
+from typing import Any
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -15,24 +17,28 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
     set_text,
     wait_for,
 )
-from e2e.pyatspi_smoke import (  # noqa: E402
-    _safe_node_name,
-    _safe_node_role,
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _open_menu_dialog,
 )
-from e2e.config.test_gui_sessions_and_resilience import _open_menu_dialog  # noqa: E402
+from e2e.pyatspi_smoke import _safe_node_name, _safe_node_role  # noqa: E402
 
-def _select_preferences_plugins_page(session: GridLockSession) -> tuple[Any, subprocess.Popen[str]]:
-    """Open Tools -> Plugins -> Manage Plugins... directly to the Preferences Plugins page."""
+
+def _select_preferences_plugins_page(
+    session: GridLockSession,
+) -> tuple[Any, subprocess.Popen[str]]:
+    """Open Tools -> Plugins -> Manage Plugins... directly to the Preferences
+    Plugins page.
+    """
     dialog, helper = _open_menu_dialog(
         session.app, session.frame, session.pid, "Tools", "Plugins", "Manage Plugins...", timeout=6.0
     )
@@ -43,8 +49,11 @@ def _select_preferences_plugins_page(session: GridLockSession) -> tuple[Any, sub
     )
     return dialog, helper
 
+
 def _collect_plugins_table_texts(dialog: Any) -> list[str]:
-    """Collect visible cell and label text from the Preferences Plugins Installed tab."""
+    """Collect visible cell and label text from the Preferences Plugins Installed
+    tab.
+    """
     texts: list[str] = []
     for node in find_all(dialog, max_depth=14):
         role = _safe_node_role(node).lower()
@@ -59,12 +68,17 @@ def _collect_plugins_table_texts(dialog: Any) -> list[str]:
                     if raw and raw != nm:
                         texts.append(raw)
                 except Exception:
+                    # Best-effort AT-SPI2/UI probe; continue on transient error.
                     pass
     return texts
 
+
 def _find_plugin_checkboxes(dialog: Any) -> list[Any]:
-    """Find interactive plugin enablement check boxes inside the Plugins settings page."""
-    # Scope to the Installed tab / page tab list so we do not touch unrelated Preferences checkboxes.
+    """Find interactive plugin enablement check boxes inside the Plugins settings
+    page.
+    """
+    # Scope to the Installed tab / page tab list so we do not touch unrelated
+    # Preferences checkboxes.
     scope = find_first(dialog, role="page tab", name="Installed", max_depth=14) or dialog
     boxes: list[Any] = []
     for node in find_all(scope, role="check box", max_depth=14):
@@ -73,16 +87,26 @@ def _find_plugin_checkboxes(dialog: Any) -> list[Any]:
             boxes.append(node)
     return boxes
 
-def _toggle_plugin_global_checkbox_via_ui(dialog: Any, *, pid: int | None = None) -> bool:
-    """Toggle the Global checkbox on the first Loaded plugin row via AT-SPI2 or cell-center click."""
-    # First try direct AT-SPI2 check box inside the Plugins table (if exposed by Qt style/version).
+
+def _toggle_plugin_global_checkbox_via_ui(
+    dialog: Any,
+    *,
+    pid: int | None = None,
+) -> bool:
+    """Toggle the Global checkbox on the first Loaded plugin row via AT-SPI2 or
+    cell-center click.
+    """
+    # First try direct AT-SPI2 check box inside the Plugins table (if exposed
+    # by Qt style/version).
     for cb in _find_plugin_checkboxes(dialog):
         if is_checked(cb):
             invoke_action(cb)
             return True
 
-    # Fallback for Qt QTableWidget::setCellWidget() checkboxes hidden from QAccessibleTable:
-    # intersect the 'Global' column header X-center with the 'Loaded' cell Y-center.
+    # Fallback for Qt QTableWidget::setCellWidget() checkboxes hidden from
+    # QAccessibleTable:
+    # intersect the 'Global' column header X-center with the 'Loaded' cell
+    # Y-center.
     xdotool = shutil.which("xdotool")
     if not xdotool:
         return False
@@ -152,6 +176,7 @@ def _toggle_plugin_global_checkbox_via_ui(dialog: Any, *, pid: int | None = None
         subprocess.run([xdotool, "mousemove", str(cx), str(cy), "click", "1"], shell=False, check=False, timeout=5)
     return True
 
+
 def _click_dialog_button(dialog: Any, name_regex: str) -> bool:
     btn = find_first(dialog, role="button", name_regex=name_regex, max_depth=12)
     if btn is None or not is_enabled(btn):
@@ -159,8 +184,11 @@ def _click_dialog_button(dialog: Any, name_regex: str) -> bool:
     invoke_action(btn, "Press")
     return True
 
+
 def _read_package_manager_console_text(frame: Any) -> str:
-    """Collect text from HpcConsoleWidget's output QPlainTextEdit (including stacked Raw Log view)."""
+    """Collect text from HpcConsoleWidget's output QPlainTextEdit (including
+    stacked Raw Log view).
+    """
     chunks: list[str] = []
     for node in find_all(frame, role="text", max_depth=16):
         try:
@@ -172,8 +200,11 @@ def _read_package_manager_console_text(frame: Any) -> str:
             chunks.append(txt)
     return "\n".join(chunks)
 
+
 def _has_any_package_manager_text(frame: Any) -> bool:
-    """Return True once HpcConsoleWidget's initial background package fetch has populated m_outputArea."""
+    """Return True once HpcConsoleWidget's initial background package fetch has
+    populated m_outputArea.
+    """
     for node in find_all(frame, role="text", max_depth=16):
         try:
             qt = node.queryText()
@@ -185,8 +216,16 @@ def _has_any_package_manager_text(frame: Any) -> bool:
             continue
     return False
 
-def _install_from_git_tab_via_ui(dialog: Any, repo_url: str, *, git_ref: str = "") -> None:
-    """Switch to Preferences -> Plugins -> Install from Git, fill repo/ref fields, and click Install."""
+
+def _install_from_git_tab_via_ui(
+    dialog: Any,
+    repo_url: str,
+    *,
+    git_ref: str = "",
+) -> None:
+    """Switch to Preferences -> Plugins -> Install from Git, fill repo/ref fields,
+    and click Install.
+    """
     install_tab = find_first(dialog, role="page tab", name="Install from Git", max_depth=14)
     if install_tab is None:
         raise AssertionError("Missing 'Install from Git' tab in Preferences -> Plugins")

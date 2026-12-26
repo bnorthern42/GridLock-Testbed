@@ -6,10 +6,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Mapping
-import sys
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -17,14 +17,25 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_enabled,
     set_text,
     wait_for,
+)
+from e2e.config.test_gui_config_autoreload import (  # noqa: E402
+    atomic_write_text,
+)
+from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
+    _collect_container_item_texts,
+    _snapshot_child_pids,
+    detect_child_orphans,
+)
+from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
+    _stop_session_if_active,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_children,
@@ -32,13 +43,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
-from e2e.config.test_gui_config_autoreload import atomic_write_text  # noqa: E402
-from e2e.debugger.test_gui_hpc_execution import _stop_session_if_active  # noqa: E402
-from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
-    _collect_container_item_texts,
-    _snapshot_child_pids,
-    detect_child_orphans,
-)
+
 
 MPI_DIAGNOSTICS_SUBVIEWS: tuple[str, ...] = (
     "Deadlock",
@@ -68,11 +73,14 @@ ORPHAN_MPI_COMMS: frozenset[str] = frozenset(
     }
 )
 
+
 def discover_pmpi_library(
     gridlock_root: str | Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> Path | None:
-    """Locate built libgridlock_pmpi.so via GRIDLOCK_PMPI_SO or sibling Gridlock build trees."""
+    """Locate built libgridlock_pmpi.so via GRIDLOCK_PMPI_SO or sibling Gridlock
+    build trees.
+    """
     lookup_env = os.environ if env is None else env
     env_override = str(lookup_env.get("GRIDLOCK_PMPI_SO", "") or "").strip()
     if env_override:
@@ -95,15 +103,23 @@ def discover_pmpi_library(
             return cand.resolve()
     return None
 
+
 def detect_fp_nan_inf_marker(text: str) -> bool:
-    """Return True when text contains a standalone NaN/Inf numeric value or FP Diagnostic badge."""
+    """Return True when text contains a standalone NaN/Inf numeric value or FP
+    Diagnostic badge.
+    """
     body = str(text or "").strip()
     if not body or body == "-":
         return False
     return bool(FP_NAN_INF_RE.search(body))
 
-def format_mpi_subview_checklist(results: Mapping[str, Mapping[str, Any]]) -> str:
-    """Format a 6-row summary checklist covering all MpiDiagnosticsWidget subviews."""
+
+def format_mpi_subview_checklist(
+    results: Mapping[str, Mapping[str, Any]],
+) -> str:
+    """Format a 6-row summary checklist covering all MpiDiagnosticsWidget
+    subviews.
+    """
     rows: list[dict[str, str]] = []
     for name in MPI_DIAGNOSTICS_SUBVIEWS:
         rec = results.get(name, {})
@@ -124,8 +140,11 @@ def format_mpi_subview_checklist(results: Mapping[str, Mapping[str, Any]]) -> st
         lines.append(" | ".join(f"{r[c]:<{widths[c]}}" for c in cols))
     return "\n".join(lines)
 
+
 def write_pmpi_rich_mpi_fixture(tmp_dir: str | Path) -> Path:
-    """Write a disposable 4-rank MPI C probe exercising Cart topology, RMA, Persistent reqs, Queues, Replay, and NaN/Inf."""
+    """Write a disposable 4-rank MPI C probe exercising Cart topology, RMA,
+    Persistent reqs, Queues, Replay, and NaN/Inf.
+    """
     ws = Path(tmp_dir).resolve()
     ws.mkdir(parents=True, exist_ok=True)
     src = (
@@ -204,6 +223,7 @@ def write_pmpi_rich_mpi_fixture(tmp_dir: str | Path) -> Path:
     )
     return atomic_write_text(ws / "pmpi_full_probe.c", src)
 
+
 def _find_mpicc() -> str | None:
     for cand in (
         shutil.which("mpicc"),
@@ -213,6 +233,7 @@ def _find_mpicc() -> str | None:
         if cand and Path(cand).is_file() and os.access(cand, os.X_OK):
             return cand
     return None
+
 
 def _compile_mpi_fixture(src_path: Path) -> Path:
     mpicc = _find_mpicc()
@@ -232,6 +253,7 @@ def _compile_mpi_fixture(src_path: Path) -> Path:
         raise RuntimeError(f"mpicc compilation failed: {res.stderr}")
     return bin_path
 
+
 def _invoke_menu_item(frame: Any, menu_name: str, item_name: str) -> None:
     mb = find_first(frame, role="menu bar", max_depth=3)
     if mb is None:
@@ -243,6 +265,7 @@ def _invoke_menu_item(frame: Any, menu_name: str, item_name: str) -> None:
     if item is None:
         raise AssertionError(f"Menu item '{menu_name} -> {item_name}' not found")
     invoke_action(item)
+
 
 def _add_breakpoint_via_dock(frame: Any, symbol_or_loc: str) -> None:
     bp_panel = find_first(frame, role="panel", name="Breakpoints", max_depth=4)
@@ -263,6 +286,7 @@ def _add_breakpoint_via_dock(frame: Any, symbol_or_loc: str) -> None:
             description=f"breakpoint '{symbol_or_loc}' committed in Breakpoints list",
         )
 
+
 def _wait_paused(frame: Any, timeout: float = 25.0) -> None:
     tb = find_first(frame, role="tool bar", name="Main Toolbar", max_depth=3)
     if tb is None:
@@ -276,6 +300,7 @@ def _wait_paused(frame: Any, timeout: float = 25.0) -> None:
         interval=0.2,
         description="MPI debug session paused (Continue enabled)",
     )
+
 
 def _select_combo_by_text(combo: Any, target_text: str) -> None:
     if _safe_node_name(combo).strip() == target_text:
@@ -299,6 +324,7 @@ def _select_combo_by_text(combo: Any, target_text: str) -> None:
         description=f"combo box switched to '{target_text}'",
     )
 
+
 def _collect_showing_texts(root: Any, *, max_depth: int = 12) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
@@ -320,11 +346,15 @@ def _collect_showing_texts(root: Any, *, max_depth: int = 12) -> list[str]:
                     seen.add(body)
                     out.append(body)
         except Exception:
+            # Best-effort AT-SPI2/UI probe; continue on transient error.
             pass
     return out
 
+
 def _find_mpi_diagnostics_root(frame: Any) -> tuple[Any, Any]:
-    """Locate MpiDiagnosticsWidget root and its mode button row (avoiding Server Rack's 'Deadlock' filter)."""
+    """Locate MpiDiagnosticsWidget root and its mode button row (avoiding Server
+    Rack's 'Deadlock' filter).
+    """
     nl_btn = wait_for(
         lambda: next(
             (
@@ -342,6 +372,7 @@ def _find_mpi_diagnostics_root(frame: Any) -> tuple[Any, Any]:
     mode_row = nl_btn.parent
     mpi_root = mode_row.parent.parent
     return mpi_root, mode_row
+
 
 def _select_mpi_subview_btn(mode_row: Any, name_regex: str) -> Any:
     pat = re.compile(name_regex, re.IGNORECASE)
@@ -364,22 +395,27 @@ def _select_mpi_subview_btn(mode_row: Any, name_regex: str) -> Any:
         act = btn.queryAction()
         act_names = [act.getName(i) for i in range(act.nActions)]
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     invoke_action(btn, "Press" if "Press" in act_names else None)
     time.sleep(0.3)
     return btn
 
+
 def _clean_exit_session(session: GridLockSession) -> None:
     try:
         _stop_session_if_active(session.frame)
     except Exception:
+        # Best-effort AT-SPI2/UI probe; continue on transient error.
         pass
     try:
         _invoke_menu_item(session.frame, "File", "Exit")
         if session.proc is not None:
             session.proc.wait(timeout=6.0)
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
+        # Best-effort process cleanup; ignore exit/timeout race.
         pass
+
 
 def _assert_zero_mpi_orphans(before_pids: dict[int, str], context: str) -> None:
     deadline = time.monotonic() + 5.0
@@ -395,6 +431,7 @@ def _assert_zero_mpi_orphans(before_pids: dict[int, str], context: str) -> None:
         time.sleep(0.15)
     if orphans:
         raise AssertionError(f"Orphan MPI/GDB child PIDs leaked after {context}: {orphans}")
+
 
 def _live_prereqs() -> tuple[bool, str]:
     if os.environ.get("GRIDLOCK_E2E_OFFLINE") == "1":

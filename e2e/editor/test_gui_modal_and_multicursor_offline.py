@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_modal_and_multicursor.py (no live display required)."""
+"""Offline unit tests for e2e/test_gui_modal_and_multicursor.py (no live display
+required).
+"""
 
 from __future__ import annotations
 
@@ -21,7 +23,9 @@ from e2e.editor.test_gui_modal_and_multicursor import (  # noqa: E402
 
 
 class TestGuiModalAndMulticursorOffline(unittest.TestCase):
-    """Covers modal config generation, multi-cursor batch edit + atomic undo assertions, and report formatting."""
+    """Covers modal config generation, multi-cursor batch edit + atomic undo
+    assertions, and report formatting.
+    """
 
     def test_write_modal_config_writes_valid_toml_for_vim_emacs_and_default(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gridlock-modal-cfg-") as tmp:

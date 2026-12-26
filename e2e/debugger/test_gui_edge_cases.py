@@ -1,4 +1,6 @@
-"""Live pyatspi GUI edge-case tests for GridLock (invalid inputs, rapid switching, dual-window PID isolation)."""
+"""Live pyatspi GUI edge-case tests for GridLock (invalid inputs, rapid switching,
+dual-window PID isolation).
+"""
 
 from __future__ import annotations
 
@@ -15,10 +17,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.common.pyatspi_harness import (  # noqa: E402
-    GridLockSession,
     find_all,
     find_first,
     get_state_names,
+    GridLockSession,
     invoke_action,
     is_checked,
     is_enabled,
@@ -31,6 +33,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     resolve_gridlock_bin,
 )
 
+
 PERSPECTIVE_SEQUENCE: tuple[str, ...] = ("DEBUG", "BINARY", "SOURCE")
 
 
@@ -38,7 +41,11 @@ def _norm_ws(text: str) -> str:
     return " ".join(text.split())
 
 
-def check_rapid_perspective_cycle(frame: Any, *, timeout: float = 3.0) -> list[str]:
+def check_rapid_perspective_cycle(
+    frame: Any,
+    *,
+    timeout: float = 3.0,
+) -> list[str]:
     """Cycle SOURCE -> DEBUG -> BINARY -> SOURCE via Press and verify final state."""
     toolbar = find_first(frame, role="tool bar", name="Main Toolbar", max_depth=3)
     if toolbar is None:
@@ -73,7 +80,9 @@ def check_rapid_perspective_cycle(frame: Any, *, timeout: float = 3.0) -> list[s
 
 
 def verify_dual_session_isolation(session_a: Any, session_b: Any) -> None:
-    """Assert two concurrent GridLockSession instances have distinct, matching AT-SPI2 PIDs."""
+    """Assert two concurrent GridLockSession instances have distinct, matching
+    AT-SPI2 PIDs.
+    """
     pid_a = getattr(session_a, "pid", None)
     pid_b = getattr(session_b, "pid", None)
     if not pid_a or not pid_b:
@@ -128,7 +137,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiEdgeCasesLive(unittest.TestCase):
-    """Live AT-SPI2 edge-case tests: invalid inputs, rapid switching, and dual-window PID isolation."""
+    """Live AT-SPI2 edge-case tests: invalid inputs, rapid switching, and
+    dual-window PID isolation.
+    """
 
     session: GridLockSession
     _cfg_tmp: tempfile.TemporaryDirectory[str]
@@ -189,7 +200,8 @@ class TestGuiEdgeCasesLive(unittest.TestCase):
         set_text(bp_edit, "")
         self._assert_session_responsive(self.session)
 
-        # 3. Invalid address/symbol in Go to Address or Symbol (activate BINARY so seek bar is visible)
+        # 3. Invalid address/symbol in Go to Address or Symbol (activate BINARY
+        # so seek bar is visible)
         toolbar = find_first(self.session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
         self.assertIsNotNone(toolbar)
         binary_btn = find_first(toolbar, role="check box", name="BINARY", max_depth=2)
@@ -245,7 +257,8 @@ class TestGuiEdgeCasesLive(unittest.TestCase):
                 verify_dual_session_isolation(self.session, session_b)
                 self._assert_session_responsive(session_b)
 
-        # After session_b exits cleanly, session_a must remain alive and responsive
+        # After session_b exits cleanly, session_a must remain alive and
+        # responsive
         self._assert_session_responsive(self.session)
 
 

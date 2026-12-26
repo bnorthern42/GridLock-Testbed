@@ -1,4 +1,6 @@
-"""Offline unit tests for e2e/test_gui_search_everywhere.py (no display or GridLock binary required)."""
+"""Offline unit tests for e2e/test_gui_search_everywhere.py (no display or
+GridLock binary required).
+"""
 
 from __future__ import annotations
 
@@ -16,7 +18,9 @@ from e2e.editor.test_gui_search_everywhere import (
 
 
 class TestGuiSearchEverywhereOffline(unittest.TestCase):
-    """Verify hit classification, popup size scaling/bounds validation, config writer, and report table."""
+    """Verify hit classification, popup size scaling/bounds validation, config
+    writer, and report table.
+    """
 
     def test_classify_search_everywhere_hit_matches_file_symbol_and_action(self) -> None:
         self.assertTrue(classify_search_everywhere_hit("src/target_probe.c", "file"))

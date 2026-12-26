@@ -19,16 +19,16 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.plugins.test_gui_plugin_abi_and_lockfile import (  # noqa: E402
-    NATIVE_PLUGIN_PATTERNS,
-    PLUGIN_ABI_V21_VERSION,
     assert_lua_sandbox_probe_safe,
     build_abi_probe_c_source,
     build_gnu_unique_probe_cpp_source,
     create_local_c99_git_plugin_repo,
     discover_native_plugins,
+    NATIVE_PLUGIN_PATTERNS,
     parse_lockfile_entries,
     parse_lua_sandbox_probe_line,
     parse_verify_plugin_result,
+    PLUGIN_ABI_V21_VERSION,
     tamper_lockfile_sha256,
     verify_lockfile_entry,
     write_infinite_loop_lua,
@@ -58,7 +58,8 @@ class PluginAbiAndLockfileOfflineTests(unittest.TestCase):
             self.assertEqual(found["libgridlock_lua.so"], lua_so.resolve())
             self.assertIsNone(found["libsparse_matrix_viz.so"])
 
-            # Add sparse_matrix_viz shared object in build-cmake and verify detection.
+            # Add sparse_matrix_viz shared object in build-cmake and verify
+            # detection.
             sparse_so = root / "build-cmake" / "plugins" / "examples" / "libsparse_matrix_viz.so"
             sparse_so.parent.mkdir(parents=True, exist_ok=True)
             sparse_so.write_bytes(b"\x7fELF_sparse")
@@ -170,7 +171,8 @@ class PluginAbiAndLockfileOfflineTests(unittest.TestCase):
             self.assertTrue(verify_lockfile_entry(manifest, "bnorthern42/sparse-matrix-viz", False))
             self.assertFalse(verify_lockfile_entry(manifest, "missing/plugin", True))
 
-            # 2. Pinned plugins-lock.toml ([[plugins]] with binary_name + binary_sha256)
+            # 2. Pinned plugins-lock.toml ([[plugins]] with binary_name +
+            # binary_sha256)
             lockfile = tmp / "plugins-lock.toml"
             lockfile.write_text(
                 '# GridLock Plugin Lockfile\n'
@@ -247,7 +249,8 @@ class PluginAbiAndLockfileOfflineTests(unittest.TestCase):
         # Missing marker returns None.
         self.assertIsNone(parse_lua_sandbox_probe_line("unrelated log output"))
 
-        # Reachable gl.git, send_mi_async, or register_tool must report violations.
+        # Reachable gl.git, send_mi_async, or register_tool must report
+        # violations.
         escaped = dict(parsed)
         escaped["gl_git"] = "table"
         escaped["gl_send_mi_async"] = "function"
