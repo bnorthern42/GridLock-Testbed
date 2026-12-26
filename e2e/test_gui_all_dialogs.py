@@ -334,6 +334,55 @@ def _finish_helper(proc: subprocess.Popen[str]) -> None:
         proc.wait(timeout=2.0)
 
 
+def _read_edit_text(node: Any) -> str:
+    """Safely read text from an AT-SPI2 text/QLineEdit node."""
+    try:
+        ti = node.queryText()
+        n = int(getattr(ti, "characterCount", 0))
+        if n > 0:
+            return str(ti.getText(0, min(n, 4096)) or "")
+    except Exception:
+        pass
+    return ""
+
+
+def _find_calculator_fields(dialog_node: Any) -> dict[str, Any]:
+    """Locate HEX/DEC/OCT/BIN and Expression inputs inside ProgrammerCalculatorDialog."""
+    fields: dict[str, Any] = {}
+    bases_panel = find_first(
+        dialog_node,
+        role="panel",
+        name_regex=r"Synchronized Base Conversion",
+        max_depth=6,
+    )
+    if bases_panel is not None:
+        base_edits = [e for e in find_all(bases_panel, role="text", max_depth=4) if is_enabled(e)]
+        for key, idx in (("hex", 0), ("dec", 1), ("oct", 2), ("bin", 3)):
+            if idx < len(base_edits):
+                fields[key] = base_edits[idx]
+
+    expr_panel = find_first(
+        dialog_node,
+        role="panel",
+        name_regex=r"Expression Evaluator",
+        max_depth=6,
+    )
+    if expr_panel is not None:
+        expr_edits = [e for e in find_all(expr_panel, role="text", max_depth=4) if is_enabled(e)]
+        if expr_edits:
+            fields["expr"] = expr_edits[0]
+
+    # Fallback to ordered QLineEdit traversal (HEX, DEC, OCT, BIN, Expr)
+    all_edits = [e for e in find_all(dialog_node, role="text", max_depth=8) if is_enabled(e)]
+    if len(all_edits) >= 5:
+        fields.setdefault("hex", all_edits[0])
+        fields.setdefault("dec", all_edits[1])
+        fields.setdefault("oct", all_edits[2])
+        fields.setdefault("bin", all_edits[3])
+        fields.setdefault("expr", all_edits[4])
+    return fields
+
+
 def _exercise_dialog_safely(dialog_node: Any, item_name: str) -> None:
     """Exercise safe inputs/tabs inside dialog_node without clicking destructive buttons."""
     if item_name == "Preferences...":
@@ -350,16 +399,36 @@ def _exercise_dialog_safely(dialog_node: Any, item_name: str) -> None:
         return
 
     if item_name == "Programmer's Calculator...":
-        edits = find_all(dialog_node, role="text", max_depth=6)
-        if edits:
-            try:
-                set_text(edits[0], "0x10 + 16")
-            except Exception:
-                pass
-        eval_btn = find_first(dialog_node, role="button", name="Evaluate Expression", max_depth=6)
-        if eval_btn is not None and is_enabled(eval_btn):
-            invoke_action(eval_btn)
-            time.sleep(0.15)
+        fields = _find_calculator_fields(dialog_node)
+        expr_edit = fields.get("expr")
+        dec_edit = fields.get("dec")
+        hex_edit = fields.get("hex")
+        if expr_edit is None or dec_edit is None or hex_edit is None:
+            raise AssertionError(
+                f"Programmer's Calculator missing expected inputs (found keys: {sorted(fields.keys())})"
+            )
+        eval_btn = find_first(dialog_node, role="button", name="Evaluate Expression", max_depth=8)
+        if eval_btn is None or not is_enabled(eval_btn):
+            raise AssertionError("Programmer's Calculator missing enabled 'Evaluate Expression' button")
+
+        set_text(expr_edit, "0x10 + 16")
+        invoke_action(eval_btn, "Press")
+
+        wait_for(
+            lambda: _read_edit_text(dec_edit).strip() == "32",
+            timeout=4.0,
+            interval=0.1,
+            description="Programmer's Calculator DEC readout == '32' for '0x10 + 16'",
+        )
+        dec_val = _read_edit_text(dec_edit).strip()
+        hex_val = _read_edit_text(hex_edit).strip()
+        if dec_val != "32":
+            raise AssertionError(f"Expected DEC == '32' for '0x10 + 16', got {dec_val!r}")
+        if hex_val.lower() not in ("0x20", "20"):
+            raise AssertionError(f"Expected HEX == '0x20' for '0x10 + 16', got {hex_val!r}")
+        labels = collect_dialog_label_texts(dialog_node)
+        if not any("32" in lbl and "0x20" in lbl.lower() for lbl in labels):
+            raise AssertionError(f"Expected 'Result = 0x20 (32)' status label, saw: {labels!r}")
         return
 
     # For general dialogs with an editable text field, type and clear a harmless string
@@ -665,22 +734,18 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                 timeout=15.0,
                 artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
             ) as session:
-                # 1. Numeric validation in Programmer's Calculator (invalid HEX input)
+                # 1. Numeric validation in Programmer's Calculator (invalid HEX input + recovery)
                 before = len(_showing_dialogs(session.app, session.frame))
                 calc_dlg, calc_helper = _open_dialog_via_menu(session, "Tools", "Programmer's Calculator...")
                 try:
-                    edits = [
-                        e
-                        for e in find_all(calc_dlg, role="text", max_depth=8)
-                        if is_enabled(e)
-                    ]
-                    self.assertGreaterEqual(
-                        len(edits),
-                        2,
-                        "Expected expression and numeric base inputs in Programmer's Calculator",
+                    calc_fields = _find_calculator_fields(calc_dlg)
+                    self.assertIn(
+                        "hex",
+                        calc_fields,
+                        f"Expected HEX base input in Programmer's Calculator (got {sorted(calc_fields.keys())})",
                     )
-                    # edits[1] is the HEX base input (edits[0] is expression input)
-                    set_text(edits[1], "ZZZZ_NOT_HEX")
+                    self.assertIn("dec", calc_fields, "Expected DEC base input in Programmer's Calculator")
+                    set_text(calc_fields["hex"], "ZZZZ_NOT_HEX")
                     calc_err = wait_for(
                         lambda: detect_validation_error_text(collect_dialog_label_texts(calc_dlg)),
                         timeout=4.0,
@@ -688,9 +753,14 @@ class TestGuiAllDialogsLive(unittest.TestCase):
                         description="invalid HEX validation label in Programmer's Calculator",
                     )
                     self.assertIn("invalid", calc_err.lower())
-                    # Recover with valid HEX input
-                    set_text(edits[1], "2A")
-                    time.sleep(0.1)
+                    # Recover with valid HEX input (0x2A == 42)
+                    set_text(calc_fields["hex"], "2A")
+                    wait_for(
+                        lambda: _read_edit_text(calc_fields["dec"]).strip() == "42",
+                        timeout=4.0,
+                        interval=0.1,
+                        description="DEC synchronized to 42 after valid HEX '2A'",
+                    )
                     dismiss = find_dismiss_button(calc_dlg)
                     self.assertIsNotNone(dismiss)
                     assert dismiss is not None
