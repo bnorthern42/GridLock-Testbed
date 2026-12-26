@@ -876,6 +876,25 @@ flowchart TD
 
 </details>
 
+<details>
+<summary><strong>42. <code>test_gui_refactoring.py</code> - C/C++ Refactoring Engines (Extract, Constructor, Rule of 5, Comparison, Move Header/Source) &amp; Polyglot Comment/Refusal Checks</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_refactoring_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_refactoring.py
+```
+
+```mermaid
+flowchart TD
+    E["Disposable C++ flux_solver.cpp & pure C17 c_calc.c -> select loop block -> Refactor -> Extract Function / Method..."] --> EP["ExtractDialog -> RefactorPreviewDialog diff -> Cancel (disk unchanged) -> Apply + Save -> g++ -std=c++20 / gcc -std=c17 compile + C // Toggle Comment"]
+    EP --> G["Disposable particle_model.hpp/.cpp -> Generate Constructor, Rule of 5, Comparison Operators (Cancel no-op -> Apply + g++ compile)"]
+    G --> M["Move Definition to Source (.hpp -> .cpp) -> 2-file RefactorPreviewDialog Cancel -> Apply + Save All -> g++ compile + C++ // Toggle Comment"]
+    M --> P["Polyglot fixtures (Fortran .f90, NASM .nasm, x86_64/AArch64 .s, Odin .odin, Rust .rs, Zig .zig) -> verify 5 C++ Refactor actions disabled safely & toolchain syntax checks"]
+    P --> C["Edit -> Toggle Comment roundtrip across C/C++ (//), Fortran (!), NASM (;), Odin/Rust/Zig (//), and x86_64/AArch64 GAS ASM (# / //)"]
+```
+
+</details>
+
 ## 4. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
 
 Full WebDriver/Appium headless Wayland E2E scaffold for `selenium-webdriver-at-spi` and `kwin_wayland`. See [selenium_atspi/README.md](selenium_atspi/README.md).
