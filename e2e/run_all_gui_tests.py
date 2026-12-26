@@ -75,6 +75,7 @@ EXHAUSTIVE_GUI_SUITES: tuple[tuple[str, str], ...] = (
     ("test_gui_lua_gl_api", "e2e/test_gui_lua_gl_api.py"),
     ("test_gui_make_autotools", "e2e/test_gui_make_autotools.py"),
     ("test_gui_build_systems_and_wizard", "e2e/test_gui_build_systems_and_wizard.py"),
+    ("test_gui_mpi_diagnostics", "e2e/test_gui_mpi_diagnostics.py"),
 )
 
 

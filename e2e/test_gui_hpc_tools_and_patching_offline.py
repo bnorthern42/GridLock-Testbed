@@ -79,7 +79,40 @@ class TestGuiHpcToolsAndPatchingOffline(unittest.TestCase):
             ["0x55", "0x48", "0x89", "0xe5"],
         )
         self.assertTrue(parse_mem_diff_has_divergence("Diff Rank 0 vs Rank 1: 4 differing byte(s)\n0x00 != 0x01"))
+        self.assertTrue(parse_mem_diff_has_divergence("Rank 1 (4 diffs)"))
+        self.assertTrue(
+            parse_mem_diff_has_divergence(
+                "Rank 1 @ 0x7fffffffd840 (16 bytes)\n"
+                "OFFSET       BASELINE (Int32)            TARGET (Int32)\n"
+                "+0x0000  0                        1\n"
+                "+0x0004  2                        2\n"
+            )
+        )
+        self.assertTrue(
+            parse_mem_diff_has_divergence(
+                "Rank 1 @ 0x7fffffffd840 (8 bytes)\n"
+                "OFFSET       BASELINE (8B)              | TARGET (8B)\n"
+                "+0x0000  00 00 00 00 02 00 00 00  | 01 00 00 00 02 00 00 00\n"
+            )
+        )
         self.assertFalse(parse_mem_diff_has_divergence("0 differing bytes (identical)"))
+        self.assertFalse(parse_mem_diff_has_divergence("Rank 1 (identical)"))
+        self.assertFalse(parse_mem_diff_has_divergence("0x7fffffffd840: 00 01 02 03 04 05 06 07"))
+        self.assertFalse(
+            parse_mem_diff_has_divergence(
+                "Rank 1 @ 0x7fffffffd840 (16 bytes)\n"
+                "OFFSET       BASELINE (Int32)            TARGET (Int32)\n"
+                "+0x0000  2                        2\n"
+                "+0x0004  10                       10\n"
+            )
+        )
+        self.assertFalse(
+            parse_mem_diff_has_divergence(
+                "Rank 1 @ 0x7fffffffd840 (8 bytes)\n"
+                "OFFSET       BASELINE (8B)              | TARGET (8B)\n"
+                "+0x0000  00 00 00 00 02 00 00 00  | 00 00 00 00 02 00 00 00\n"
+            )
+        )
 
 
 if __name__ == "__main__":

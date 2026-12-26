@@ -105,20 +105,53 @@ def parse_gdb_hex_bytes(gdb_output: str) -> list[str]:
 
 
 MEM_DIFF_COUNT_RE = re.compile(r"(\d+)\s+(?:differing|diff(?:erent)?|mismatched)\s+byte", re.IGNORECASE)
+MEM_DIFF_TAB_COUNT_RE = re.compile(r"\(\s*(\d+)\s+diffs?\s*\)", re.IGNORECASE)
+MEM_DIFF_OFFSET_PIPE_RE = re.compile(r"^\s*\+0[xX][0-9a-fA-F]+\s+(.+?)\s*\|\s*(.+?)\s*$")
+MEM_DIFF_OFFSET_PAIR_RE = re.compile(r"^\s*\+0[xX][0-9a-fA-F]+\s+(\S+)\s+(\S+)\s*$")
 
 
 def parse_mem_diff_has_divergence(text: str) -> bool:
-    """Return True when Memory View rank-diff text indicates non-zero byte divergence."""
+    """Return True iff Memory View rank-diff text proves non-zero byte/value divergence.
+
+    Rejects plain '0x...' hex dumps, identical baseline-vs-target rows, '0 differing',
+    '0 diffs', and '(identical)' summaries.
+    """
     body = str(text or "")
     if not body.strip():
         return False
+    low = body.lower()
+    if "(identical)" in low or "0 differing" in low or "(0 diff" in low:
+        return False
+
     m = MEM_DIFF_COUNT_RE.search(body)
     if m:
         return int(m.group(1)) > 0
+
+    tm = MEM_DIFF_TAB_COUNT_RE.search(body)
+    if tm:
+        return int(tm.group(1)) > 0
+
     if "!=" in body or "Δ" in body:
         return True
-    low = body.lower()
-    return ("diff" in low or "mismatch" in low) and "0 differing" not in low and "identical" not in low
+
+    has_baseline_target_header = "baseline" in low and "target" in low
+    for raw_line in body.splitlines():
+        pipe_m = MEM_DIFF_OFFSET_PIPE_RE.match(raw_line)
+        if pipe_m:
+            lhs = " ".join(pipe_m.group(1).split()).upper()
+            rhs = " ".join(pipe_m.group(2).split()).upper()
+            if lhs and rhs and lhs != rhs:
+                return True
+            continue
+        if has_baseline_target_header:
+            pair_m = MEM_DIFF_OFFSET_PAIR_RE.match(raw_line)
+            if pair_m:
+                lhs = pair_m.group(1).strip()
+                rhs = pair_m.group(2).strip()
+                if lhs and rhs and lhs != "(n/a)" and lhs != rhs:
+                    return True
+
+    return False
 
 
 def verify_evaluator_output(text: str, expected: str) -> bool:
@@ -687,12 +720,38 @@ class TestGuiHpcToolsAndPatchingLive(unittest.TestCase):
                                 else session.frame
                             )
 
+                            # Wait for the non-Baseline target diff tab (e.g. 'Rank 1 (19 diffs)') and select it
+                            # so the BASELINE vs TARGET diff pane (not the single-column Baseline tab) is active.
+                            target_diff_tab = wait_for(
+                                lambda: next(
+                                    (
+                                        t
+                                        for t in find_all(mem_container, role="page tab", max_depth=8)
+                                        if "showing" in get_state_names(t)
+                                        and not _safe_node_name(t).strip().startswith("Baseline:")
+                                        and parse_mem_diff_has_divergence(_safe_node_name(t).strip())
+                                    ),
+                                    None,
+                                ),
+                                timeout=8.0,
+                                interval=0.2,
+                                description="Compare Ranks target diff tab showing '(N diffs)' for &dom",
+                            )
+                            if "selected" not in get_state_names(target_diff_tab):
+                                invoke_action(target_diff_tab)
+                                wait_for(
+                                    lambda: "selected" in get_state_names(target_diff_tab),
+                                    timeout=4.0,
+                                    interval=0.1,
+                                    description="Compare Ranks target diff tab selected",
+                                )
+
                             def _diff_output_ready() -> str | None:
                                 for tn in find_all(mem_container, role="text", max_depth=8):
                                     if "showing" not in get_state_names(tn):
                                         continue
                                     txt = _read_node_text(tn)
-                                    if txt and (parse_mem_diff_has_divergence(txt) or "0x" in txt):
+                                    if txt and parse_mem_diff_has_divergence(txt):
                                         return txt
                                 return None
 
@@ -700,12 +759,56 @@ class TestGuiHpcToolsAndPatchingLive(unittest.TestCase):
                                 _diff_output_ready,
                                 timeout=8.0,
                                 interval=0.2,
-                                description="Compare Ranks memory diff rendered for &dom",
+                                description="Compare Ranks memory diff with real divergence rendered for &dom",
                             )
                             self.assertTrue(
-                                bool(diff_txt.strip()),
-                                "Expected non-empty Compare Ranks diff view output for &dom",
+                                parse_mem_diff_has_divergence(diff_txt),
+                                f"Expected strict byte/value divergence in Compare Ranks diff for &dom, got: {diff_txt[:300]!r}",
                             )
+
+                            # Also verify Thread-scope diff (Scope: Threads -> Diff Ranks -> Baseline: Thread tab renders cleanly)
+                            scope_combo = next(
+                                (
+                                    c
+                                    for c in find_all(mem_container, role="combo box", max_depth=8)
+                                    if "showing" in get_state_names(c)
+                                    and "Threads" in [_safe_node_name(it).strip() for it in find_all(c, role="list item", max_depth=4)]
+                                ),
+                                None,
+                            )
+                            self.assertIsNotNone(scope_combo, "MemView Scope combo box (Ranks / Threads) not found")
+                            xdotool = shutil.which("xdotool")
+                            if xdotool and _safe_node_name(scope_combo).strip() != "Threads":
+                                invoke_action(scope_combo)
+                                time.sleep(0.15)
+                                subprocess.run(
+                                    [xdotool, "key", "--delay", "40", "Home", "Down", "Return"],
+                                    shell=False,
+                                    check=False,
+                                    timeout=4.0,
+                                )
+                                wait_for(
+                                    lambda: _safe_node_name(scope_combo).strip() == "Threads",
+                                    timeout=4.0,
+                                    interval=0.1,
+                                    description="MemView Scope combo switched to Threads",
+                                )
+                                if diff_parent is not None:
+                                    targets_edit = find_first(diff_parent, role="text", max_depth=3)
+                                    if targets_edit is not None:
+                                        set_text(targets_edit, "1")
+                                invoke_action(diff_btn, "Press")
+                                wait_for(
+                                    lambda: any(
+                                        bool(re.search(r"/\s*T\d+", _safe_node_name(t)))
+                                        or "thread" in _safe_node_name(t).lower()
+                                        for t in find_all(mem_container, role="page tab", max_depth=8)
+                                        if "showing" in get_state_names(t)
+                                    ),
+                                    timeout=8.0,
+                                    interval=0.2,
+                                    description="MemView Thread-scope diff tab rendered",
+                                )
                         finally:
                             _finish_helper(helper)
 

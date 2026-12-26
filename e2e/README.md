@@ -839,6 +839,24 @@ flowchart TD
 
 </details>
 
+<details>
+<summary><strong>40. <code>test_gui_mpi_diagnostics.py</code> - PMPI Sidecar, 6 MpiDiagnosticsWidget Subviews, DifferentialGrid &amp; ServerRackView/Cartesian Topology</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/test_gui_mpi_diagnostics_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/test_gui_mpi_diagnostics.py
+```
+
+```mermaid
+flowchart TD
+    P["Discover libgridlock_pmpi.so (SKIP explicitly if absent); compile 4-rank PMPI probe"] --> R["Set Replay: Record -> run 4 ranks to pmpi_checkpoint_active -> inspect Deadlock, Network Log, Collectives, Message Queues & RMA & Requests"]
+    R --> E["Continue to flush .gridlock/mpi_replay_rank_*.bin -> switch to Replay: Enforce & verify replay pass"]
+    E --> D["Run 4-rank hpc_c_mpi_halo --nan -> open Differential Grid -> assert divergent rank values + NaN & Inf markers"]
+    D --> S["Open Server Rack -> click Rank 1 tile -> verify focused rank switches to Rank 1 -> select 2x2 Cartesian comm -> verify MpiCartesianGridWidget"]
+```
+
+</details>
+
 ## 4. Selenium AT-SPI Scaffold (`e2e/selenium_atspi/`)
 
 Full WebDriver/Appium headless Wayland E2E scaffold for `selenium-webdriver-at-spi` and `kwin_wayland`. See [selenium_atspi/README.md](selenium_atspi/README.md).
