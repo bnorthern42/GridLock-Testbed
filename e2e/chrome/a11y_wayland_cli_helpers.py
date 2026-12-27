@@ -140,6 +140,65 @@ def verify_png_magic(png_path: str | Path) -> tuple[bool, str]:
     return True, ""
 
 
+def verify_perf_log_csv(csv_path: str | Path) -> tuple[bool, str]:
+    """Verify ``--perf-log`` CSV file exists and contains the telemetry header.
+
+    Args:
+        csv_path: Path to the generated CSV telemetry file.
+
+    Returns:
+        Tuple ``(ok, reason)`` describing validation status.
+    """
+    p = Path(csv_path)
+    if not p.is_file() or p.stat().st_size == 0:
+        return False, f"Perf log CSV missing or empty: {p}"
+    first_line = p.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip().lower()
+    for col in ("timestamp_ms", "frame_ms", "paint_ms"):
+        if col not in first_line:
+            return False, f"Perf log CSV missing column '{col}' in header: {first_line!r}"
+    return True, ""
+
+
+def binary_has_host_lua(
+    binary_path: str | Path,
+    *,
+    ldd_output: str | None = None,
+) -> bool:
+    """Return True when ``binary_path`` links host ``libluajit`` or ``liblua``.
+
+    Args:
+        binary_path: Path to the GridLock executable.
+        ldd_output: Optional pre-captured ``ldd`` stdout for offline testing.
+
+    Returns:
+        True if host Lua is linked cleanly, False otherwise.
+    """
+    out = ldd_output
+    if out is None:
+        import shutil as _shutil
+
+        ldd_bin = _shutil.which("ldd")
+        bin_p = Path(binary_path)
+        if not ldd_bin or not bin_p.is_file():
+            return False
+        proc = subprocess.run(
+            [ldd_bin, str(bin_p)],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=10,
+            check=False,
+        )
+        out = proc.stdout or ""
+    for line in out.splitlines():
+        low = line.lower()
+        if "not found" in low:
+            continue
+        if re.search(r"libluajit[^/\s]*\.so|liblua[^/\s]*\.so", low):
+            return True
+    return False
+
+
 def check_verify_plugin_rejection(
     returncode: int,
     stdout: str,

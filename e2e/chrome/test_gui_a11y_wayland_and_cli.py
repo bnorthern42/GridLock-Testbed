@@ -21,11 +21,15 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.a11y_cli_matrix_cases import (  # noqa: E402
+    A11yCliExtendedCasesMixin,
+)
 from e2e.chrome.a11y_wayland_cli_helpers import (  # noqa: E402, F401
     _collect_interactive_node_dicts,
     _is_showing,
     _read_focused_node_signature,
     audit_unnamed_interactive_nodes,
+    binary_has_host_lua,
     check_cli_matrix_result,
     check_verify_plugin_rejection,
     DEFAULT_MAX_UNNAMED_NODES,
@@ -35,6 +39,7 @@ from e2e.chrome.a11y_wayland_cli_helpers import (  # noqa: E402, F401
     PNG_MAGIC,
     resolve_packaged_artifact_env,
     run_packaged_artifact_smoke,
+    verify_perf_log_csv,
     verify_png_magic,
     VERSION_LINE_RE,
 )
@@ -65,7 +70,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
 )
 
 
-class A11yWaylandAndCliLiveTests(unittest.TestCase):
+class A11yWaylandAndCliLiveTests(A11yCliExtendedCasesMixin, unittest.TestCase):
     """Live pyatspi + CLI tests for a11y unnamed-node gate, keyboard traversal,
     Wayland/HiDPI, reduced_motion, and CLI.
     """

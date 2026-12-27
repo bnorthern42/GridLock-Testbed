@@ -48,6 +48,9 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     detect_child_orphans,
     find_visible_dialog,
 )
+from e2e.debugger.attach_core_remote_cli_cases import (  # noqa: E402
+    AttachCoreRemoteCliCasesMixin,
+)
 from e2e.debugger.attach_core_remote_extra_cases import (  # noqa: E402
     AttachCoreRemoteExtraCasesMixin,
 )
@@ -103,7 +106,12 @@ from e2e.pyatspi_smoke import (  # noqa: E402
 from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
 
 
-class AttachCoreAndRemoteLiveTests(AttachCoreRemoteLaunchCasesMixin, AttachCoreRemoteExtraCasesMixin, unittest.TestCase):
+class AttachCoreAndRemoteLiveTests(
+    AttachCoreRemoteCliCasesMixin,
+    AttachCoreRemoteLaunchCasesMixin,
+    AttachCoreRemoteExtraCasesMixin,
+    unittest.TestCase,
+):
     """Live pyatspi GUI tests for Attach PID, core dump, sidecar dir, remote
     configs, Intel MPI, and Build jump.
     """
@@ -525,8 +533,11 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteLaunchCasesMixin, AttachCoreR
                     timeout=6.0,
                 )
                 try:
-                    add_btn = find_first(dlg, role="button", name="Add", max_depth=10)
-                    self.assertIsNotNone(add_btn, "LaunchConfigDialog missing Add button")
+                    add_btn = (
+                        find_first(dlg, role="button", name="Add configuration", max_depth=10)
+                        or find_first(dlg, role="button", name="Add", max_depth=10)
+                    )
+                    self.assertIsNotNone(add_btn, "LaunchConfigDialog missing Add configuration button")
                     invoke_action(add_btn)
                     time.sleep(0.25)
 
@@ -553,8 +564,10 @@ class AttachCoreAndRemoteLiveTests(AttachCoreRemoteLaunchCasesMixin, AttachCoreR
                     if sidecar_chk is not None and is_enabled(sidecar_chk) and not is_checked(sidecar_chk):
                         invoke_action(sidecar_chk)
 
-                    ok_btn = find_first(dlg, role="button", name="OK", max_depth=8) or find_first(
-                        dlg, role="button", name="Save", max_depth=8
+                    ok_btn = (
+                        find_first(dlg, role="button", name="Save and close Run and Debug Configurations", max_depth=10)
+                        or find_first(dlg, role="button", name="OK", max_depth=10)
+                        or find_first(dlg, role="button", name="Save", max_depth=10)
                     )
                     self.assertIsNotNone(ok_btn, "LaunchConfigDialog missing OK/Save button")
                     invoke_action(ok_btn)

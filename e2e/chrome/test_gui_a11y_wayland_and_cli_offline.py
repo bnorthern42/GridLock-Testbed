@@ -21,9 +21,11 @@ from e2e.chrome.test_gui_a11y_wayland_and_cli import (  # noqa: E402
     DEFAULT_MAX_UNNAMED_NODES,
     PACKAGED_ARTIFACT_ENV_VARS,
     audit_unnamed_interactive_nodes,
+    binary_has_host_lua,
     check_cli_matrix_result,
     check_verify_plugin_rejection,
     resolve_packaged_artifact_env,
+    verify_perf_log_csv,
     verify_png_magic,
 )
 
@@ -116,6 +118,27 @@ class A11yWaylandAndCliOfflineTests(unittest.TestCase):
             )
             self.assertFalse(check_verify_plugin_rejection(0, "ok", "")["ok"])
             self.assertFalse(check_verify_plugin_rejection(-11, "", "")["ok"])
+
+            perf_csv = root / "perf.csv"
+            perf_csv.write_text("timestamp_ms,frame_ms,paint_ms,backend\n100,4.2,1.1,xcb\n", encoding="utf-8")
+            self.assertTrue(verify_perf_log_csv(perf_csv)[0])
+            bad_csv = root / "bad_perf.csv"
+            bad_csv.write_text("col1,col2\n1,2\n", encoding="utf-8")
+            self.assertFalse(verify_perf_log_csv(bad_csv)[0])
+            self.assertFalse(verify_perf_log_csv(root / "missing.csv")[0])
+
+            self.assertTrue(
+                binary_has_host_lua(
+                    "/nonexistent",
+                    ldd_output="\tlibluajit-5.1.so.2 => /lib64/libluajit-5.1.so.2 (0x1)\n",
+                )
+            )
+            self.assertFalse(
+                binary_has_host_lua(
+                    "/nonexistent",
+                    ldd_output="\tlibluajit-5.1.so.2 => not found\n",
+                )
+            )
 
 
 if __name__ == "__main__":
