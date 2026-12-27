@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (48 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (49 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## Directory Layout (`e2e/` Subpackages)
 
@@ -12,7 +12,7 @@ All suites are organized into category packages (each `.py` module targets `<= 7
 | `e2e/common/` | Shared AT-SPI2 driver (`pyatspi_harness.py`) and offline smoke/harness unit tests |
 | `e2e/chrome/` | Main toolbar, docks, bottom tabs/views, dialogs, multi-resolution/OCR/Terminal, themes, Wayland/HiDPI/a11y/CLI |
 | `e2e/editor/` | Modal/multi-cursor, Tree-sitter polyglot, Explorer CRUD & editor safety, C/C++/polyglot refactoring, Search/Palette, Search Everywhere, LSP/clangd |
-| `e2e/build/` | GNU Make & Autotools, Meson/CMake/single-file builds, Build Profiles, `BuildSystemRegistry` providers (Bazel/Ninja/FPM/Spack/Xmake/GenericScript), unified `Run / Debug Configurations` hub & Execution Targets, expanded `ProjectWizard` & Launch Options popover |
+| `e2e/build/` | GNU Make & Autotools, Meson/CMake/single-file builds, Build Profiles, `BuildSystemRegistry` providers (Bazel/Ninja/FPM/Spack/Xmake/GenericScript), unified `Run / Debug Configurations` hub & Execution Targets, expanded `ProjectWizard` & Launch Options popover, optional compile-time build features (`Capstone`, `libdw`, `Tree-sitter`, host `Lua`, `Plugin Playground`, `hwloc`) |
 | `e2e/debugger/` | Edge cases, HPC OpenMP/MPI execution, polyglot serial/parallel matrices, GDB vs LLDB-DAP parity, HPC tools/patching, ECC, catchpoints/timepoints, attach/core/remote, PMPI diagnostics, pthread/OpenMP locks |
 | `e2e/plugins/` | Plugins/snippets, ABI v2.1/lockfile/Lua sandbox, pure-C99 ABI v2.1 host vtables, ABI v2.2 compat/`plugin_lang_api.h`/trust gate, ABI v2.2 `plugin_ide_api.h` 7-hook probe & `lang_pack_template`, Lua `gl.*` 14-namespace API, workspace trust, MCP server |
 | `e2e/vcs/` | Split Git dock layout/hygiene and mutating Git workflows on disposable repos |
@@ -71,20 +71,20 @@ CI=true python3 -m unittest -v e2e/common/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 48-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 49-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 45-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 49-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/45] Running ..."]
+    B --> C["Emit live progress: [i/49] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 45 Sequential GUI Test Suites"]
+    D --> E["Execute 49 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -93,7 +93,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (45 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (49 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -1038,6 +1038,28 @@ flowchart TD
     B --> W["Worktrees Add... via UI -> Maintenance (Bundle + Archive + Clean Preview -nd + GC + Fsck) -> Notes Add/Show/Remove verified via git notes list"]
     W --> D["GitSetupConfigDialog (Local Config, Init, Clone from bare remote) & GitPatchEmailDialog (format-patch, apply --check, send-email --dry-run)"]
     D --> E["Editor Git Gutter on 2-hunk modified file: Alt+B blame toggle, ]c/[c hunk navigation, Alt+G GitHunkPopover & Revert Hunk verified on disk"]
+```
+
+</details>
+
+<details>
+<summary><strong>49. <code>test_gui_optional_build_features.py</code> - Optional Compile-Time Build Features (Capstone, libdw, Tree-sitter, Host Lua, Playground, hwloc)</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/build/test_gui_optional_build_features_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/build/test_gui_optional_build_features.py
+CI=true GRIDLOCK_OPTIONAL_BIN=../Gridlock/build-cmake/gridlock python3 -m unittest -v e2e/build/test_gui_optional_build_features.py
+```
+
+```mermaid
+flowchart TD
+    B["Resolve binary: GRIDLOCK_OPTIONAL_BIN -> GRIDLOCK_CMAKE_BIN -> GRIDLOCK_BIN"] --> A["test_01: Open Help -> About GridLock + run ldd -> merge feature matrix & assert badge consistency"]
+    A --> C["test_02 (GRIDLOCK_HAS_CAPSTONE): Compile temp C binary -> verify Disassembly view parity vs objdump -d (or explicit SKIP)"]
+    C --> D["test_03 (GRIDLOCK_HAS_LIBDW): Pause on OptionalDwarfProbe -> open StructLayoutDialog -> assert sizeof=24, padding=8, packed=16 & field rows (or explicit SKIP)"]
+    D --> T["test_04 (GRIDLOCK_HAS_TREESITTER): Assert Tree-sitter badge & external grammar readiness (or explicit SKIP)"]
+    T --> L["test_05 (GRIDLOCK_HAS_LUA): Probe all 9 gridlock.* symbols in temp init.lua + optional libgridlock_lua.so coexistence + Reload init.lua + Open / Create init.lua... (or explicit SKIP)"]
+    L --> P["test_06 (GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND): Verify PLAYGROUND explorer mode & live controls (or explicit SKIP)"]
+    P --> H["test_07 (GRIDLOCK_HAS_HWLOC): Verify OpenMP Inspector CPU & NUMA topology display (or explicit SKIP)"]
 ```
 
 </details>

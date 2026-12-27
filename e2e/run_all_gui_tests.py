@@ -85,6 +85,10 @@ EXHAUSTIVE_GUI_SUITES: tuple[tuple[str, str], ...] = (
     ("test_gui_polyglot_build_providers", "e2e/build/test_gui_polyglot_build_providers.py"),
     ("test_gui_run_debug_hub", "e2e/build/test_gui_run_debug_hub.py"),
     ("test_gui_git_advanced", "e2e/vcs/test_gui_git_advanced.py"),
+    (
+        "test_gui_optional_build_features",
+        "e2e/build/test_gui_optional_build_features.py",
+    ),
 )
 
 
