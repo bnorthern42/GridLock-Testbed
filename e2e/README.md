@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (42 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (43 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## Directory Layout (`e2e/` Subpackages)
 
@@ -14,7 +14,7 @@ All suites are organized into category packages (each `.py` module targets `<= 7
 | `e2e/editor/` | Modal/multi-cursor, Tree-sitter polyglot, Explorer CRUD & editor safety, C/C++/polyglot refactoring, Search/Palette, Search Everywhere, LSP/clangd |
 | `e2e/build/` | GNU Make & Autotools, Meson/CMake/single-file builds, Build Profiles, ProjectWizard & Launch Options popover |
 | `e2e/debugger/` | Edge cases, HPC OpenMP/MPI execution, polyglot serial/parallel matrices, GDB vs LLDB-DAP parity, HPC tools/patching, ECC, catchpoints/timepoints, attach/core/remote, PMPI diagnostics, pthread/OpenMP locks |
-| `e2e/plugins/` | Plugins/snippets, ABI v2.1/lockfile/Lua sandbox, pure-C99 ABI v2.1 host vtables, Lua `gl.*` 14-namespace API, workspace trust, MCP server |
+| `e2e/plugins/` | Plugins/snippets, ABI v2.1/lockfile/Lua sandbox, pure-C99 ABI v2.1 host vtables, ABI v2.2 compat/`plugin_lang_api.h`/trust gate, Lua `gl.*` 14-namespace API, workspace trust, MCP server |
 | `e2e/vcs/` | Split Git dock layout/hygiene and mutating Git workflows on disposable repos |
 | `e2e/profiler/` | Caliper flamegraph/timeline/compare reports, Docs/Tutorials/Theme Importer |
 | `e2e/config/` | Config autoreload, sessions/resilience, XDG isolation & cache pruning, headless CLI `--batch` SARIF/JUnit/JSON suite |
@@ -71,20 +71,20 @@ CI=true python3 -m unittest -v e2e/common/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 42-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 43-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 42-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 43-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/42] Running ..."]
+    B --> C["Emit live progress: [i/43] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 42 Sequential GUI Test Suites"]
+    D --> E["Execute 43 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -93,7 +93,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (42 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (43 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -927,6 +927,25 @@ flowchart TD
     G --> M["Move Definition to Source (.hpp -> .cpp) -> 2-file RefactorPreviewDialog Cancel -> Apply + Save All -> g++ compile + C++ // Toggle Comment"]
     M --> P["Polyglot fixtures (Fortran .f90, NASM .nasm, x86_64/AArch64 .s, Odin .odin, Rust .rs, Zig .zig) -> verify 5 C++ Refactor actions disabled safely & toolchain syntax checks"]
     P --> C["Edit -> Toggle Comment roundtrip across C/C++ (//), Fortran (!), NASM (;), Odin/Rust/Zig (//), and x86_64/AArch64 GAS ASM (# / //)"]
+```
+
+</details>
+
+<details>
+<summary><strong>43. <code>test_gui_plugin_abi_v22.py</code> - ABI v2.1->v2.2 Compatibility, <code>plugin_lang_api.h</code> Hooks, Pre-<code>dlclose</code> Safe Unload &amp; Untrusted Workspace Gate</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/plugins/test_gui_plugin_abi_v22_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/plugins/test_gui_plugin_abi_v22.py
+```
+
+```mermaid
+flowchart TD
+    C["Compile pure-C99 (-std=c99 -Werror) v2.1, v1.0, struct_size=16, v2.2 .foo & untrusted sentinel .so"] --> V["--verify-plugin CLI & GUI: v2.1 loads on 0x00020002 host; v1.0 & undersized struct_size rejected"]
+    V --> U["Unload v2.2 .foo provider via Preferences -> Hot-Reload: assert destroy_user_data + shutdown, cleared outline & crash-free post-unload edit"]
+    U --> L["Open demo.foo & demo_cpp_only.foo: verify semantic spans across dark/light/solarized_dark, nested cpp TreeSitterLexer injection, folds & @ outline click-to-jump (line 12)"]
+    L --> M["Verify malformed/out-of-bounds spans & 4 cyclic/past-EOF outline entries dropped cleanly"]
+    M --> T["Untrusted workspace: assert pre-dlopen block (0 sentinel, 0 providers) + workspace plugins.toml sync refused until trusted"]
 ```
 
 </details>
