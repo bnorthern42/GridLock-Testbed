@@ -11,7 +11,7 @@ import sys
 import time
 import tomllib
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -472,3 +472,107 @@ def _close_gridlock_cleanly(
         interval=0.1,
         description="clean GridLock exit via File -> Exit",
     )
+
+
+def discover_intel_mpi_target(
+    repo_root: str | Path,
+    *,
+    env: Mapping[str, str] | None = None,
+    which_fn: Callable[[str], str | None] | None = None,
+) -> tuple[Path | None, str | None, str]:
+    """Locate an Intel MPI matrix binary and Intel MPI Hydra launcher.
+
+    Args:
+        repo_root: Repository root containing ``build/matrix/``.
+        env: Optional environment mapping (defaults to ``os.environ``).
+        which_fn: Optional ``shutil.which`` override for offline testing.
+
+    Returns:
+        Tuple ``(binary_path, launcher_path, skip_reason)``. When both binary
+        and launcher are present, ``skip_reason`` is empty.
+    """
+    root = Path(repo_root).resolve()
+    matrix_root = root / "build" / "matrix"
+    available = (
+        sorted(p.name for p in matrix_root.iterdir() if p.is_dir())
+        if matrix_root.is_dir()
+        else []
+    )
+    intel_bin: Path | None = None
+    for dname in available:
+        if "intel" not in dname.lower() and "impi" not in dname.lower():
+            continue
+        dpath = matrix_root / dname
+        for entry in sorted(dpath.iterdir()):
+            if entry.is_file() and os.access(entry, os.X_OK) and entry.suffix == "":
+                intel_bin = entry.resolve()
+                break
+        if intel_bin is not None:
+            break
+
+    if intel_bin is None:
+        return (
+            None,
+            None,
+            f"Intel MPI matrix binary not built under build/matrix/intel-mpi (present: {available})",
+        )
+
+    environ = env if env is not None else os.environ
+    resolver = which_fn if which_fn is not None else shutil.which
+    launcher: str | None = None
+    env_launcher = environ.get("INTEL_MPIRUN", "").strip()
+    if env_launcher and Path(env_launcher).is_file() and os.access(env_launcher, os.X_OK):
+        launcher = str(Path(env_launcher).resolve())
+    else:
+        for cand in ("mpiexec.hydra", "mpiicx", "mpiicc"):
+            hit = resolver(cand)
+            if hit:
+                launcher = hit
+                break
+    if launcher is None:
+        oneapi_hydra = Path("/opt/intel/oneapi/mpi/latest/bin/mpiexec.hydra")
+        if which_fn is None and oneapi_hydra.is_file() and os.access(oneapi_hydra, os.X_OK):
+            launcher = str(oneapi_hydra)
+
+    if launcher is None:
+        return (
+            intel_bin,
+            None,
+            "Intel MPI toolchain (mpiexec.hydra / mpiicx / mpiicc) not installed",
+        )
+    return intel_bin, launcher, ""
+
+
+def find_hydra_pmi_proxy_pids(proc_root: Path = Path("/proc")) -> set[int]:
+    """Return live non-zombie PIDs for ``hydra_pmi_proxy`` from ``proc_root``."""
+    found: set[int] = set()
+    if not proc_root.is_dir():
+        return found
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat_txt = (entry / "stat").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        lparen = stat_txt.find("(")
+        rparen = stat_txt.rfind(")")
+        if lparen < 0 or rparen <= lparen:
+            continue
+        comm = stat_txt[lparen + 1 : rparen]
+        rest = stat_txt[rparen + 2 :].split()
+        state = rest[0] if rest else ""
+        if comm == "hydra_pmi_proxy" and state != "Z":
+            found.add(int(entry.name))
+    return found
+
+
+def find_stale_psm3_shm_entries(shm_dir: Path = Path("/dev/shm")) -> set[str]:
+    """Return all ``psm3_shm.*`` entry names currently present under ``shm_dir``."""
+    if not shm_dir.is_dir():
+        return set()
+    return {
+        entry.name
+        for entry in shm_dir.iterdir()
+        if entry.name.startswith("psm3_shm.")
+    }

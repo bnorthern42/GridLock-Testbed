@@ -36,17 +36,21 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _snapshot_child_pids,
     detect_child_orphans,
 )
-from e2e.debugger.attach_core_remote_helpers import (  # noqa: E402
+from e2e.debugger.attach_core_remote_helpers import (  # noqa: E402, F401
     _close_gridlock_cleanly,
     _find_table_by_header_local,
     _is_showing,
     _select_bottom_build_tab,
+    discover_intel_mpi_target,
+    find_hydra_pmi_proxy_pids,
+    find_stale_psm3_shm_entries,
     format_attach_remote_report,
     parse_build_error_line,
     verify_launch_config_toml,
     write_broken_c_fixture,
 )
 from e2e.debugger.test_gui_backend_and_matrix import (  # noqa: E402
+    _call_stack_non_empty,
     find_descendant_process_comms,
     write_backend_config,
 )
@@ -69,33 +73,92 @@ class AttachCoreRemoteLaunchCasesMixin:
     """
 
     def test_04_intel_mpi_runtime_cleanup_or_skip(self) -> None:
-        """Check for Intel MPI matrix binary; verify zero leftover hydra/shm
-        entries or SKIP clearly if absent.
+        """Launch and stop a real Intel MPI session in GridLock, asserting zero
+        leftover hydra_pmi_proxy processes and zero stale /dev/shm/psm3_shm.*
+        segments (or explicit skipTest when Intel MPI is absent).
         """
-        matrix_root = REPO_ROOT / "build" / "matrix"
-        available = sorted(p.name for p in matrix_root.iterdir() if p.is_dir()) if matrix_root.is_dir() else []
-        intel_dirs = [d for d in available if "intel" in d.lower() or "impi" in d.lower()]
-        if not intel_dirs:
+        intel_bin, launcher, skip_reason = discover_intel_mpi_target(REPO_ROOT)
+        if intel_bin is None or launcher is None:
             rows = [
                 {
                     "check": "intel_mpi_runtime_cleanup",
-                    "details": f"no intel-mpi matrix binary built (present: {', '.join(available) or 'none'})",
+                    "details": skip_reason,
                     "status": "SKIP",
                 }
             ]
             print("\n" + format_attach_remote_report(rows))
-            self.skipTest(f"Intel MPI matrix binary not built under build/matrix/ (present: {available})")
+            self.skipTest(skip_reason)
 
-        # If Intel MPI is built on a host, verify no stale hydra processes
-        # remain after smoke check
-        before_hydra = subprocess.run(
-            ["pgrep", "-f", "hydra_pmi_proxy"],
-            capture_output=True,
-            text=True,
-            shell=False,
-            check=False,
-        ).stdout.splitlines()
-        self.assertEqual(before_hydra, [], f"Pre-existing hydra processes found: {before_hydra}")
+        before_pids = _snapshot_child_pids()
+        before_hydra = find_hydra_pmi_proxy_pids()
+        before_shm = find_stale_psm3_shm_entries()
+
+        with tempfile.TemporaryDirectory(prefix="gl_intel_mpi_e2e_") as td:
+            root = Path(td).resolve()
+            ws_dir = root / "ws"
+            cfg_dir = root / "cfg"
+            ws_dir.mkdir(parents=True, exist_ok=True)
+            cfg_dir.mkdir(parents=True, exist_ok=True)
+            staged_bin = ws_dir / intel_bin.name
+            shutil.copy2(intel_bin, staged_bin)
+            write_trust_config(cfg_dir, trusted_workspaces=[ws_dir])
+
+            with GridLockSession(
+                gridlock_bin=self.gridlock_bin,
+                workspace=ws_dir,
+                target=staged_bin,
+                extra_args=["--ranks", "2", "--config-dir", str(cfg_dir)],
+                timeout=18.0,
+            ) as session:
+                try:
+                    _assert_frame_responsive(session.frame)
+                    tb = find_first(session.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                    self.assertIsNotNone(tb, "Main Toolbar missing for Intel MPI session")
+                    bp_panel = find_first(session.frame, role="panel", name="Breakpoints", max_depth=3)
+                    bp_edit = find_first(bp_panel, role="text", name="Function breakpoint symbol", max_depth=6)
+                    bp_add = find_first(bp_panel, role="button", name="+ Add", max_depth=6)
+                    self.assertIsNotNone(bp_edit, "Breakpoints symbol input missing")
+                    self.assertIsNotNone(bp_add, "Breakpoints + Add button missing")
+                    set_text(bp_edit, "main")
+                    invoke_action(bp_add, "Press")
+
+                    run_btn = find_first(tb, role="button", name="Run", max_depth=2)
+                    step_over = find_first(tb, role="button", name="Step Over", max_depth=2)
+                    self.assertIsNotNone(run_btn, "Main Toolbar Run button missing")
+                    self.assertIsNotNone(step_over, "Main Toolbar Step Over button missing")
+                    invoke_action(run_btn)
+                    wait_for(
+                        lambda: is_enabled(step_over) and _call_stack_non_empty(session.frame),
+                        timeout=18.0,
+                        interval=0.2,
+                        description="Intel MPI 2-rank session paused at main",
+                    )
+                finally:
+                    _stop_session_if_active(session.frame)
+                    _close_gridlock_cleanly(session)
+
+        deadline = time.monotonic() + 3.0
+        leftover_hydra: set[int] = set()
+        leftover_shm: set[str] = set()
+        while True:
+            leftover_hydra = find_hydra_pmi_proxy_pids() - before_hydra
+            leftover_shm = find_stale_psm3_shm_entries() - before_shm
+            if (not leftover_hydra and not leftover_shm) or time.monotonic() >= deadline:
+                break
+            time.sleep(0.15)
+
+        leaked_children = detect_child_orphans(before_pids, _snapshot_child_pids())
+        self.assertEqual(leftover_hydra, set(), f"Leftover hydra_pmi_proxy PIDs: {sorted(leftover_hydra)}")
+        self.assertEqual(leftover_shm, set(), f"Stale /dev/shm/psm3_shm.* entries: {sorted(leftover_shm)}")
+        self.assertEqual(leaked_children, [], f"Leaked child processes after Intel MPI stop: {leaked_children}")
+        rows = [
+            {
+                "check": "intel_mpi_runtime_cleanup",
+                "details": f"launched & stopped {intel_bin.name} via {Path(launcher).name}; hydra=0 psm3_shm=0",
+                "status": "PASS",
+            }
+        ]
+        print("\n" + format_attach_remote_report(rows))
 
     def test_05_build_output_error_click_to_jump(self) -> None:
         """Trigger compile error on disposable CMake workspace, click Build Output
@@ -366,11 +429,15 @@ class AttachCoreRemoteLaunchCasesMixin:
                     ) or edits[1]
                     set_text(target_edit, str(probe_bin))
 
-                    # Click "Paste KEY=VALUE..." to enter
-                    # E2E_ENV_VAR=hello_world via EnvVarsEditorWidget
-                    paste_btn = find_first(dlg, role="button", name="Paste KEY=VALUE...", max_depth=14)
-                    self.assertIsNotNone(paste_btn, "LaunchConfigDialog missing 'Paste KEY=VALUE...' button")
-                    paste_helper = _click_button_async(session.pid, "Paste KEY=VALUE...")
+                    # Click "Paste KEY=VALUE..." (accessible name "Paste
+                    # Environment Variables") via EnvVarsEditorWidget
+                    paste_btn = (
+                        find_first(dlg, role="button", name="Paste Environment Variables", max_depth=18)
+                        or find_first(dlg, role="button", name="Paste KEY=VALUE...", max_depth=18)
+                    )
+                    self.assertIsNotNone(paste_btn, "LaunchConfigDialog missing Paste Environment Variables button")
+                    paste_btn_name = _safe_node_name(paste_btn) or "Paste Environment Variables"
+                    paste_helper = _click_button_async(session.pid, paste_btn_name)
                     try:
                         paste_dlg = wait_for(
                             lambda: next(
@@ -407,8 +474,10 @@ class AttachCoreRemoteLaunchCasesMixin:
                     finally:
                         _finish_helper(paste_helper)
 
-                    ok_btn = find_first(dlg, role="button", name="OK", max_depth=8) or find_first(
-                        dlg, role="button", name="Save", max_depth=8
+                    ok_btn = (
+                        find_first(dlg, role="button", name="Save and close Run and Debug Configurations", max_depth=10)
+                        or find_first(dlg, role="button", name="OK", max_depth=10)
+                        or find_first(dlg, role="button", name="Save", max_depth=10)
                     )
                     self.assertIsNotNone(ok_btn, "LaunchConfigDialog missing OK button")
                     invoke_action(ok_btn, "Press")

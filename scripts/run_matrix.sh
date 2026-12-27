@@ -6,6 +6,17 @@
 #
 # Usage:
 #   ./scripts/run_matrix.sh [--dry-run] [--profile <name>] [--timeout <sec>] [--gridlock <path>]
+#
+# Profiles (optional toolchains SKIP cleanly when absent):
+#   MPI Attach:  ompi5-pmix, ompi4-mpir, mpich-hydra, intel-mpi
+#   Transport:   ompi-ucx-local, ompi-ofi-local, mpich-ofi-local, mpich-ucx-local
+#   OpenMP:      omp-libgomp, omp-libomp, omp-libiomp
+#
+# Optional toolchain overrides (environment variables):
+#   OMPI4_MPICC / OMPI4_MPIRUN   Open MPI 4.x compiler/launcher
+#   MPICH_MPICC / MPICH_MPIRUN   MPICH compiler/launcher (auto-probes /usr/lib64/mpich/bin)
+#   INTEL_MPICC / INTEL_MPIRUN   Intel oneAPI MPI mpiicx/mpiicc + mpiexec.hydra
+#   INTEL_ICX                    Intel oneAPI icx compiler for omp-libiomp
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -47,7 +58,7 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         -h|--help)
-            sed -n '2,9p' "$0"
+            sed -n '2,20p' "$0"
             exit 0
             ;;
         *)
@@ -132,7 +143,21 @@ if [[ -z "$MPICH_MPICC_BIN" ]]; then
     if command -v mpicc.mpich >/dev/null 2>&1; then
         MPICH_MPICC_BIN="$(command -v mpicc.mpich)"
         MPICH_MPIRUN_BIN="$(command -v mpiexec.mpich 2>/dev/null || command -v mpirun.mpich 2>/dev/null || true)"
-    elif command -v mpicc >/dev/null 2>&1 && [[ -z "$OMPI_MAJOR" ]]; then
+    else
+        for mpich_dir in /usr/lib64/mpich/bin /usr/lib/mpich/bin \
+            /usr/lib/x86_64-linux-gnu/mpich/bin /usr/lib/aarch64-linux-gnu/mpich/bin; do
+            if [[ -x "${mpich_dir}/mpicc" ]]; then
+                MPICH_MPICC_BIN="${mpich_dir}/mpicc"
+                if [[ -x "${mpich_dir}/mpiexec.hydra" ]]; then
+                    MPICH_MPIRUN_BIN="${mpich_dir}/mpiexec.hydra"
+                elif [[ -x "${mpich_dir}/mpirun" ]]; then
+                    MPICH_MPIRUN_BIN="${mpich_dir}/mpirun"
+                fi
+                break
+            fi
+        done
+    fi
+    if [[ -z "$MPICH_MPICC_BIN" ]] && command -v mpicc >/dev/null 2>&1 && [[ -z "$OMPI_MAJOR" ]]; then
         if mpirun --version 2>&1 | grep -qi "HYDRA"; then
             MPICH_MPICC_BIN="$(command -v mpicc)"
             MPICH_MPIRUN_BIN="$(command -v mpirun)"
@@ -140,14 +165,30 @@ if [[ -z "$MPICH_MPICC_BIN" ]]; then
     fi
 fi
 
-INTEL_MPICC_BIN=""
-INTEL_MPIRUN_BIN=""
-if command -v mpiicx >/dev/null 2>&1; then
-    INTEL_MPICC_BIN="$(command -v mpiicx)"
-    INTEL_MPIRUN_BIN="$(command -v mpiexec.hydra 2>/dev/null || command -v mpirun 2>/dev/null || true)"
-elif command -v mpiicc >/dev/null 2>&1; then
-    INTEL_MPICC_BIN="$(command -v mpiicc)"
-    INTEL_MPIRUN_BIN="$(command -v mpiexec.hydra 2>/dev/null || command -v mpirun 2>/dev/null || true)"
+INTEL_MPICC_BIN="${INTEL_MPICC:-}"
+INTEL_MPIRUN_BIN="${INTEL_MPIRUN:-}"
+if [[ -z "$INTEL_MPICC_BIN" ]]; then
+    if command -v mpiicx >/dev/null 2>&1; then
+        INTEL_MPICC_BIN="$(command -v mpiicx)"
+    elif command -v mpiicc >/dev/null 2>&1; then
+        INTEL_MPICC_BIN="$(command -v mpiicc)"
+    elif [[ -x /opt/intel/oneapi/mpi/latest/bin/mpiicx ]]; then
+        INTEL_MPICC_BIN="/opt/intel/oneapi/mpi/latest/bin/mpiicx"
+    elif [[ -x /opt/intel/oneapi/mpi/latest/bin/mpiicc ]]; then
+        INTEL_MPICC_BIN="/opt/intel/oneapi/mpi/latest/bin/mpiicc"
+    fi
+fi
+if [[ -n "$INTEL_MPICC_BIN" && -z "$INTEL_MPIRUN_BIN" ]]; then
+    intel_mpi_dir="$(dirname "$INTEL_MPICC_BIN")"
+    if [[ -x "${intel_mpi_dir}/mpiexec.hydra" ]]; then
+        INTEL_MPIRUN_BIN="${intel_mpi_dir}/mpiexec.hydra"
+    elif command -v mpiexec.hydra >/dev/null 2>&1; then
+        INTEL_MPIRUN_BIN="$(command -v mpiexec.hydra)"
+    elif [[ -x "${intel_mpi_dir}/mpirun" ]]; then
+        INTEL_MPIRUN_BIN="${intel_mpi_dir}/mpirun"
+    elif command -v mpirun >/dev/null 2>&1; then
+        INTEL_MPIRUN_BIN="$(command -v mpirun)"
+    fi
 fi
 
 HAS_OMPI_UCX=0
@@ -176,8 +217,16 @@ if command -v clang >/dev/null 2>&1; then
     rm -f "$tmp_omp_probe"
 fi
 
+ICX_BIN="${INTEL_ICX:-}"
 HAS_ICX_OMP=0
-if command -v icx >/dev/null 2>&1; then
+if [[ -z "$ICX_BIN" ]]; then
+    if command -v icx >/dev/null 2>&1; then
+        ICX_BIN="$(command -v icx)"
+    elif [[ -x /opt/intel/oneapi/compiler/latest/bin/icx ]]; then
+        ICX_BIN="/opt/intel/oneapi/compiler/latest/bin/icx"
+    fi
+fi
+if [[ -n "$ICX_BIN" && -x "$ICX_BIN" ]]; then
     HAS_ICX_OMP=1
 fi
 
@@ -290,8 +339,10 @@ run_mpi_profile() {
     rm -f "$out_dir/run.log.raw"
 
     if [[ "$run_rc" -ne 0 ]]; then
-        if [[ "$category" == "Transport" ]] && grep -q "No components were able to be opened in the pml framework" "$out_dir/run.log"; then
-            record_result "$profile" "$category" "SKIP" "transport PML unavailable at runtime on this host"
+        if [[ "$category" == "Transport" ]] && grep -qiE \
+            "No components were able to be opened in the pml framework|unsupported netmod|invalid value for MPIR_CVAR_CH4_NETMOD|FI_PROVIDER|libfabric.*no provider" \
+            "$out_dir/run.log"; then
+            record_result "$profile" "$category" "SKIP" "transport backend unavailable at runtime on this host"
             return
         fi
         record_result "$profile" "$category" "FAIL" "runtime error or timeout (see build/matrix/$profile/run.log)"
@@ -438,7 +489,7 @@ if should_run "omp-libomp"; then
 fi
 
 if should_run "omp-libiomp"; then
-    run_omp_profile "omp-libiomp" "icx" "-fiopenmp" "$HAS_ICX_OMP" "Intel OneAPI icx libiomp runtime"
+    run_omp_profile "omp-libiomp" "${ICX_BIN:-icx}" "-fiopenmp" "$HAS_ICX_OMP" "Intel OneAPI icx libiomp runtime"
 fi
 
 # Print structured summary table

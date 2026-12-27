@@ -18,6 +18,11 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.debugger.attach_core_remote_launch_cases import (  # noqa: E402
+    discover_intel_mpi_target,
+    find_hydra_pmi_proxy_pids,
+    find_stale_psm3_shm_entries,
+)
 from e2e.debugger.test_gui_attach_core_and_remote import (  # noqa: E402
     allocate_ephemeral_loopback_port,
     BROKEN_C_ERROR_LINE,
@@ -221,6 +226,64 @@ class AttachCoreAndRemoteOfflineTests(unittest.TestCase):
             txt = src.read_text(encoding="utf-8")
             self.assertIn("attach_helper_wait_loop", txt)
             self.assertIn("sleep(", txt)
+
+    def test_discover_intel_mpi_target_detects_missing_and_present(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_impi_disc_") as td:
+            root = Path(td)
+            # Missing build/matrix/intel-mpi
+            bin_p, launcher, reason = discover_intel_mpi_target(
+                root, env={}, which_fn=lambda _n: None
+            )
+            self.assertIsNone(bin_p)
+            self.assertIsNone(launcher)
+            self.assertIn("intel-mpi", reason.lower())
+
+            # Present binary, missing launcher/toolchain
+            impi_bin = root / "build" / "matrix" / "intel-mpi" / "mpi_halo"
+            impi_bin.parent.mkdir(parents=True)
+            impi_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            impi_bin.chmod(0o755)
+            bin_p2, launcher2, reason2 = discover_intel_mpi_target(
+                root, env={}, which_fn=lambda _n: None
+            )
+            self.assertEqual(bin_p2, impi_bin.resolve())
+            self.assertIsNone(launcher2)
+            self.assertIn("mpiexec.hydra", reason2.lower())
+
+            # Both binary and launcher present
+            fake_hydra = root / "mpiexec.hydra"
+            fake_hydra.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_hydra.chmod(0o755)
+            bin_p3, launcher3, reason3 = discover_intel_mpi_target(
+                root,
+                env={"INTEL_MPIRUN": str(fake_hydra)},
+                which_fn=lambda _n: None,
+            )
+            self.assertEqual(bin_p3, impi_bin.resolve())
+            self.assertEqual(launcher3, str(fake_hydra.resolve()))
+            self.assertEqual(reason3, "")
+
+    def test_find_hydra_pmi_proxy_pids_and_stale_psm3_shm_entries(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_impi_proc_") as td:
+            root = Path(td)
+            proc_dir = root / "proc"
+            (proc_dir / "101").mkdir(parents=True)
+            (proc_dir / "101" / "stat").write_text("101 (hydra_pmi_proxy) S 1 1 1 0\n", encoding="utf-8")
+            (proc_dir / "102").mkdir(parents=True)
+            (proc_dir / "102" / "stat").write_text("102 (hydra_pmi_proxy) Z 1 1 1 0\n", encoding="utf-8")
+            (proc_dir / "103").mkdir(parents=True)
+            (proc_dir / "103" / "stat").write_text("103 (sleep) S 1 1 1 0\n", encoding="utf-8")
+            self.assertEqual(find_hydra_pmi_proxy_pids(proc_root=proc_dir), {101})
+
+            shm_dir = root / "shm"
+            shm_dir.mkdir(parents=True)
+            (shm_dir / "psm3_shm.0001").write_bytes(b"\x00")
+            (shm_dir / "psm3_shm.0002").write_bytes(b"\x00")
+            (shm_dir / "unrelated_shm").write_bytes(b"\x00")
+            self.assertEqual(
+                find_stale_psm3_shm_entries(shm_dir=shm_dir),
+                {"psm3_shm.0001", "psm3_shm.0002"},
+            )
 
 
 if __name__ == "__main__":

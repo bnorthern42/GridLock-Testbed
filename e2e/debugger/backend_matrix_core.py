@@ -21,18 +21,21 @@ HEX_ADDR_RE = re.compile(r"0x[0-9a-fA-F]+")
 
 EXPECTED_MATRIX_PROFILES: tuple[str, ...] = (
     "ompi5-pmix",
-    "ompi-ofi-local",
-    "ompi-ucx-local",
-    "omp-libgomp",
-    "omp-libomp",
+    "ompi4-mpir",
     "mpich-hydra",
     "intel-mpi",
+    "ompi-ucx-local",
+    "ompi-ofi-local",
+    "mpich-ofi-local",
+    "mpich-ucx-local",
+    "omp-libgomp",
+    "omp-libomp",
     "omp-libiomp",
 )
 
 
 ORPHAN_COMM_NAMES: frozenset[str] = frozenset(
-    {"mpirun", "orted", "prted", "gdb", "lldb-dap", "lldb-vscode"}
+    {"mpirun", "orted", "prted", "hydra_pmi_proxy", "gdb", "lldb-dap", "lldb-vscode"}
 )
 
 
