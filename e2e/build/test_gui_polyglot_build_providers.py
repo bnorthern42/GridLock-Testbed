@@ -93,28 +93,35 @@ def _is_showing(node: Any) -> bool:
 
 
 def _open_rust_odin_zig_dialog(session: GridLockSession) -> tuple[Any, Any]:
-    """Open `Tools -> Rust, Odin & Zig Project...` and return `(dialog, helper)`."""
-    assert session.pid is not None
-    helper = _trigger_menu_subprocess(session.pid, "Tools", "Rust, Odin & Zig Project...")
-    try:
-        dlg = wait_for(
-            lambda: next(
-                (
-                    w
-                    for w in _safe_children(session.app)
-                    if _safe_node_role(w).lower() == "dialog"
-                    and "rust, odin" in _safe_node_name(w).lower()
-                ),
-                None,
+    """Open `Tools -> Build & Project Tools -> Rust, Odin & Zig Project...`,
+    verify it opens the unified `Run / Debug Configurations` hub, switch to its
+    `Build` tab, and return `(dialog, None)`.
+    """
+    _invoke_menu_item(session.frame, "Tools", "Rust, Odin & Zig Project...")
+    dlg = wait_for(
+        lambda: next(
+            (
+                w
+                for w in _safe_children(session.app)
+                if _safe_node_role(w).lower() == "dialog"
+                and "run / debug configurations" in _safe_node_name(w).lower()
             ),
-            timeout=8.0,
+            None,
+        ),
+        timeout=8.0,
+        interval=0.1,
+        description="Unified Run / Debug Configurations dialog opened",
+    )
+    build_tab = find_first(dlg, role="page tab", name="Build", max_depth=10)
+    if build_tab is not None and "selected" not in get_state_names(build_tab):
+        invoke_action(build_tab)
+        wait_for(
+            lambda: "selected" in get_state_names(build_tab),
+            timeout=4.0,
             interval=0.1,
-            description="RustOdinZigDialog opened",
+            description="Build tab selected in Run / Debug Configurations",
         )
-        return dlg, helper
-    except Exception:
-        _finish_helper(helper)
-        raise
+    return dlg, None
 
 
 def _close_dialog_by_button(
@@ -153,7 +160,7 @@ def _close_dialog_by_button(
 def _collect_dialog_label_texts(dlg: Any) -> list[str]:
     """Return non-empty text strings across labels in `dlg`."""
     texts: list[str] = []
-    for lbl in find_all(dlg, role="label", max_depth=12):
+    for lbl in find_all(dlg, role="label", max_depth=18):
         txt = (_read_node_text(lbl) or _safe_node_name(lbl)).strip()
         if txt:
             texts.append(txt)
@@ -236,37 +243,34 @@ class TestGuiPolyglotBuildProvidersLive(unittest.TestCase):
                     timeout=18.0,
                     artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
                 ) as sess:
-                    dlg, helper = _open_rust_odin_zig_dialog(sess)
-                    try:
-                        labels = _collect_dialog_label_texts(dlg)
-                        joined = "\n".join(labels)
-                        self.assertIn(
-                            "Workspace is untrusted.",
-                            joined,
-                            f"Untrusted workspace banner missing in RustOdinZigDialog: {labels}",
-                        )
-                        trust_btn = find_first(
-                            dlg,
-                            role="button",
-                            name="Trust this workspace for Rust, Odin, and Zig builds",
-                            max_depth=10,
-                        )
-                        self.assertIsNotNone(trust_btn, "Trust Workspace button missing in untrusted RustOdinZigDialog")
-                        self.assertTrue(_is_showing(trust_btn), "Trust Workspace button should be visible when untrusted")
-                        odin_tbl = find_first(dlg, role="table", name="Odin collections from ols.json", max_depth=14)
-                        self.assertIsNotNone(odin_tbl, "Odin collections table missing")
-                        self.assertTrue(_is_showing(odin_tbl), "Odin page should be active for untrusted Odin workspace")
-                        tbl_cells = [_safe_node_name(c) for c in find_all(odin_tbl, role="table cell", max_depth=4)]
-                        self.assertIn("core_local", tbl_cells, f"Expected ols.json collection 'core_local': {tbl_cells}")
-                        build_btn = find_first(dlg, role="button", name="Build Odin target", max_depth=12)
-                        self.assertIsNotNone(build_btn, "Build Odin target button missing")
-                        self.assertTrue(_is_showing(build_btn), "Build Odin target button should be visible on Odin page")
-                        self.assertFalse(is_enabled(build_btn), "Odin Build button must be disabled in untrusted workspace")
-                        verify_sentinel_state(odin_u["sentinel"], expect_exists=False)
-                        _close_dialog_by_button(sess, dlg, button_name="Close", title_substr="rust, odin")
-                    finally:
-                        _finish_helper(helper)
-                self._record("RustOdinZigDialog", "untrusted_probe_block", "Odin page active; trust banner shown; sentinel absent; Build disabled")
+                    dlg, _ = _open_rust_odin_zig_dialog(sess)
+                    labels = _collect_dialog_label_texts(dlg)
+                    joined = "\n".join(labels)
+                    self.assertIn(
+                        "Untrusted Workspace:",
+                        joined,
+                        f"Shared Untrusted Workspace banner missing in Run / Debug Configurations: {labels}",
+                    )
+                    trust_btn = find_first(
+                        dlg,
+                        role="button",
+                        name="Trust this workspace for build tools and launch probes",
+                        max_depth=12,
+                    )
+                    self.assertIsNotNone(trust_btn, "Shared Trust Workspace button missing")
+                    self.assertTrue(_is_showing(trust_btn), "Trust Workspace button should be visible when untrusted")
+                    odin_tbl = find_first(dlg, role="table", name="Odin collections from ols.json", max_depth=18)
+                    self.assertIsNotNone(odin_tbl, "Odin collections table missing")
+                    self.assertTrue(_is_showing(odin_tbl), "Odin page should be active for untrusted Odin workspace")
+                    tbl_cells = [_safe_node_name(c) for c in find_all(odin_tbl, role="table cell", max_depth=4)]
+                    self.assertIn("core_local", tbl_cells, f"Expected ols.json collection 'core_local': {tbl_cells}")
+                    build_btn = find_first(dlg, role="button", name="Build Odin target", max_depth=18)
+                    self.assertIsNotNone(build_btn, "Build Odin target button missing")
+                    self.assertTrue(_is_showing(build_btn), "Build Odin target button should be visible on Odin page")
+                    self.assertFalse(is_enabled(build_btn), "Odin Build button must be disabled in untrusted workspace")
+                    verify_sentinel_state(odin_u["sentinel"], expect_exists=False)
+                    _close_dialog_by_button(sess, dlg, button_name="Cancel", title_substr="run / debug configurations")
+                self._record("RunDebugHub", "untrusted_probe_block", "Odin panel active; trust banner shown; sentinel absent; Build disabled")
 
                 # 2. Trusted Cargo workspace: static Cargo.toml detection + buttons enabled.
                 with GridLockSession(
@@ -276,18 +280,15 @@ class TestGuiPolyglotBuildProvidersLive(unittest.TestCase):
                     timeout=18.0,
                     artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
                 ) as sess:
-                    dlg, helper = _open_rust_odin_zig_dialog(sess)
-                    try:
-                        joined = "\n".join(_collect_dialog_label_texts(dlg))
-                        self.assertIn("Package: demo_rust_pkg", joined, f"Cargo package name missing in manifest summary: {joined}")
-                        rust_build = find_first(dlg, role="button", name="Build Rust project", max_depth=12)
-                        self.assertIsNotNone(rust_build)
-                        self.assertTrue(_is_showing(rust_build), "Rust page should be active for Cargo workspace")
-                        self.assertTrue(is_enabled(rust_build), "Rust Build button should be enabled in trusted workspace")
-                        _close_dialog_by_button(sess, dlg, button_name="Close", title_substr="rust, odin")
-                    finally:
-                        _finish_helper(helper)
-                self._record("RustOdinZigDialog", "cargo_detection", "Cargo page active + demo_rust_pkg summary + Build enabled")
+                    dlg, _ = _open_rust_odin_zig_dialog(sess)
+                    joined = "\n".join(_collect_dialog_label_texts(dlg))
+                    self.assertIn("Package: demo_rust_pkg", joined, f"Cargo package name missing in manifest summary: {joined}")
+                    rust_build = find_first(dlg, role="button", name="Build Rust project", max_depth=18)
+                    self.assertIsNotNone(rust_build)
+                    self.assertTrue(_is_showing(rust_build), "Rust page should be active for Cargo workspace")
+                    self.assertTrue(is_enabled(rust_build), "Rust Build button should be enabled in trusted workspace")
+                    _close_dialog_by_button(sess, dlg, button_name="Cancel", title_substr="run / debug configurations")
+                self._record("RunDebugHub", "cargo_detection", "Cargo panel active + demo_rust_pkg summary + Build enabled")
 
                 # 3. Trusted Odin workspace: detection + ols.json + persist settings.toml.
                 with GridLockSession(
@@ -297,43 +298,38 @@ class TestGuiPolyglotBuildProvidersLive(unittest.TestCase):
                     timeout=18.0,
                     artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
                 ) as sess:
-                    dlg, helper = _open_rust_odin_zig_dialog(sess)
-                    try:
-                        odin_tbl = find_first(dlg, role="table", name="Odin collections from ols.json", max_depth=14)
-                        self.assertIsNotNone(odin_tbl)
-                        self.assertTrue(_is_showing(odin_tbl), "Odin page should be active in trusted workspace")
-                        odin_build = find_first(dlg, role="button", name="Build Odin target", max_depth=12)
-                        self.assertIsNotNone(odin_build)
-                        self.assertTrue(is_enabled(odin_build), "Odin Build button should be enabled in trusted workspace")
-                        vet_chk = find_first(dlg, role="check box", name="Enable Odin vet checks", max_depth=12)
-                        self.assertIsNotNone(vet_chk, "Odin -vet checkbox missing")
-                        if not is_checked(vet_chk):
-                            invoke_action(vet_chk)
-                            wait_for(
-                                lambda: is_checked(vet_chk),
-                                timeout=3.0,
-                                interval=0.1,
-                                description="Odin -vet checkbox checked",
-                            )
-                        save_btn = find_first(
-                            dlg,
-                            role="button",
-                            name="Save polyglot build settings to workspace",
-                            max_depth=10,
-                        )
-                        self.assertIsNotNone(save_btn, "Save Settings button missing")
-                        invoke_action(save_btn)
+                    dlg, _ = _open_rust_odin_zig_dialog(sess)
+                    odin_tbl = find_first(dlg, role="table", name="Odin collections from ols.json", max_depth=18)
+                    self.assertIsNotNone(odin_tbl)
+                    self.assertTrue(_is_showing(odin_tbl), "Odin page should be active in trusted workspace")
+                    odin_build = find_first(dlg, role="button", name="Build Odin target", max_depth=18)
+                    self.assertIsNotNone(odin_build)
+                    self.assertTrue(is_enabled(odin_build), "Odin Build button should be enabled in trusted workspace")
+                    vet_chk = find_first(dlg, role="check box", name="Enable Odin vet checks", max_depth=18)
+                    self.assertIsNotNone(vet_chk, "Odin -vet checkbox missing")
+                    if not is_checked(vet_chk):
+                        invoke_action(vet_chk)
                         wait_for(
-                            lambda: (ws_odin / ".gridlock" / "settings.toml").is_file(),
-                            timeout=4.0,
+                            lambda: is_checked(vet_chk),
+                            timeout=3.0,
                             interval=0.1,
-                            description="Odin .gridlock/settings.toml saved",
+                            description="Odin -vet checkbox checked",
                         )
-                        verify_odin_settings_toml(ws_odin, expected_vet=True, expected_opt="none")
-                        _close_dialog_by_button(sess, dlg, button_name="Close", title_substr="rust, odin")
-                    finally:
-                        _finish_helper(helper)
-                self._record("RustOdinZigDialog", "odin_detect_and_persist", "Odin page active + settings.toml persisted odin_vet=true")
+                    save_btn = (
+                        find_first(dlg, role="button", name="Apply launch configuration changes", max_depth=10)
+                        or find_first(dlg, role="button", name="Apply", max_depth=10)
+                    )
+                    self.assertIsNotNone(save_btn, "Apply button missing")
+                    invoke_action(save_btn)
+                    wait_for(
+                        lambda: (ws_odin / ".gridlock" / "settings.toml").is_file(),
+                        timeout=4.0,
+                        interval=0.1,
+                        description="Odin .gridlock/settings.toml saved",
+                    )
+                    verify_odin_settings_toml(ws_odin, expected_vet=True, expected_opt="none")
+                    _close_dialog_by_button(sess, dlg, button_name="Cancel", title_substr="run / debug configurations")
+                self._record("RunDebugHub", "odin_detect_and_persist", "Odin panel active + settings.toml persisted odin_vet=true")
 
                 # 4. Trusted Zig workspace: build.zig + build.zig.zon detection.
                 with GridLockSession(
@@ -343,18 +339,15 @@ class TestGuiPolyglotBuildProvidersLive(unittest.TestCase):
                     timeout=18.0,
                     artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
                 ) as sess:
-                    dlg, helper = _open_rust_odin_zig_dialog(sess)
-                    try:
-                        joined = "\n".join(_collect_dialog_label_texts(dlg))
-                        self.assertIn("Package: demo_zig_pkg", joined, f"Zig build.zig.zon summary missing demo_zig_pkg: {joined}")
-                        zig_build = find_first(dlg, role="button", name="Build Zig project", max_depth=12)
-                        self.assertIsNotNone(zig_build)
-                        self.assertTrue(_is_showing(zig_build), "Zig page should be active for Zig workspace")
-                        self.assertTrue(is_enabled(zig_build), "Zig Build button should be enabled in trusted workspace")
-                        _close_dialog_by_button(sess, dlg, button_name="Close", title_substr="rust, odin")
-                    finally:
-                        _finish_helper(helper)
-                self._record("RustOdinZigDialog", "zig_detection", "Zig page active + demo_zig_pkg build.zig.zon + Build enabled")
+                    dlg, _ = _open_rust_odin_zig_dialog(sess)
+                    joined = "\n".join(_collect_dialog_label_texts(dlg))
+                    self.assertIn("Package: demo_zig_pkg", joined, f"Zig build.zig.zon summary missing demo_zig_pkg: {joined}")
+                    zig_build = find_first(dlg, role="button", name="Build Zig project", max_depth=18)
+                    self.assertIsNotNone(zig_build)
+                    self.assertTrue(_is_showing(zig_build), "Zig page should be active for Zig workspace")
+                    self.assertTrue(is_enabled(zig_build), "Zig Build button should be enabled in trusted workspace")
+                    _close_dialog_by_button(sess, dlg, button_name="Cancel", title_substr="run / debug configurations")
+                self._record("RunDebugHub", "zig_detection", "Zig panel active + demo_zig_pkg build.zig.zon + Build enabled")
         finally:
             _assert_zero_orphan_pids(before_pids, "test_01_rust_odin_zig_dialog")
 

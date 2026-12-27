@@ -139,7 +139,7 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
 
                     # Static Makefile parser must still populate targets safely
                     # without running make.
-                    targets_tbl = find_first(dlg, role="table", name="Discovered Make targets table", max_depth=10)
+                    targets_tbl = find_first(dlg, role="table", name="Discovered Make targets table", max_depth=18)
                     self.assertIsNotNone(targets_tbl, "Discovered Make targets table not found")
                     cells = _collect_table_texts(targets_tbl)
                     for target_name in ("all", "ok_app", "broken_sub", "clean", "Static"):
@@ -151,8 +151,8 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
 
                     # Subprocess action buttons must be disabled while
                     # untrusted.
-                    introspect_btn = find_first(dlg, role="button", name="Introspect Make database", max_depth=10)
-                    build_btn = find_first(dlg, role="button", name="Build selected Make goal", max_depth=10)
+                    introspect_btn = find_first(dlg, role="button", name="Introspect Make database", max_depth=18)
+                    build_btn = find_first(dlg, role="button", name="Build selected Make goal", max_depth=18)
                     self.assertIsNotNone(introspect_btn)
                     self.assertIsNotNone(build_btn)
                     self.assertFalse(is_enabled(introspect_btn), "Introspect (make -rRp -n) must be disabled when untrusted")
@@ -211,7 +211,7 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                         any("untrusted" in lbl.lower() for lbl in labels),
                         f"Untrusted banner should be hidden for trusted workspace, got: {labels}",
                     )
-                    reconf_btn = find_first(dlg, role="button", name="Run autoreconf install", max_depth=10)
+                    reconf_btn = find_first(dlg, role="button", name="Run autoreconf install", max_depth=18)
                     if reconf_btn is not None:
                         self.assertFalse(
                             is_enabled(reconf_btn),
@@ -219,16 +219,19 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                         )
 
                     # 1. Configure jobs=2 and extra_make_vars="V=1" and click
-                    # Save -> verify [make_autotools] persisted!
-                    jobs_spin = find_first(dlg, role="spin button", name="Parallel make jobs", max_depth=10)
-                    vars_edit = find_first(dlg, role="text", name="Make variable overrides", max_depth=10)
+                    # Apply -> verify [make_autotools] persisted!
+                    jobs_spin = find_first(dlg, role="spin button", name="Parallel make jobs", max_depth=18)
+                    vars_edit = find_first(dlg, role="text", name="Make variable overrides", max_depth=18)
                     self.assertIsNotNone(jobs_spin, "Parallel make jobs spin box missing")
                     self.assertIsNotNone(vars_edit, "Make variable overrides text input missing")
                     set_spin_value(jobs_spin, 2)
                     set_text(vars_edit, "V=1")
 
-                    save_btn = find_first(dlg, role="button", name="Save", max_depth=10)
-                    self.assertIsNotNone(save_btn, "Dialog Save button missing")
+                    save_btn = (
+                        find_first(dlg, role="button", name="Apply launch configuration changes", max_depth=10)
+                        or find_first(dlg, role="button", name="Apply", max_depth=10)
+                    )
+                    self.assertIsNotNone(save_btn, "Dialog Apply button missing")
                     invoke_action(save_btn)
                     wait_for(
                         lambda: verify_make_settings_persisted(
@@ -240,12 +243,12 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                     )
 
                     # 2. Run trusted make -rRp -n target introspection.
-                    introspect_btn = find_first(dlg, role="button", name="Introspect Make database", max_depth=10)
+                    introspect_btn = find_first(dlg, role="button", name="Introspect Make database", max_depth=18)
                     self.assertIsNotNone(introspect_btn)
                     self.assertTrue(is_enabled(introspect_btn), "Introspect button must be enabled for trusted workspace")
                     invoke_action(introspect_btn)
 
-                    targets_tbl = find_first(dlg, role="table", name="Discovered Make targets table", max_depth=10)
+                    targets_tbl = find_first(dlg, role="table", name="Discovered Make targets table", max_depth=18)
                     self.assertIsNotNone(targets_tbl)
                     wait_for(
                         lambda: "Introspected" in _collect_table_texts(targets_tbl)
@@ -257,7 +260,7 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
 
                     # 3. Trigger make -w build (default goal 'all' -> $(MAKE)
                     # -C sub broken -> error in sub/broken.c:5).
-                    build_btn = find_first(dlg, role="button", name="Build selected Make goal", max_depth=10)
+                    build_btn = find_first(dlg, role="button", name="Build selected Make goal", max_depth=18)
                     self.assertIsNotNone(build_btn)
                     self.assertTrue(is_enabled(build_btn))
                     invoke_action(build_btn)
@@ -417,17 +420,17 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                         any("untrusted" in lbl.lower() for lbl in labels),
                         f"Untrusted banner should be hidden for trusted Autotools workspace, got: {labels}",
                     )
-                    auto_tab = find_first(dlg, role="page tab", name="Autotools", max_depth=10)
-                    self.assertIsNotNone(auto_tab, "Autotools tab missing in MakeAutotoolsDialog")
+                    auto_tab = find_first(dlg, role="page tab", name="Autotools", max_depth=18)
+                    self.assertIsNotNone(auto_tab, "Autotools tab missing in MakeAutotoolsProviderSettingsWidget")
                     invoke_action(auto_tab)
                     time.sleep(0.2)
 
-                    reconf_btn = find_first(dlg, role="button", name="Run autoreconf install", max_depth=10)
-                    help_btn = find_first(dlg, role="button", name="Load configure help options", max_depth=10)
-                    cfg_btn = find_first(dlg, role="button", name="Run ./configure in selected build directory", max_depth=10)
-                    show_cfg_btn = find_first(dlg, role="button", name="Show config.status recorded configure flags", max_depth=10)
-                    recheck_btn = find_first(dlg, role="button", name="Run config.status recheck", max_depth=10)
-                    cfg_args_edit = find_first(dlg, role="text", name="Extra configure arguments", max_depth=10)
+                    reconf_btn = find_first(dlg, role="button", name="Run autoreconf install", max_depth=18)
+                    help_btn = find_first(dlg, role="button", name="Load configure help options", max_depth=18)
+                    cfg_btn = find_first(dlg, role="button", name="Run ./configure in selected build directory", max_depth=18)
+                    show_cfg_btn = find_first(dlg, role="button", name="Show config.status recorded configure flags", max_depth=18)
+                    recheck_btn = find_first(dlg, role="button", name="Run config.status recheck", max_depth=18)
+                    cfg_args_edit = find_first(dlg, role="text", name="Extra configure arguments", max_depth=18)
                     self.assertIsNotNone(reconf_btn)
                     self.assertIsNotNone(help_btn)
                     self.assertIsNotNone(cfg_btn)
@@ -441,7 +444,10 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                     self.assertFalse(is_enabled(recheck_btn), "config.status recheck must be disabled while Autotools is unconfigured")
 
                     set_text(cfg_args_edit, "--prefix=/tmp/gl_e2e_prefix")
-                    save_btn = find_first(dlg, role="button", name="Save", max_depth=10)
+                    save_btn = (
+                        find_first(dlg, role="button", name="Apply launch configuration changes", max_depth=10)
+                        or find_first(dlg, role="button", name="Apply", max_depth=10)
+                    )
                     self.assertIsNotNone(save_btn)
                     invoke_action(save_btn)
                     wait_for(
@@ -492,12 +498,12 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
             ) as session:
                 dlg = _open_make_autotools_dialog(session)
                 try:
-                    auto_tab = find_first(dlg, role="page tab", name="Autotools", max_depth=10)
+                    auto_tab = find_first(dlg, role="page tab", name="Autotools", max_depth=18)
                     self.assertIsNotNone(auto_tab)
                     invoke_action(auto_tab)
                     time.sleep(0.2)
 
-                    reconf_btn = find_first(dlg, role="button", name="Run autoreconf install", max_depth=10)
+                    reconf_btn = find_first(dlg, role="button", name="Run autoreconf install", max_depth=18)
                     self.assertIsNotNone(reconf_btn)
                     invoke_action(reconf_btn)
                     wait_for(
@@ -507,7 +513,7 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
                         description="autoreconf --install generated configure script",
                     )
 
-                    cfg_btn = find_first(dlg, role="button", name="Run ./configure in selected build directory", max_depth=10)
+                    cfg_btn = find_first(dlg, role="button", name="Run ./configure in selected build directory", max_depth=18)
                     self.assertIsNotNone(cfg_btn)
                     invoke_action(cfg_btn)
                     wait_for(
@@ -561,7 +567,7 @@ class TestGuiMakeAutotoolsLive(unittest.TestCase):
             ) as session:
                 dlg = _open_make_autotools_dialog(session)
                 try:
-                    cdb_btn = find_first(dlg, role="button", name="Generate compile_commands.json for clangd", max_depth=10)
+                    cdb_btn = find_first(dlg, role="button", name="Generate compile_commands.json for clangd", max_depth=18)
                     self.assertIsNotNone(cdb_btn)
                     self.assertTrue(is_enabled(cdb_btn))
                     invoke_action(cdb_btn)

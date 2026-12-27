@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (45 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (47 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## Directory Layout (`e2e/` Subpackages)
 
@@ -12,7 +12,7 @@ All suites are organized into category packages (each `.py` module targets `<= 7
 | `e2e/common/` | Shared AT-SPI2 driver (`pyatspi_harness.py`) and offline smoke/harness unit tests |
 | `e2e/chrome/` | Main toolbar, docks, bottom tabs/views, dialogs, multi-resolution/OCR/Terminal, themes, Wayland/HiDPI/a11y/CLI |
 | `e2e/editor/` | Modal/multi-cursor, Tree-sitter polyglot, Explorer CRUD & editor safety, C/C++/polyglot refactoring, Search/Palette, Search Everywhere, LSP/clangd |
-| `e2e/build/` | GNU Make & Autotools, Meson/CMake/single-file builds, Build Profiles, ProjectWizard & Launch Options popover |
+| `e2e/build/` | GNU Make & Autotools, Meson/CMake/single-file builds, Build Profiles, `BuildSystemRegistry` providers (Bazel/Ninja/FPM/Spack/Xmake/GenericScript), unified `Run / Debug Configurations` hub & Execution Targets, expanded `ProjectWizard` & Launch Options popover |
 | `e2e/debugger/` | Edge cases, HPC OpenMP/MPI execution, polyglot serial/parallel matrices, GDB vs LLDB-DAP parity, HPC tools/patching, ECC, catchpoints/timepoints, attach/core/remote, PMPI diagnostics, pthread/OpenMP locks |
 | `e2e/plugins/` | Plugins/snippets, ABI v2.1/lockfile/Lua sandbox, pure-C99 ABI v2.1 host vtables, ABI v2.2 compat/`plugin_lang_api.h`/trust gate, ABI v2.2 `plugin_ide_api.h` 7-hook probe & `lang_pack_template`, Lua `gl.*` 14-namespace API, workspace trust, MCP server |
 | `e2e/vcs/` | Split Git dock layout/hygiene and mutating Git workflows on disposable repos |
@@ -71,7 +71,7 @@ CI=true python3 -m unittest -v e2e/common/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 45-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 47-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
@@ -982,6 +982,43 @@ flowchart TD
     P --> A["Disposable NASM & GAS (x86-64, AArch64, ARM32) fixtures -> verify outline/breadcrumb/fold + Inline Equate Cancel/Apply/Undo"]
     A --> M["Ambiguous .s dialect fixture -> assert dialect-sensitive Assembly actions disabled & disk untouched"]
     M --> T["Opt-in external compiler checks (rustc/zig/odin/nasm/as) gated behind GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1"]
+```
+
+</details>
+
+<details>
+<summary><strong>46. <code>test_gui_polyglot_build_providers.py</code> - <code>BuildSystemRegistry</code> Providers, Unified Hub Toolchain Panels, <code>GenericScriptBuildProvider</code> Trust Gates &amp; Expanded <code>ProjectWizard</code></strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/build/test_gui_polyglot_build_providers_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/build/test_gui_polyglot_build_providers.py
+```
+
+```mermaid
+flowchart TD
+    R["Tools -> Build & Project Tools -> Rust, Odin & Zig Project... opens unified Run / Debug Configurations hub: untrusted Odin custom tool probe blocked + sentinel absent"] --> D["Trusted Cargo, Odin (ols.json + settings.toml odin_vet persistence) & Zig (build.zig.zon) embedded Build panels"]
+    D --> B["BuildSystemRegistry hermetic stub PATH verification across Bazel, Ninja, FPM, Spack & Xmake"]
+    B --> G["GenericScriptBuildProvider ([build.generic]): untrusted Workspace Untrusted block vs trusted execution & stdout capture"]
+    G --> W["Expanded ProjectWizard (C++23, Fortran/FPM, Rust/Cargo, Odin, Zig): filtered build systems, MPI control hiding & optional spack.yaml scaffolding"]
+    W --> T["Opt-in external builds (cargo/odin/zig/fpm/xmake/spack/bazel) gated behind GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1"]
+```
+
+</details>
+
+<details>
+<summary><strong>47. <code>test_gui_run_debug_hub.py</code> - Unified <code>Run / Debug Configurations</code> Hub, <code>Before Launch</code> Pipeline &amp; Native Execution Targets</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/build/test_gui_run_debug_hub_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/build/test_gui_run_debug_hub.py
+```
+
+```mermaid
+flowchart TD
+    L["Legacy Default Target settings.toml -> open Debug -> Attach & Launch -> Run / Debug Configurations... -> verify migration & 7 dynamic + Template providers"] --> P["Instrumentation & Before Launch tab: verify default Build step, + / Up / Down / - ordering & persistence across dialog reopen"]
+    P --> U["Run On swapping (Local Host / Container / LXD-LXC / Remote SSH): verify Local Host hides Execution Target tab & untrusted workspace disables all probes (0 sentinel executions)"]
+    U --> S["Trust workspace inline -> verify -oProxyCommand=x rejected on SSH host/user without running ssh, LXD/LXC hints & guards, and zero plaintext passwords in settings.toml"]
+    S --> T["Opt-in live docker/podman/lxc/lxc-attach probes gated behind GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1"]
 ```
 
 </details>
