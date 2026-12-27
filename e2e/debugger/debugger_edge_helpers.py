@@ -478,18 +478,19 @@ def _find_line_bp_dialog_atspi(app: Any, frame: Any) -> Any | None:
 
 
 def _gdb_info_breakpoints_latest(frame: Any) -> str:
-    """Run `info breakpoints` and return only the output section for this
-    invocation.
+    """Run `info breakpoints` and return only the single latest table block for
+    this invocation.
     """
     _, _, out_view = _find_gdb_console_controls(frame)
     before = _read_text_tail(out_view, max_chars=32000)
     after = _send_gdb_cmd(frame, "info breakpoints", wait_s=0.4)
-    if after.startswith(before):
-        return after[len(before) :]
-    # Fallback when buffer scrolled past max_chars: slice from the last header
-    # line
-    idx = after.rfind("Num     Type")
-    return after[idx:] if idx >= 0 else after[-1200:]
+    delta = after[len(before) :] if after.startswith(before) else after
+    # Slice from the last table header so dual console streams (raw MI + [Rank 0])
+    # do not duplicate the same single GDB breakpoint table.
+    idx = delta.rfind("Num     Type")
+    if idx >= 0:
+        return delta[idx:]
+    return delta if after.startswith(before) else after[-1200:]
 
 
 def _invoke_async_safe(node: Any, action: str | None = None) -> Any:

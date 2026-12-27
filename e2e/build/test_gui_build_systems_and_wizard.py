@@ -273,11 +273,11 @@ class TestGuiBuildSystemsAndWizardLive(BuildWizardExtraCasesMixin, unittest.Test
                     )
                     self.assertFalse(exe_path.exists(), f"CMake executable should be removed after Clean Target: {exe_path}")
 
-                    # 3. Rebuild Target (chained clean && build)
+                    # 3. Rebuild Target (two-step clean then build via IBuildSystemProvider)
                     _invoke_menu_item(session.frame, "Tools", "Rebuild Target")
                     _wait_build_settled(
                         session.frame,
-                        must_contain=("--target clean", "&&", "cmake --build"),
+                        must_contain=("--target clean", "cmake --build", "Built target cmake_demo"),
                         expect_success=True,
                         timeout=45.0,
                         description="CMake Rebuild Target succeeded",

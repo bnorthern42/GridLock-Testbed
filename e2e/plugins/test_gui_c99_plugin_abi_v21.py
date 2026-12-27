@@ -299,11 +299,17 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
             self.assertEqual(parsed["vtables"]["mcp"].get("tool_rc"), "0")
             self.assertEqual(parsed["vtables"]["mcp"].get("res_rc"), "0")
 
-            # F-019 / F-023 explicit upstream tracking (recorded honestly,
-            # never crashing or faking passes).
+            # F-019 fixed in GridLock a9335860: strictly assert all 5 dbg ABI
+            # slots (read_memory, write_memory, query_type_info,
+            # resolve_contiguous_range, register_variable_action) are non-null.
             null_cnt = parsed["dbg_null_slots"].get("null_count", "?")
+            self.assertEqual(
+                null_cnt,
+                "0",
+                f"F-019 regression: expected 0 null dbg ABI v2.1 slots, got {parsed['dbg_null_slots']}\nLOG:\n{raw_log}",
+            )
+            # F-023 explicit upstream tracking (recorded honestly).
             f023_summary = (
-                f"null_dbg_slots={null_cnt}/5; "
                 f"buf_line0_rc={parsed['f023'].get('buf_line_zero_rc', '?')}, "
                 f"buf_line1_rc={parsed['f023'].get('buf_line_one_rc', '?')}, "
                 f"focus_tab_ignored={parsed['f023'].get('focus_tab_ignored', '?')}"
@@ -326,7 +332,12 @@ class TestGuiC99PluginAbiV21Live(unittest.TestCase):
                         "status": "PASS",
                     },
                     {
-                        "check": "f019_f023_upstream_tracking",
+                        "check": "f019_dbg_abi_slots_non_null",
+                        "details": f"null_dbg_slots={null_cnt}/5 (all 5 dbg ABI v2.1 slots populated)",
+                        "status": "PASS",
+                    },
+                    {
+                        "check": "f023_upstream_tracking",
                         "details": f023_summary,
                         "status": "TRACKED",
                     },

@@ -53,6 +53,9 @@ from e2e.debugger.test_gui_backend_and_matrix import (  # noqa: E402
 from e2e.debugger.test_gui_hpc_execution import (  # noqa: E402
     _stop_session_if_active,
 )
+from e2e.plugins.test_gui_workspace_trust import (  # noqa: E402
+    write_trust_config,
+)
 from e2e.profiler.test_gui_caliper_reports import (  # noqa: E402
     _click_button_async,
 )
@@ -107,6 +110,7 @@ class AttachCoreRemoteLaunchCasesMixin:
             cfg_dir = root / "cfg"
             ws_dir.mkdir(parents=True, exist_ok=True)
             cfg_dir.mkdir(parents=True, exist_ok=True)
+            write_trust_config(cfg_dir, trusted_workspaces=[ws_dir.resolve()])
 
             c_path, expected_line = write_broken_c_fixture(ws_dir)
             (ws_dir / "CMakeLists.txt").write_text(
@@ -257,6 +261,7 @@ class AttachCoreRemoteLaunchCasesMixin:
             ws_dir.mkdir(parents=True, exist_ok=True)
             cfg_gdb.mkdir(parents=True, exist_ok=True)
             cfg_dap.mkdir(parents=True, exist_ok=True)
+            write_trust_config(cfg_gdb, trusted_workspaces=[ws_dir.resolve()])
 
             out_file = root / "env_observed.txt"
             probe_src = ws_dir / "env_probe.c"
@@ -267,11 +272,12 @@ class AttachCoreRemoteLaunchCasesMixin:
                 "#include <stdlib.h>\n"
                 "int main(void) {\n"
                 '    const char *v = getenv("E2E_ENV_VAR");\n'
-                '    printf("E2E_ENV_OBSERVED=%s\\n", v ? v : "(null)");\n'
+                '    const char *s = getenv("E2E_ENV_SPACE");\n'
+                '    printf("E2E_ENV_OBSERVED=%s|%s\\n", v ? v : "(null)", s ? s : "(null)");\n'
                 "    fflush(stdout);\n"
                 f'    FILE *f = fopen("{esc_out}", "w");\n'
                 "    if (f) {\n"
-                '        fprintf(f, "%s\\n", v ? v : "(null)");\n'
+                '        fprintf(f, "%s|%s\\n", v ? v : "(null)", s ? s : "(null)");\n'
                 "        fclose(f);\n"
                 "    }\n"
                 "    return 0;\n"
@@ -385,7 +391,7 @@ class AttachCoreRemoteLaunchCasesMixin:
                         )
                         paste_edit = find_first(paste_dlg, role="text", max_depth=6)
                         self.assertIsNotNone(paste_edit, "Paste Environment Variables dialog missing text edit")
-                        set_text(paste_edit, "E2E_ENV_VAR=hello_world")
+                        set_text(paste_edit, "E2E_ENV_VAR=hello_world\nE2E_ENV_SPACE=hello world")
                         paste_ok = find_first(paste_dlg, role="button", name="OK", max_depth=6)
                         self.assertIsNotNone(paste_ok, "Paste Environment Variables dialog missing OK button")
                         invoke_action(paste_ok, "Press")
@@ -414,19 +420,24 @@ class AttachCoreRemoteLaunchCasesMixin:
                     lambda: verify_launch_config_toml(
                         settings_toml,
                         "E2E Env Profile",
-                        expected_env={"E2E_ENV_VAR": "hello_world"},
+                        expected_env={
+                            "E2E_ENV_VAR": "hello_world",
+                            "E2E_ENV_SPACE": "hello world",
+                        },
                     ),
                     timeout=5.0,
                     interval=0.1,
-                    description=".gridlock/settings.toml persisting E2E_ENV_VAR=hello_world",
+                    description=".gridlock/settings.toml persisting E2E_ENV_VAR and E2E_ENV_SPACE",
                 )
                 rows.append(
                     {
                         "check": "launch_config_env_persisted",
-                        "details": "E2E_ENV_VAR=hello_world saved via LaunchConfigDialog",
+                        "details": "E2E_ENV_VAR + E2E_ENV_SPACE saved via LaunchConfigDialog",
                         "status": "PASS",
                     }
                 )
+
+                expected_observed = "hello_world|hello world"
 
                 # 1. Ctrl+F5 / Debug -> Run without Debugger
                 if out_file.exists():
@@ -441,11 +452,13 @@ class AttachCoreRemoteLaunchCasesMixin:
                 self.assertIsNotNone(run_no_dbg, "Debug -> Run without Debugger menu item missing")
                 invoke_action(run_no_dbg)
                 ctrl_f5_val, _ = _wait_env_observed("Ctrl+F5")
-                if ctrl_f5_val == "hello_world":
+                if ctrl_f5_val == expected_observed:
                     rows.append({"check": "env_runtime_ctrl_f5", "details": f"observed={ctrl_f5_val!r}", "status": "PASS"})
                 else:
                     rows.append({"check": "env_runtime_ctrl_f5", "details": f"observed={ctrl_f5_val!r}", "status": "FAIL"})
-                    failures.append(f"Ctrl+F5 (Run without Debugger): expected 'hello_world', got {ctrl_f5_val!r}")
+                    failures.append(
+                        f"Ctrl+F5 (Run without Debugger): expected {expected_observed!r}, got {ctrl_f5_val!r}"
+                    )
 
                 # 2. GDB backend launch (auto-Continue past stopAtMainOnLaunch
                 # if paused)
@@ -463,7 +476,7 @@ class AttachCoreRemoteLaunchCasesMixin:
                     gdb_val, gdb_comms = _wait_env_observed("GDB", frame=session.frame, root_pid=session.pid)
                 finally:
                     _stop_session_if_active(session.frame)
-                if gdb_val == "hello_world":
+                if gdb_val == expected_observed:
                     rows.append(
                         {
                             "check": "env_runtime_gdb",
@@ -479,7 +492,7 @@ class AttachCoreRemoteLaunchCasesMixin:
                             "status": "FAIL",
                         }
                     )
-                    failures.append(f"GDB launch: expected 'hello_world', got {gdb_val!r}")
+                    failures.append(f"GDB launch: expected {expected_observed!r}, got {gdb_val!r}")
                 _close_gridlock_cleanly(session)
 
             # Phase 2: DAP (lldb-dap) launch using the exact same
@@ -488,7 +501,14 @@ class AttachCoreRemoteLaunchCasesMixin:
             if not dap_bin:
                 rows.append({"check": "env_runtime_dap", "details": "lldb-dap not installed on host", "status": "SKIP"})
             else:
-                write_backend_config(cfg_dap, "lldb-dap")
+                written_dap = write_backend_config(cfg_dap, "lldb-dap")
+                esc_ws = str(ws_dir.resolve()).replace("\\", "\\\\").replace('"', '\\"')
+                dap_cfg_toml = written_dap["config_toml"]
+                dap_cfg_toml.write_text(
+                    dap_cfg_toml.read_text(encoding="utf-8")
+                    + f'\n[plugins]\ntrusted_workspaces = ["{esc_ws}"]\n',
+                    encoding="utf-8",
+                )
                 if out_file.exists():
                     out_file.unlink()
                 with GridLockSession(
@@ -518,7 +538,7 @@ class AttachCoreRemoteLaunchCasesMixin:
                     _close_gridlock_cleanly(dap_sess)
                 used_dap = any(c in ("lldb-dap", "lldb-vscode") for c in dap_comms)
                 used_gdb = any(c == "gdb" or c.startswith("gdb") for c in dap_comms)
-                if dap_val == "hello_world" and used_dap and not used_gdb:
+                if dap_val == expected_observed and used_dap and not used_gdb:
                     rows.append(
                         {
                             "check": "env_runtime_dap",
@@ -538,8 +558,8 @@ class AttachCoreRemoteLaunchCasesMixin:
                         failures.append(
                             f"DAP launch did not verify lldb-dap process (dap_seen={used_dap}, comms={sorted(dap_comms)})"
                         )
-                    if dap_val != "hello_world":
-                        failures.append(f"DAP (lldb-dap) launch: expected 'hello_world', got {dap_val!r}")
+                    if dap_val != expected_observed:
+                        failures.append(f"DAP (lldb-dap) launch: expected {expected_observed!r}, got {dap_val!r}")
 
         leaked = detect_child_orphans(before_pids, _snapshot_child_pids())
         self.assertEqual(leaked, [], f"Leaked child processes after envVars launch checks: {leaked}")
