@@ -21,6 +21,23 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.a11y_wayland_cli_helpers import (  # noqa: E402, F401
+    _collect_interactive_node_dicts,
+    _is_showing,
+    _read_focused_node_signature,
+    audit_unnamed_interactive_nodes,
+    check_cli_matrix_result,
+    check_verify_plugin_rejection,
+    DEFAULT_MAX_UNNAMED_NODES,
+    format_a11y_cli_report,
+    INTERACTIVE_A11Y_ROLES,
+    PACKAGED_ARTIFACT_ENV_VARS,
+    PNG_MAGIC,
+    resolve_packaged_artifact_env,
+    run_packaged_artifact_smoke,
+    verify_png_magic,
+    VERSION_LINE_RE,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
     find_all,
     find_first,
@@ -46,134 +63,6 @@ from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_role,
     resolve_gridlock_bin,
 )
-
-
-INTERACTIVE_A11Y_ROLES: frozenset[str] = frozenset(
-    {
-        "button",
-        "push button",
-        "toggle button",
-        "push button menu",
-        "check box",
-        "radio button",
-        "combo box",
-        "text",
-        "spin button",
-        "slider",
-        "menu item",
-        "page tab",
-    }
-)
-
-VERSION_LINE_RE = re.compile(r"\b\d+\.\d+(?:\.\d+)?\b")
-
-DEFAULT_MAX_UNNAMED_NODES = 10
-
-
-def audit_unnamed_interactive_nodes(
-    nodes: Sequence[Mapping[str, Any]],
-    *,
-    max_unnamed: int = DEFAULT_MAX_UNNAMED_NODES,
-) -> dict[str, Any]:
-    """Count interactive AT-SPI2 nodes lacking both name and accessible label and
-    enforce ceiling.
-    """
-    total_interactive = 0
-    unnamed_samples: list[dict[str, Any]] = []
-    for idx, node in enumerate(nodes):
-        role = str(node.get("role", "")).strip().lower()
-        if role not in INTERACTIVE_A11Y_ROLES:
-            continue
-        total_interactive += 1
-        name = str(node.get("name", "") or "").strip()
-        accessible = str(
-            node.get("accessible", node.get("accessible_name", node.get("description", ""))) or ""
-        ).strip()
-        if not name and not accessible:
-            unnamed_samples.append({"index": idx, "role": role})
-
-    unnamed_count = len(unnamed_samples)
-    return {
-        "total_interactive": total_interactive,
-        "unnamed_count": unnamed_count,
-        "max_unnamed": int(max_unnamed),
-        "unnamed_samples": unnamed_samples[:25],
-        "ok": unnamed_count <= int(max_unnamed),
-    }
-
-
-def check_cli_matrix_result(
-    flag: str,
-    returncode: int,
-    stdout: str,
-    stderr: str,
-) -> dict[str, Any]:
-    """Validate CLI contract for --help, --version, and unknown flags."""
-    f = str(flag or "").strip()
-    out = str(stdout or "")
-    err = str(stderr or "")
-    combined = out + "\n" + err
-
-    if f in ("--help", "-h"):
-        ok = returncode == 0 and ("usage:" in combined.lower() or "options:" in combined.lower())
-        reason = "OK" if ok else f"Expected rc=0 and Usage/Options for {f}, got rc={returncode}"
-        return {"flag": f, "ok": ok, "reason": reason}
-
-    if f in ("--version", "-v"):
-        ok = returncode == 0 and "gridlock" in combined.lower() and bool(VERSION_LINE_RE.search(combined))
-        reason = "OK" if ok else f"Expected rc=0 and GridLock version for {f}, got rc={returncode} out={out!r}"
-        return {"flag": f, "ok": ok, "reason": reason}
-
-    # Unknown / invalid flag contract: must exit non-zero cleanly with stderr
-    # diagnostic
-    ok = returncode != 0 and bool(err.strip())
-    reason = "OK" if ok else f"Expected non-zero rc and stderr message for unknown flag {f}, got rc={returncode} err={err!r}"
-    return {"flag": f, "ok": ok, "reason": reason}
-
-
-def format_a11y_cli_report(rows: Sequence[Mapping[str, Any]]) -> str:
-    """Render a compact summary table for Prompt 51 checks."""
-    cols = ("check", "details", "status")
-    widths = {c: max(len(c), *(len(str(r.get(c, "-"))) for r in rows)) if rows else len(c) for c in cols}
-    header = " | ".join(f"{c:<{widths[c]}}" for c in cols)
-    sep = "-+-".join("-" * widths[c] for c in cols)
-    lines = [header, sep]
-    for r in rows:
-        lines.append(" | ".join(f"{str(r.get(c, '-')):<{widths[c]}}" for c in cols))
-    return "\n".join(lines)
-
-
-def _is_showing(node: Any) -> bool:
-    st = get_state_names(node)
-    return "visible" in st and "showing" in st
-
-
-def _collect_interactive_node_dicts(
-    root: Any,
-    *,
-    max_depth: int = 8,
-) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    for node in find_all(root, max_depth=max_depth):
-        role = _safe_node_role(node).strip().lower()
-        if role not in INTERACTIVE_A11Y_ROLES:
-            continue
-        if not _is_showing(node):
-            continue
-        desc = ""
-        try:
-            desc = str(getattr(node, "description", "") or "").strip()
-        except Exception:
-            desc = ""
-        out.append({"role": role, "name": _safe_node_name(node).strip(), "accessible": desc})
-    return out
-
-
-def _read_focused_node_signature(root: Any, *, max_depth: int = 8) -> str:
-    for node in find_all(root, max_depth=max_depth):
-        if "focused" in get_state_names(node):
-            return f"{_safe_node_role(node)}:{_safe_node_name(node)}"
-    return ""
 
 
 class A11yWaylandAndCliLiveTests(unittest.TestCase):
@@ -641,34 +530,26 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
 
         print("\n" + format_a11y_cli_report(rows))
 
-    def test_04_packaged_artifact_smoke_optional(self) -> None:
-        """Run --version and headless smoke on GRIDLOCK_APPIMAGE /
-        GRIDLOCK_DEB_BIN if configured, else SKIP.
-        """
-        pkg_bin = os.environ.get("GRIDLOCK_APPIMAGE", "").strip() or os.environ.get("GRIDLOCK_DEB_BIN", "").strip()
-        if not pkg_bin:
-            rows = [
-                {
-                    "check": "packaged_artifact_smoke",
-                    "details": "GRIDLOCK_APPIMAGE / GRIDLOCK_DEB_BIN unset",
-                    "status": "SKIP",
-                }
-            ]
+    def _run_packaged_smoke_for_env(self, env_var: str) -> None:
+        pkg_path, skip_reason = resolve_packaged_artifact_env(env_var)
+        if pkg_path is None:
+            rows = [{"check": f"{env_var}:smoke", "details": skip_reason, "status": "SKIP"}]
             print("\n" + format_a11y_cli_report(rows))
-            self.skipTest("Neither GRIDLOCK_APPIMAGE nor GRIDLOCK_DEB_BIN is set")
+            self.skipTest(skip_reason)
+        rows = run_packaged_artifact_smoke(pkg_path, env_var)
+        print("\n" + format_a11y_cli_report(rows))
 
-        pkg_path = Path(pkg_bin)
-        self.assertTrue(pkg_path.is_file(), f"Configured packaged artifact not found: {pkg_path}")
-        proc = subprocess.run(
-            [str(pkg_path), "--version"],
-            capture_output=True,
-            text=True,
-            shell=False,
-            timeout=15,
-            check=False,
-        )
-        res = check_cli_matrix_result("--version", proc.returncode, proc.stdout, proc.stderr)
-        self.assertTrue(res["ok"], f"Packaged artifact --version failed: {res['reason']}")
+    def test_04_packaged_appimage_smoke(self) -> None:
+        """Run --version, --headless --snapshot, and --verify-plugin on GRIDLOCK_APPIMAGE."""
+        self._run_packaged_smoke_for_env("GRIDLOCK_APPIMAGE")
+
+    def test_05_packaged_deb_smoke(self) -> None:
+        """Run --version, --headless --snapshot, and --verify-plugin on GRIDLOCK_DEB_BIN."""
+        self._run_packaged_smoke_for_env("GRIDLOCK_DEB_BIN")
+
+    def test_06_packaged_nix_smoke(self) -> None:
+        """Run --version, --headless --snapshot, and --verify-plugin on GRIDLOCK_NIX_BIN (#full/#lite)."""
+        self._run_packaged_smoke_for_env("GRIDLOCK_NIX_BIN")
 
 
 if __name__ == "__main__":
