@@ -102,6 +102,27 @@ class TestGuiResolutionsAndOcrLive(ResolutionsTerminalCasesMixin, unittest.TestC
     verification.
     """
 
+    def _require_x11_window_id(self, pid: int | None, use_xcb: bool, context: str) -> str:
+        """Resolve an X11 window ID for resizing, or explicitly skip/fail instead
+        of silently auditing an un-resized frame.
+        """
+        if not use_xcb:
+            self.skipTest(
+                f"X11 resize requires DISPLAY and xdotool ({context}); refusing un-resized fallback"
+            )
+        assert pid is not None
+        wid: str | None = None
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            wid = _find_x11_window_id(pid)
+            if wid:
+                return wid
+            time.sleep(0.15)
+        self.fail(
+            f"Unable to resolve X11 window ID for PID {pid} ({context}); refusing to test un-resized frame"
+        )
+        raise AssertionError("unreachable")
+
     def test_multi_resolution_geometry_and_ocr(self) -> None:
         import pyatspi  # type: ignore[import-not-found]
 
@@ -136,13 +157,14 @@ class TestGuiResolutionsAndOcrLive(ResolutionsTerminalCasesMixin, unittest.TestC
                     timeout=15.0,
                     artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
                 ) as session:
-                    wid = _find_x11_window_id(session.pid) if use_xcb else None
+                    wid = self._require_x11_window_id(
+                        session.pid, use_xcb, "test_multi_resolution_geometry_and_ocr"
+                    )
 
                     for target_w, target_h in resolutions:
                         res_label = f"{target_w}x{target_h}"
-                        if wid:
-                            _resize_x11_window(wid, target_w, target_h)
-                            time.sleep(0.35)
+                        _resize_x11_window(wid, target_w, target_h)
+                        time.sleep(0.35)
 
                         frame_bounds, widgets = _collect_showing_interactive_widgets(session.frame, pyatspi)
                         actual_w, actual_h = frame_bounds[2], frame_bounds[3]
@@ -276,13 +298,14 @@ class TestGuiResolutionsAndOcrLive(ResolutionsTerminalCasesMixin, unittest.TestC
                             description="DEBUG perspective active",
                         )
 
-                    wid = _find_x11_window_id(session.pid) if use_xcb else None
+                    wid = self._require_x11_window_id(
+                        session.pid, use_xcb, "test_per_dock_geometry_and_central_split_matrix"
+                    )
 
                     for target_w, target_h in resolutions:
                         rl = f"{target_w}x{target_h}"
-                        if wid:
-                            _resize_x11_window(wid, target_w, target_h)
-                            time.sleep(0.35)
+                        _resize_x11_window(wid, target_w, target_h)
+                        time.sleep(0.35)
 
                         fext = session.frame.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
                         frame_bounds = (int(fext.x), int(fext.y), int(fext.width), int(fext.height))
@@ -448,10 +471,11 @@ class TestGuiResolutionsAndOcrLive(ResolutionsTerminalCasesMixin, unittest.TestC
                     timeout=15.0,
                     artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
                 ) as session:
-                    wid = _find_x11_window_id(session.pid) if use_xcb else None
-                    if wid:
-                        _resize_x11_window(wid, 1920, 1080)
-                        time.sleep(0.35)
+                    wid = self._require_x11_window_id(
+                        session.pid, use_xcb, "test_bottom_dock_multi_tab_ocr_sweep"
+                    )
+                    _resize_x11_window(wid, 1920, 1080)
+                    time.sleep(0.35)
 
                     tab_list, initial_tabs = _get_bottom_tab_strip(session.frame)
                     initial_tab = _norm_ws(_safe_node_name(tab_list)) or "Build"
@@ -548,6 +572,91 @@ class TestGuiResolutionsAndOcrLive(ResolutionsTerminalCasesMixin, unittest.TestC
                 str(r["status"]).startswith("PASS"),
                 f"Multi-tab OCR sweep failed: {r}",
             )
+
+    def test_hidpi_scale_clipping_and_ocr(self) -> None:
+        """Audit dock/widget clipping and OCR legibility at QT_SCALE_FACTOR=1.5
+        and 2.0.
+        """
+        import pyatspi  # type: ignore[import-not-found]
+
+        gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
+        assert gridlock_bin is not None
+        tools = detect_capture_and_ocr_tools()
+        prev_qpa = os.environ.get("QT_QPA_PLATFORM")
+        prev_scale = os.environ.get("QT_SCALE_FACTOR")
+        use_xcb = bool(os.environ.get("DISPLAY") and shutil.which("xdotool"))
+        if use_xcb:
+            os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+        rows: list[dict[str, Any]] = []
+        try:
+            with tempfile.TemporaryDirectory(prefix="gridlock-hidpi-ocr-") as tmp:
+                root_dir = Path(tmp)
+                cfg_dir = root_dir / "cfg"
+                ws_dir = root_dir / "ws"
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+                ws_dir.mkdir(parents=True, exist_ok=True)
+                (ws_dir / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+
+                for scale in ("1.5", "2.0"):
+                    os.environ["QT_SCALE_FACTOR"] = scale
+                    with GridLockSession(
+                        gridlock_bin=gridlock_bin,
+                        workspace=ws_dir,
+                        extra_args=["--config-dir", str(cfg_dir)],
+                        timeout=15.0,
+                        artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+                    ) as session:
+                        wid = self._require_x11_window_id(
+                            session.pid, use_xcb, f"test_hidpi_scale_clipping_and_ocr@{scale}x"
+                        )
+                        frame_bounds, widgets = _collect_showing_interactive_widgets(session.frame, pyatspi)
+                        self.assertGreaterEqual(frame_bounds[2], 640)
+                        self.assertGreaterEqual(frame_bounds[3], 400)
+                        geom = audit_widget_geometry(frame_bounds, widgets, tolerance=6)
+                        center_info = _collect_central_split_snapshot(session.frame, pyatspi)
+                        center_status = classify_dock_geometry(
+                            center_info,
+                            frame_bounds,
+                            min_width=CENTER_MIN_WIDTH,
+                            min_height=CENTER_MIN_HEIGHT,
+                        )
+                        ocr_label = "SKIP"
+                        ocr_ok = True
+                        if tools.get("ocr_bin"):
+                            png_path = root_dir / f"hidpi_ocr_{scale.replace('.', '_')}.png"
+                            cap_ok, _ = _capture_window_screenshot(png_path, wid=wid, tools=tools)
+                            if cap_ok:
+                                t_ok, ocr_text = _run_tesseract_ocr(png_path, str(tools["ocr_bin"]))
+                                self.assertTrue(t_ok, f"Tesseract OCR failed at {scale}x: {ocr_text}")
+                                chk = check_ocr_anchors(ocr_text, OCR_ANCHORS)
+                                ocr_label = f"{len(chk['matched'])}/{chk['total']}"
+                                ocr_ok = len(chk["matched"]) >= 3
+                        status = "PASS" if (geom["ok"] and center_status == "OK" and ocr_ok) else "FAIL"
+                        rows.append(
+                            {
+                                "resolution": f"HiDPI {scale}x",
+                                "actual_size": f"{frame_bounds[2]}x{frame_bounds[3]}",
+                                "clipped": len(geom["clipped"]),
+                                "zero_size": len(geom["zero_size"]),
+                                "screenshot": f"center={center_status}",
+                                "ocr_hits": ocr_label,
+                                "status": status,
+                            }
+                        )
+        finally:
+            if prev_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = prev_qpa
+            if prev_scale is None:
+                os.environ.pop("QT_SCALE_FACTOR", None)
+            else:
+                os.environ["QT_SCALE_FACTOR"] = prev_scale
+
+        print(f"\n[hidpi_ocr]\n{format_resolution_report(rows)}\n", flush=True)
+        for r in rows:
+            self.assertEqual(r["status"], "PASS", f"HiDPI clipping/OCR check failed: {r}")
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.chrome.test_gui_a11y_wayland_and_cli import (  # noqa: E402
+    DEFAULT_MAX_UNNAMED_NODES,
     audit_unnamed_interactive_nodes,
     check_cli_matrix_result,
 )
@@ -42,6 +43,13 @@ class A11yWaylandAndCliOfflineTests(unittest.TestCase):
         res_fail = audit_unnamed_interactive_nodes(nodes, max_unnamed=1)
         self.assertFalse(res_fail["ok"])
         self.assertEqual(res_fail["unnamed_count"], 2)
+
+        # Default ceiling must stay tightened at <= 10 (T-041).
+        self.assertLessEqual(DEFAULT_MAX_UNNAMED_NODES, 10)
+        eleven_unnamed = [{"role": "push button", "name": "", "accessible": ""} for _ in range(11)]
+        default_res = audit_unnamed_interactive_nodes(eleven_unnamed)
+        self.assertFalse(default_res["ok"])
+        self.assertLessEqual(default_res["max_unnamed"], 10)
 
     def test_check_cli_matrix_result_validates_help_version_and_unknown_flags(self) -> None:
         # --help valid vs invalid

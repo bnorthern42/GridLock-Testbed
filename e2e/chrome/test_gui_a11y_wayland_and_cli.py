@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import unittest
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -36,6 +37,7 @@ from e2e.config.test_gui_config_autoreload import (  # noqa: E402
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
     _dismiss_dialogs,
+    _find_visible_dialogs,
     _finish_helper,
     _open_menu_dialog,
 )
@@ -65,11 +67,13 @@ INTERACTIVE_A11Y_ROLES: frozenset[str] = frozenset(
 
 VERSION_LINE_RE = re.compile(r"\b\d+\.\d+(?:\.\d+)?\b")
 
+DEFAULT_MAX_UNNAMED_NODES = 10
+
 
 def audit_unnamed_interactive_nodes(
     nodes: Sequence[Mapping[str, Any]],
     *,
-    max_unnamed: int = 40,
+    max_unnamed: int = DEFAULT_MAX_UNNAMED_NODES,
 ) -> dict[str, Any]:
     """Count interactive AT-SPI2 nodes lacking both name and accessible label and
     enforce ceiling.
@@ -196,7 +200,7 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
         """Audit showing interactive AT-SPI2 unnamed-node ceiling and exercise
         Tab/Shift+Tab/Escape in Preferences.
         """
-        max_unnamed = int(os.environ.get("GRIDLOCK_MAX_UNNAMED_NODES", "40"))
+        max_unnamed = int(os.environ.get("GRIDLOCK_MAX_UNNAMED_NODES", str(DEFAULT_MAX_UNNAMED_NODES)))
         prev_qpa = os.environ.get("QT_QPA_PLATFORM")
         rows: list[dict[str, Any]] = []
         try:
@@ -261,27 +265,43 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
                         )
 
                         xdotool = shutil.which("xdotool")
+                        if not xdotool:
+                            self.skipTest("xdotool required for Tab/Shift+Tab/Escape focus traversal checks")
                         seen_focus: set[str] = set()
-                        if xdotool:
-                            for _ in range(5):
-                                subprocess.run([xdotool, "key", "Tab"], check=False, timeout=3)
-                                time.sleep(0.08)
-                                sig = _read_focused_node_signature(dlg, max_depth=8)
-                                if sig:
-                                    seen_focus.add(sig)
-                            for _ in range(3):
-                                subprocess.run([xdotool, "key", "shift+Tab"], check=False, timeout=3)
-                                time.sleep(0.08)
-                                sig = _read_focused_node_signature(dlg, max_depth=8)
-                                if sig:
-                                    seen_focus.add(sig)
-                            subprocess.run([xdotool, "key", "Escape"], check=False, timeout=3)
-                            time.sleep(0.25)
+                        init_sig = _read_focused_node_signature(dlg, max_depth=8)
+                        if init_sig:
+                            seen_focus.add(init_sig)
+                        for _ in range(6):
+                            subprocess.run([xdotool, "key", "Tab"], check=False, timeout=3)
+                            time.sleep(0.08)
+                            sig = _read_focused_node_signature(dlg, max_depth=8)
+                            if sig:
+                                seen_focus.add(sig)
+                        for _ in range(4):
+                            subprocess.run([xdotool, "key", "shift+Tab"], check=False, timeout=3)
+                            time.sleep(0.08)
+                            sig = _read_focused_node_signature(dlg, max_depth=8)
+                            if sig:
+                                seen_focus.add(sig)
+                        self.assertGreaterEqual(
+                            len(seen_focus),
+                            2,
+                            f"Expected >= 2 distinct focused nodes during Tab/Shift+Tab traversal, saw: {sorted(seen_focus)}",
+                        )
+
+                        # Strictly assert Escape dismisses Preferences BEFORE finally cleanup.
+                        subprocess.run([xdotool, "key", "Escape"], check=False, timeout=3)
+                        wait_for(
+                            lambda: not _find_visible_dialogs(session.app, session.frame),
+                            timeout=4.0,
+                            interval=0.1,
+                            description="Preferences dialog dismissed by Escape key",
+                        )
 
                         rows.append(
                             {
                                 "check": "keyboard_tab_shift_tab_escape",
-                                "details": f"cycled Tab/Shift+Tab/Escape (focus states seen={len(seen_focus)})",
+                                "details": f"cycled Tab/Shift+Tab/Escape (focus states seen={len(seen_focus)}, Escape dismissed)",
                                 "status": "PASS",
                             }
                         )
@@ -298,21 +318,143 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
         print("\n" + format_a11y_cli_report(rows))
 
     def test_02_native_wayland_hidpi_and_reduced_motion(self) -> None:
-        """Verify native Wayland (when WAYLAND_DISPLAY is set), HiDPI 1.5x/2.0x
-        scaling, and reduced_motion=true.
+        """Verify native Wayland (when WAYLAND_DISPLAY is set), Preferences UI
+        reduced_motion persistence, and HiDPI 1.5x/2.0x clipping & OCR.
         """
+        import pyatspi  # type: ignore[import-not-found]
+        from e2e.chrome.resolutions_ocr_helpers import (
+            _capture_window_screenshot,
+            _collect_showing_interactive_widgets,
+            _find_x11_window_id,
+            _run_tesseract_ocr,
+            audit_widget_geometry,
+            check_ocr_anchors,
+            detect_capture_and_ocr_tools,
+            OCR_ANCHORS,
+        )
+
         prev_qpa = os.environ.get("QT_QPA_PLATFORM")
         prev_scale = os.environ.get("QT_SCALE_FACTOR")
         rows: list[dict[str, Any]] = []
+        tools = detect_capture_and_ocr_tools()
 
         try:
             with tempfile.TemporaryDirectory(prefix="gl_wayland_hidpi_") as td:
-                ws = Path(td) / "ws"
-                cfg = Path(td) / "cfg"
+                root_dir = Path(td)
+                ws = root_dir / "ws"
+                cfg = root_dir / "cfg"
                 ws.mkdir(parents=True, exist_ok=True)
                 cfg.mkdir(parents=True, exist_ok=True)
                 (ws / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
-                atomic_write_text(cfg / "config.toml", "schema_version = 1\n\n[appearance]\nreduced_motion = true\n")
+                atomic_write_text(cfg / "config.toml", "schema_version = 1\n\n[appearance]\nreduced_motion = false\n")
+
+                # 0. Verify reduced_motion is exposed in Preferences -> Appearance
+                # and persisted to config.toml when toggled ON.
+                if os.environ.get("DISPLAY"):
+                    os.environ["QT_QPA_PLATFORM"] = "xcb"
+                os.environ.pop("QT_SCALE_FACTOR", None)
+                with GridLockSession(
+                    gridlock_bin=self.gridlock_bin,
+                    workspace=ws,
+                    extra_args=["--config-dir", str(cfg)],
+                    timeout=15.0,
+                ) as session:
+                    assert session.pid is not None
+                    _assert_frame_responsive(session.frame)
+                    dlg, helper = _open_menu_dialog(
+                        session.app,
+                        session.frame,
+                        session.pid,
+                        "Edit",
+                        "Preferences...",
+                        title_contains="Preferences",
+                        timeout=6.0,
+                    )
+                    try:
+                        app_item = find_first(dlg, role="list item", name="Appearance", max_depth=8) or find_first(
+                            dlg, role="table cell", name="Appearance", max_depth=8
+                        )
+                        if app_item is not None:
+                            invoke_action(app_item)
+                            time.sleep(0.15)
+                        rm_cb = wait_for(
+                            lambda: find_first(dlg, role="check box", name_regex=r"Reduce motion", max_depth=12),
+                            timeout=4.0,
+                            interval=0.1,
+                            description="Preferences -> Appearance 'Reduce motion' checkbox",
+                        )
+                        self.assertTrue(is_enabled(rm_cb), "Reduce motion checkbox disabled")
+                        self.assertFalse(is_checked(rm_cb), "Expected reduced_motion initially unchecked")
+                        invoke_action(rm_cb)
+                        wait_for(
+                            lambda: is_checked(rm_cb),
+                            timeout=3.0,
+                            interval=0.05,
+                            description="Reduce motion checkbox toggled ON",
+                        )
+                        ok_btn = find_first(dlg, role="button", name="OK", max_depth=10) or find_first(
+                            dlg, role="push button", name="OK", max_depth=10
+                        )
+                        self.assertIsNotNone(ok_btn, "Preferences dialog missing OK button")
+                        invoke_action(ok_btn)
+                        wait_for(
+                            lambda: not _find_visible_dialogs(session.app, session.frame),
+                            timeout=4.0,
+                            interval=0.1,
+                            description="Preferences closed after saving reduced_motion=true",
+                        )
+                    finally:
+                        _dismiss_dialogs(session.app, session.frame)
+                        _finish_helper(helper)
+
+                    def _reduced_motion_persisted() -> bool:
+                        try:
+                            parsed = tomllib.loads((cfg / "config.toml").read_text(encoding="utf-8"))
+                            return parsed.get("appearance", {}).get("reduced_motion") is True
+                        except Exception:
+                            return False
+
+                    wait_for(
+                        _reduced_motion_persisted,
+                        timeout=4.0,
+                        interval=0.1,
+                        description="[appearance] reduced_motion = true persisted in config.toml",
+                    )
+
+                    # Reopen Preferences and verify checkbox remains checked.
+                    dlg2, helper2 = _open_menu_dialog(
+                        session.app,
+                        session.frame,
+                        session.pid,
+                        "Edit",
+                        "Preferences...",
+                        title_contains="Preferences",
+                        timeout=6.0,
+                    )
+                    try:
+                        app_item2 = find_first(dlg2, role="list item", name="Appearance", max_depth=8) or find_first(
+                            dlg2, role="table cell", name="Appearance", max_depth=8
+                        )
+                        if app_item2 is not None:
+                            invoke_action(app_item2)
+                            time.sleep(0.15)
+                        rm_cb2 = wait_for(
+                            lambda: find_first(dlg2, role="check box", name_regex=r"Reduce motion", max_depth=12),
+                            timeout=4.0,
+                            interval=0.1,
+                            description="Preferences -> Appearance 'Reduce motion' checkbox on reopen",
+                        )
+                        self.assertTrue(is_checked(rm_cb2), "Expected reduced_motion checkbox persisted as checked")
+                    finally:
+                        _dismiss_dialogs(session.app, session.frame)
+                        _finish_helper(helper2)
+                    rows.append(
+                        {
+                            "check": "preferences_reduced_motion_ui_persist",
+                            "details": "toggled ON via UI, persisted to config.toml, verified on reopen",
+                            "status": "PASS",
+                        }
+                    )
 
                 # 1. Native Wayland + reduced_motion=true
                 if os.environ.get("WAYLAND_DISPLAY"):
@@ -344,8 +486,8 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
                         }
                     )
 
-                # 2. HiDPI scaling: QT_SCALE_FACTOR=1.5 and 2.0 (with
-                # reduced_motion=true)
+                # 2. HiDPI scaling: QT_SCALE_FACTOR=1.5 and 2.0 geometry,
+                # clipping, and OCR legibility verification.
                 if os.environ.get("DISPLAY"):
                     os.environ["QT_QPA_PLATFORM"] = "xcb"
                 for scale in ("1.5", "2.0"):
@@ -356,14 +498,41 @@ class A11yWaylandAndCliLiveTests(unittest.TestCase):
                         extra_args=["--config-dir", str(cfg)],
                         timeout=15.0,
                     ) as session:
+                        assert session.pid is not None
                         _assert_frame_responsive(session.frame)
-                        fext = session.frame.queryComponent().getExtents(0)
-                        self.assertGreater(fext.width, 0)
-                        self.assertGreater(fext.height, 0)
+                        frame_bounds, widgets = _collect_showing_interactive_widgets(session.frame, pyatspi)
+                        self.assertGreaterEqual(frame_bounds[2], 640, f"HiDPI {scale}x width too small: {frame_bounds}")
+                        self.assertGreaterEqual(frame_bounds[3], 400, f"HiDPI {scale}x height too small: {frame_bounds}")
+                        geom = audit_widget_geometry(frame_bounds, widgets, tolerance=6)
+                        self.assertEqual(
+                            geom["zero_size"],
+                            [],
+                            f"HiDPI {scale}x zero-size interactive widgets: {geom['zero_size'][:6]}",
+                        )
+                        self.assertEqual(
+                            geom["clipped"],
+                            [],
+                            f"HiDPI {scale}x clipped interactive widgets: {geom['clipped'][:6]}",
+                        )
+                        ocr_note = "ocr=SKIP"
+                        if tools.get("ocr_bin"):
+                            wid = _find_x11_window_id(session.pid)
+                            png_path = root_dir / f"hidpi_{scale.replace('.', '_')}.png"
+                            cap_ok, _ = _capture_window_screenshot(png_path, wid=wid, tools=tools)
+                            if cap_ok:
+                                t_ok, ocr_text = _run_tesseract_ocr(png_path, str(tools["ocr_bin"]))
+                                self.assertTrue(t_ok, f"Tesseract OCR failed at HiDPI {scale}x: {ocr_text}")
+                                chk = check_ocr_anchors(ocr_text, OCR_ANCHORS)
+                                ocr_note = f"ocr={len(chk['matched'])}/{chk['total']}"
+                                self.assertGreaterEqual(
+                                    len(chk["matched"]),
+                                    3,
+                                    f"HiDPI {scale}x OCR legibility too low (missing: {chk['missing']})",
+                                )
                         rows.append(
                             {
                                 "check": f"hidpi_scale_{scale}",
-                                "details": f"QT_SCALE_FACTOR={scale} frame={fext.width}x{fext.height} responsive",
+                                "details": f"frame={frame_bounds[2]}x{frame_bounds[3]} widgets={len(widgets)} clipped=0 {ocr_note}",
                                 "status": "PASS",
                             }
                         )

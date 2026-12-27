@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -172,7 +173,16 @@ class GitVcsExtraCasesMixin:
             "Notes": (("Git note message editor", 48),),
         }
 
-        with tempfile.TemporaryDirectory(prefix="gridlock-git-layout-") as tmp:
+        prev_qpa = os.environ.get("QT_QPA_PLATFORM")
+        use_xcb = bool(os.environ.get("DISPLAY") and shutil.which("xdotool"))
+        if not use_xcb:
+            self.skipTest(
+                "X11 resize requires DISPLAY and xdotool for docked Git layout matrix; refusing un-resized fallback"
+            )
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+        try:
+          with tempfile.TemporaryDirectory(prefix="gridlock-git-layout-") as tmp:
             info = create_temp_git_repo(tmp)
             cfg_dir = Path(tmp) / "cfg"
             cfg_dir.mkdir(parents=True, exist_ok=True)
@@ -186,7 +196,18 @@ class GitVcsExtraCasesMixin:
                 artifacts_dir=run_art_dir,
             ) as session:
                 assert session.pid is not None
-                wid = _find_x11_window_id(session.pid)
+                wid = None
+                deadline = time.monotonic() + 4.0
+                while time.monotonic() < deadline:
+                    wid = _find_x11_window_id(session.pid)
+                    if wid:
+                        break
+                    time.sleep(0.15)
+                if not wid:
+                    self.fail(
+                        f"Unable to resolve X11 window ID for PID {session.pid} in docked Git layout matrix; "
+                        "refusing to audit un-resized frame"
+                    )
                 init_ext = session.frame.queryComponent().getExtents(0)
                 init_size = (int(init_ext.width), int(init_ext.height))
 
@@ -203,9 +224,8 @@ class GitVcsExtraCasesMixin:
                 try:
                     for target_w, target_h in resolutions:
                         res_label = f"{target_w}x{target_h}"
-                        if wid:
-                            _resize_x11_window(wid, target_w, target_h)
-                            time.sleep(0.45)
+                        _resize_x11_window(wid, target_w, target_h)
+                        time.sleep(0.45)
 
                         for tab_name in tab_names:
                             tab_panel = _select_git_tab(session.frame, tab_name)
@@ -309,3 +329,8 @@ class GitVcsExtraCasesMixin:
                     "Docked Git layout audit detected overlap/clipping/squished regressions:\n"
                     + "\n".join(failures),
                 )
+        finally:
+            if prev_qpa is None:
+                os.environ.pop("QT_QPA_PLATFORM", None)
+            else:
+                os.environ["QT_QPA_PLATFORM"] = prev_qpa
