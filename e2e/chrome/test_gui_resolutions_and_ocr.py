@@ -65,13 +65,18 @@ from e2e.chrome.terminal_io_helpers import (  # noqa: E402, F401
     _list_child_shell_commands,
     _list_child_shell_pids,
     _probe_terminal_state,
+    clear_x11_clipboard,
     DEFAULT_TERMINAL_LOAD_TIMEOUT,
     detect_terminal_backend,
     parse_stty_size,
+    read_x11_clipboard,
     SHELL_BASENAMES,
     verify_shell_exit_and_respawn,
+    verify_terminal_colorscheme_file,
+    verify_terminal_echo_ocr,
     verify_terminal_resize_reflow,
     wait_for_terminal_loaded,
+    write_x11_clipboard,
 )
 from e2e.common.pyatspi_harness import (  # noqa: E402
     find_all,

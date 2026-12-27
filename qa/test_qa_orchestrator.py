@@ -23,7 +23,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from qa.db import open_qa_db  # noqa: E402
-from qa.qa_runner import build_pyatspi_full_cmd  # noqa: E402
+from qa.qa_runner import (  # noqa: E402
+    build_pyatspi_full_cmd,
+    build_terminal_qterm_cmd,
+    resolve_cmake_gridlock_bin,
+    run_qa_orchestrator,
+)
 from qa.web_dashboard import create_dashboard_server  # noqa: E402
 
 
@@ -368,6 +373,54 @@ class TestQaOrchestrator(unittest.TestCase):
             prompt_on_fail=True,
         )
         self.assertIn("--prompt-on-fail", cmd_prompt)
+
+    def test_terminal_qterm_lane_skips_when_cmake_bin_unset_or_missing(self) -> None:
+        cmd = build_terminal_qterm_cmd(REPO_ROOT)
+        self.assertEqual(cmd[-1], "e2e.chrome.test_gui_resolutions_and_ocr")
+        self.assertEqual(resolve_cmake_gridlock_bin(None, env={}), "")
+        self.assertEqual(
+            resolve_cmake_gridlock_bin(None, env={"GRIDLOCK_CMAKE_BIN": "/opt/gl"}),
+            "/opt/gl",
+        )
+        self.assertEqual(
+            resolve_cmake_gridlock_bin("/custom/gl", env={"GRIDLOCK_CMAKE_BIN": "/opt/gl"}),
+            "/custom/gl",
+        )
+
+        with tempfile.TemporaryDirectory(prefix="gridlock-qa-qterm-") as tmp:
+            db_path = Path(tmp) / "results.db"
+            art_dir = Path(tmp) / "artifacts"
+
+            res_unset = run_qa_orchestrator(
+                suite="terminal-qterm",
+                db_path=db_path,
+                artifacts_dir=art_dir,
+                cmake_gridlock_bin="",
+                dry_run=True,
+                repo_root=REPO_ROOT,
+            )
+            self.assertEqual(res_unset["exit_code"], 0)
+            self.assertEqual(res_unset["run"]["total_skipped"], 1)
+
+            res_missing = run_qa_orchestrator(
+                suite="terminal-qterm",
+                db_path=db_path,
+                artifacts_dir=art_dir,
+                cmake_gridlock_bin=str(Path(tmp) / "nonexistent_gridlock"),
+                dry_run=True,
+                repo_root=REPO_ROOT,
+            )
+            self.assertEqual(res_missing["exit_code"], 0)
+            self.assertEqual(res_missing["run"]["total_skipped"], 1)
+
+            with open_qa_db(db_path) as db:
+                detail = db.get_run_details(res_missing["run"]["id"])
+                self.assertIsNotNone(detail)
+                assert detail is not None
+                case = detail["test_cases"][0]
+                self.assertEqual(case["name"], "terminal-qtermwidget6")
+                self.assertEqual(case["status"], "SKIP")
+                self.assertIn("GRIDLOCK_CMAKE_BIN", case["stdout"])
 
 
 if __name__ == "__main__":

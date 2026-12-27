@@ -51,6 +51,7 @@ ALLOWED_SUITES: tuple[str, ...] = (
     "pyatspi",
     "pyatspi-full",
     "pyatspi-exhaustive",
+    "terminal-qterm",
 )
 
 
@@ -121,6 +122,45 @@ def detect_sibling_gridlock_bin(workspace_root: Path | None = None) -> str:
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
     return ""
+
+
+def resolve_cmake_gridlock_bin(
+    override: str | None = None,
+    *,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Resolve optional ``HAVE_QTERMWIDGET6=1`` CMake/Meson/Bazel-flag binary.
+
+    Args:
+        override: Explicit CLI ``--cmake-gridlock`` override path.
+        env: Optional environment mapping (defaults to ``os.environ``).
+
+    Returns:
+        Trimmed path string from ``override`` or ``GRIDLOCK_CMAKE_BIN``, or
+        ``""`` when unset.
+    """
+    if override is not None:
+        return override.strip()
+    source = env if env is not None else os.environ
+    return source.get("GRIDLOCK_CMAKE_BIN", "").strip()
+
+
+def build_terminal_qterm_cmd(
+    repo_root: Path,
+    *,
+    module_name: str = "e2e.chrome.test_gui_resolutions_and_ocr",
+) -> list[str]:
+    """Build the argv list for the dual-build QTermWidget6 terminal E2E lane.
+
+    Args:
+        repo_root: Repository root path.
+        module_name: Dotted unittest module path to execute.
+
+    Returns:
+        Subprocess argv list ready for ``subprocess.run(..., shell=False)``.
+    """
+    _ = repo_root
+    return [sys.executable, "-u", "-m", "unittest", "-v", module_name]
 
 
 def _detect_git_commit(repo_root: Path) -> str:
@@ -342,6 +382,121 @@ def _run_pyatspi_full_suite(
     _log(f"[qa_runner] Suite {suite_label} finished (exit={rc}, suites={recorded or 1}, {dur} ms)")
 
 
+def _run_terminal_qterm_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    dry_run: bool,
+    cmake_gridlock_bin: str,
+    timeout_sec: int,
+) -> None:
+    """Run e2e/chrome/test_gui_resolutions_and_ocr.py against GRIDLOCK_CMAKE_BIN."""
+    profile = "qtermwidget6:dry-run" if dry_run else "qtermwidget6"
+    if not cmake_gridlock_bin:
+        msg = (
+            "Skipped HAVE_QTERMWIDGET6=1 Terminal lane: "
+            "GRIDLOCK_CMAKE_BIN / --cmake-gridlock is unset."
+        )
+        db.insert_test_case(
+            run_id=run_id,
+            suite="gui_e2e",
+            name="terminal-qtermwidget6",
+            profile=profile,
+            status="SKIP",
+            duration_ms=0,
+            stdout=msg,
+            stderr="",
+        )
+        _log(f"[qa_runner] {msg}")
+        return
+
+    bin_path = Path(cmake_gridlock_bin)
+    if not bin_path.is_file() or not os.access(bin_path, os.X_OK):
+        msg = (
+            "Skipped HAVE_QTERMWIDGET6=1 Terminal lane: "
+            f"GRIDLOCK_CMAKE_BIN is missing or not executable: {cmake_gridlock_bin}"
+        )
+        db.insert_test_case(
+            run_id=run_id,
+            suite="gui_e2e",
+            name="terminal-qtermwidget6",
+            profile=profile,
+            status="SKIP",
+            duration_ms=0,
+            stdout=msg,
+            stderr="",
+        )
+        _log(f"[qa_runner] {msg}")
+        return
+
+    root_str = str(repo_root.resolve())
+    if root_str not in sys.path:
+        sys.path.insert(0, root_str)
+    from e2e.chrome.terminal_io_helpers import detect_terminal_backend
+
+    backend = detect_terminal_backend(bin_path)
+    if backend != "qtermwidget6":
+        msg = (
+            "Skipped HAVE_QTERMWIDGET6=1 Terminal lane: "
+            f"{cmake_gridlock_bin} does not link QTermWidget6 (backend={backend})."
+        )
+        db.insert_test_case(
+            run_id=run_id,
+            suite="gui_e2e",
+            name="terminal-qtermwidget6",
+            profile=profile,
+            status="SKIP",
+            duration_ms=0,
+            stdout=msg,
+            stderr="",
+        )
+        _log(f"[qa_runner] {msg}")
+        return
+
+    if dry_run:
+        msg = (
+            "[dry-run] Verified HAVE_QTERMWIDGET6=1 binary "
+            f"{cmake_gridlock_bin} (backend={backend}) for "
+            "e2e.chrome.test_gui_resolutions_and_ocr"
+        )
+        db.insert_test_case(
+            run_id=run_id,
+            suite="gui_e2e",
+            name="terminal-qtermwidget6",
+            profile=profile,
+            status="PASS",
+            duration_ms=1,
+            stdout=msg,
+            stderr="",
+        )
+        _log(f"[qa_runner] {msg}")
+        return
+
+    _log(f"[qa_runner] Running HAVE_QTERMWIDGET6=1 Terminal lane with {cmake_gridlock_bin}")
+    cmd = build_terminal_qterm_cmd(repo_root)
+    rc, stdout, stderr, dur = _exec_cmd(
+        cmd,
+        cwd=repo_root,
+        extra_env={
+            "GRIDLOCK_BIN": str(bin_path.resolve()),
+            "GRIDLOCK_REQUIRE_QTERMWIDGET6": "1",
+        },
+        timeout_sec=max(timeout_sec, 120),
+    )
+    status = "PASS" if rc == 0 else "FAIL"
+    db.insert_test_case(
+        run_id=run_id,
+        suite="gui_e2e",
+        name="terminal-qtermwidget6",
+        profile=profile,
+        status=status,
+        duration_ms=dur,
+        stdout=stdout,
+        stderr=stderr,
+    )
+    _log(f"[qa_runner] Suite terminal-qterm finished (status={status}, exit={rc}, {dur} ms)")
+
+
 def run_qa_orchestrator(
     *,
     suite: str = "all",
@@ -349,6 +504,7 @@ def run_qa_orchestrator(
     db_path: str | Path | None = None,
     artifacts_dir: str | Path | None = None,
     gridlock_bin: str | None = None,
+    cmake_gridlock_bin: str | None = None,
     dry_run: bool = False,
     timeout_sec: int = 120,
     repo_root: Path | None = None,
@@ -394,6 +550,7 @@ def run_qa_orchestrator(
         resolved_gl = os.environ["GRIDLOCK_BIN"].strip()
     else:
         resolved_gl = detect_sibling_gridlock_bin(root)
+    resolved_cmake_gl = resolve_cmake_gridlock_bin(cmake_gridlock_bin)
 
     t0 = time.monotonic()
     with open_qa_db(resolved_db) as db:
@@ -441,6 +598,23 @@ def run_qa_orchestrator(
                 mode="exhaustive",
                 prompt_on_fail=prompt_on_fail,
             )
+            _run_terminal_qterm_suite(
+                db,
+                run_id,
+                root,
+                dry_run,
+                resolved_cmake_gl,
+                timeout_sec,
+            )
+        if suite == "terminal-qterm":
+            _run_terminal_qterm_suite(
+                db,
+                run_id,
+                root,
+                dry_run,
+                resolved_cmake_gl,
+                timeout_sec,
+            )
 
         total_ms = int((time.monotonic() - t0) * 1000)
         finalized = db.finalize_run(run_id, duration_ms=total_ms)
@@ -466,6 +640,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--suite", default="all", choices=ALLOWED_SUITES)
     parser.add_argument("--profile", default="", help="Optional matrix profile name")
     parser.add_argument("--gridlock", default=None, help="Path to GridLock binary")
+    parser.add_argument(
+        "--cmake-gridlock",
+        default=None,
+        help="Optional HAVE_QTERMWIDGET6=1 GridLock binary (overrides GRIDLOCK_CMAKE_BIN)",
+    )
     parser.add_argument("--db", default=None, help="SQLite DB path (default: qa_results/results.db)")
     parser.add_argument(
         "--artifacts-dir", default=None, help="Artifacts root (default: qa_results/artifacts)"
@@ -487,6 +666,7 @@ def main(argv: list[str] | None = None) -> int:
             db_path=args.db,
             artifacts_dir=args.artifacts_dir,
             gridlock_bin=args.gridlock,
+            cmake_gridlock_bin=args.cmake_gridlock,
             dry_run=args.dry_run,
             timeout_sec=args.timeout,
             prompt_on_fail=args.prompt_on_fail,

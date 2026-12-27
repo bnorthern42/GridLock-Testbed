@@ -5,6 +5,7 @@ required).
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -28,6 +29,8 @@ from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
     parse_resolutions,
     parse_stty_size,
     verify_shell_exit_and_respawn,
+    verify_terminal_colorscheme_file,
+    verify_terminal_echo_ocr,
     verify_terminal_resize_reflow,
     wait_for_terminal_loaded,
 )
@@ -401,6 +404,39 @@ class TestGuiResolutionsAndOcrOffline(unittest.TestCase):
         same_pid, msg_same = verify_shell_exit_and_respawn([1001], [], [1001])
         self.assertFalse(same_pid)
         self.assertIn("new", msg_same.lower())
+
+    def test_verify_terminal_echo_ocr_rejects_window_title_false_green(self) -> None:
+        ok, msg = verify_terminal_echo_ocr("GridLock - ws\nFile Edit View\n", "PTYTOK9472")
+        self.assertFalse(ok)
+        self.assertIn("PTYTOK9472", msg)
+
+        bad_tok_ok, _ = verify_terminal_echo_ocr("GridLock - ws", "gridlock")
+        self.assertFalse(bad_tok_ok)
+
+        hit_ok, hit_msg = verify_terminal_echo_ocr(
+            "user@host$ echo PTYTOK9472\nPTYTOK9472\n", "PTYTOK9472"
+        )
+        self.assertTrue(hit_ok, hit_msg)
+
+    def test_verify_terminal_colorscheme_file_validates_konsole_sections(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_term_cs_") as td:
+            good = Path(td) / "GridLock_gridlock_slate_1234abcd.colorscheme"
+            good.write_text(
+                "[Background]\nBold=false\nColor=22,24,29\nTransparency=false\n\n"
+                "[Color0]\nBold=false\nColor=18,20,24\nTransparency=false\n\n"
+                "[Color7]\nBold=false\nColor=220,225,235\nTransparency=false\n\n"
+                "[Foreground]\nBold=false\nColor=220,225,235\nTransparency=false\n\n"
+                "[General]\nDescription=GridLock gridlock_slate\nOpacity=1\n",
+                encoding="utf-8",
+            )
+            info = verify_terminal_colorscheme_file(good)
+            self.assertEqual(info["name"], good.name)
+            self.assertGreaterEqual(info["size"], 64)
+
+            bad = Path(td) / "GridLock_broken.colorscheme"
+            bad.write_text("[General]\nDescription=empty\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                verify_terminal_colorscheme_file(bad)
 
 
 if __name__ == "__main__":
