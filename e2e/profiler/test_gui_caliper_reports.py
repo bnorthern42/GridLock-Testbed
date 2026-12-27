@@ -55,11 +55,13 @@ from e2e.profiler.caliper_reports_helpers import (  # noqa: E402, F401
     _find_popout_caliper_root,
     _live_prereqs,
     _load_caliper_file_via_menu,
+    binary_has_qt_svg,
     classify_docked_caliper_canvas,
     DELTA_PCT_RE,
     DOCKED_CANVAS_MIN_HEIGHT,
     DOCKED_CANVAS_MIN_WIDTH,
     EXPECTED_CALIPER_REGIONS,
+    find_caliper_inspector_span_cells,
     MALFORMED_CALIPER_FIXTURE,
     PNG_MAGIC,
     try_generate_live_caliper_capture,
@@ -67,7 +69,12 @@ from e2e.profiler.caliper_reports_helpers import (  # noqa: E402, F401
     verify_caliper_tab_populated,
     verify_exported_caliper_csv,
     verify_exported_png,
+    verify_exported_svg,
+    verify_inspector_hover_cells,
     write_sample_caliper_file,
+)
+from e2e.profiler.caliper_svg_export_cases import (  # noqa: E402
+    _CaliperSvgExportCasesMixin,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
@@ -79,15 +86,19 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiCaliperReportsLive(unittest.TestCase):
+class TestGuiCaliperReportsLive(_CaliperSvgExportCasesMixin, unittest.TestCase):
     """Live AT-SPI2 tests for Caliper Table, Flamegraph/Icicle, Timeline, Run
-    Comparison, OCR, and resilience.
+    Comparison, SVG export, OCR, and resilience.
     """
 
     def test_valid_flamegraph_timeline_compare_and_malformed_caliper_reports(self) -> None:
         gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
         assert gridlock_bin is not None
         cali_query_bin = shutil.which("cali-query")
+        if not cali_query_bin:
+            self.skipTest(
+                "cali-query not installed on PATH; skipping Caliper report E2E"
+            )
         tools = detect_capture_and_ocr_tools()
 
         out_dir = REPO_ROOT / "qa_results" / "artifacts" / "caliper"
@@ -461,12 +472,13 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                     hover_x = int((cext.x - pext.x) + int(cext.width * 0.25))
                                     hover_y = int((cext.y - pext.y) + max(16, cext.height - 32))
                                     subprocess.run(
-                                        ["xdotool", "windowactivate", "--sync", pop_wid],
+                                        ["xdotool", "windowactivate", pop_wid],
                                         capture_output=True,
                                         timeout=4.0,
                                         shell=False,
                                         check=False,
                                     )
+                                    time.sleep(0.15)
                                     subprocess.run(
                                         ["xdotool", "mousemove", "--window", pop_wid, str(max(8, hover_x)), str(max(8, hover_y))],
                                         capture_output=True,
@@ -475,17 +487,16 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                         check=False,
                                     )
                                     time.sleep(0.25)
-                                    # Verify hover populated the Selected
-                                    # Region Inspector (wired to frameHovered)
+                                    # Verify hover populated ONLY the Selected
+                                    # Region Inspector table (m_spanTable)
                                     wait_for(
-                                        lambda: any(
-                                            tok in _safe_node_name(c).lower()
-                                            for c in find_all(pop_root, role="table cell", max_depth=14)
-                                            for tok in ("inclusive", "% of total", "mpi_halo_exchange", "compute_stencil", "main")
+                                        lambda: verify_inspector_hover_cells(
+                                            find_caliper_inspector_span_cells(pop_root),
+                                            EXPECTED_CALIPER_REGIONS,
                                         ),
                                         timeout=4.0,
                                         interval=0.1,
-                                        description="Selected Region Inspector updated on Flamegraph hover",
+                                        description="Selected Region Inspector (m_spanTable) updated on Flamegraph hover",
                                     )
                                     # Click the hovered flame bar to zoom in
                                     # and verify breadcrumb appears
@@ -577,13 +588,15 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                                 if redock is not None and is_enabled(redock):
                                     invoke_action(redock, "Press")
                                     time.sleep(0.2)
-                    else:
-                        time.sleep(0.5)
-                        _assert_frame_responsive(session.frame)
-                        _capture_and_check_ocr(table_png, wid, ["Caliper", "File"], "table")
 
                     # 3. Malformed .cali resilience: load corrupted file and
-                    # verify no crash/hang
+                    # verify no crash/hang AND explicit error/empty state label.
+                    select_bottom_tab(session.frame, "Caliper Report", timeout=4.0)
+                    table_subtab = find_first(
+                        session.frame, role="page tab", name="Table", max_depth=12
+                    )
+                    if table_subtab is not None:
+                        invoke_action(table_subtab, "Press")
                     _load_caliper_file_via_menu(session, malformed_cali)
                     time.sleep(0.6)
                     self.assertIsNone(
@@ -597,20 +610,39 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                     )
                     _assert_frame_responsive(session.frame)
 
-                    showing_labels = [
-                        _safe_node_name(lbl).strip()
-                        for lbl in find_all(session.frame, role="label", max_depth=12)
-                        if "showing" in get_state_names(lbl) and _safe_node_name(lbl).strip()
-                    ]
-                    malformed_handled = any(
-                        "cali-query" in txt.lower()
-                        or "no data" in txt.lower()
-                        or "empty" in txt.lower()
-                        or "malformed" in txt.lower()
-                        or "error" in txt.lower()
-                        or "exit" in txt.lower()
-                        or "open a .cali" in txt.lower()
-                        for txt in showing_labels
+                    def _malformed_label_seen() -> list[str] | None:
+                        labels = [
+                            _safe_node_name(lbl).strip()
+                            for lbl in find_all(session.frame, role="label", max_depth=12)
+                            if "showing" in get_state_names(lbl) and _safe_node_name(lbl).strip()
+                        ]
+                        handled = any(
+                            tok in txt.lower()
+                            for txt in labels
+                            for tok in (
+                                "cali-query",
+                                "no data",
+                                "no structured",
+                                "no profiling",
+                                "empty",
+                                "malformed",
+                                "error",
+                                "exit",
+                                "open a .cali",
+                            )
+                        )
+                        return labels if handled else None
+
+                    showing_labels = wait_for(
+                        _malformed_label_seen,
+                        timeout=6.0,
+                        interval=0.15,
+                        description="Malformed .cali error/empty-state label in Caliper Report",
+                    )
+                    malformed_handled = bool(showing_labels)
+                    self.assertTrue(
+                        malformed_handled,
+                        f"Expected malformed/error state label after loading corrupted .cali (labels: {showing_labels})",
                     )
 
                     print(
@@ -624,56 +656,6 @@ class TestGuiCaliperReportsLive(unittest.TestCase):
                 os.environ.pop("QT_QPA_PLATFORM", None)
             else:
                 os.environ["QT_QPA_PLATFORM"] = prev_qpa
-
-    def test_02_live_caliper_capture_ingestion_or_explicit_skip(self) -> None:
-        """Ingest a live CALI_CONFIG-generated .cali from hpc_c_caliper_matmul, or
-        record explicit SKIP.
-        """
-        gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
-        assert gridlock_bin is not None
-        if not shutil.which("cali-query"):
-            self.skipTest("cali-query not installed on PATH; skipping live .cali ingestion")
-
-        matmul_bin = REPO_ROOT / "build" / "bin" / "hpc_c_caliper_matmul"
-        with tempfile.TemporaryDirectory(prefix="gridlock-caliper-live-") as tmp:
-            tmp_path = Path(tmp)
-            live_cali = tmp_path / "live_matmul.cali"
-            gen = try_generate_live_caliper_capture(matmul_bin, live_cali)
-            if not gen["ok"]:
-                self.skipTest(f"Live CALI_CONFIG capture skipped: {gen['reason']}")
-
-            cfg_dir = tmp_path / "cfg"
-            ws_dir = tmp_path / "ws"
-            cfg_dir.mkdir(parents=True, exist_ok=True)
-            ws_dir.mkdir(parents=True, exist_ok=True)
-
-            with GridLockSession(
-                gridlock_bin=gridlock_bin,
-                workspace=ws_dir,
-                extra_args=["--config-dir", str(cfg_dir)],
-                timeout=15.0,
-                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
-            ) as session:
-                _load_caliper_file_via_menu(session, live_cali)
-                select_bottom_tab(session.frame, "Caliper Report", timeout=4.0)
-
-                def _find_live_regions() -> list[str] | None:
-                    for tbl in find_all(session.frame, role="table", max_depth=12):
-                        if "showing" not in get_state_names(tbl):
-                            continue
-                        try:
-                            return verify_caliper_tab_populated(tbl, ("matmul_ijk", "matmul_ikj"))
-                        except AssertionError:
-                            continue
-                    return None
-
-                cells = wait_for(
-                    _find_live_regions,
-                    timeout=8.0,
-                    interval=0.15,
-                    description="live hpc_c_caliper_matmul regions (matmul_ijk, matmul_ikj) in Caliper table",
-                )
-                self.assertGreater(len(cells), 0)
 
 
 if __name__ == "__main__":

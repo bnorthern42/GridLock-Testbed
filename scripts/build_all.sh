@@ -17,9 +17,33 @@ log() {
     printf '[gridlock-testbed] %s\n' "$*"
 }
 
+detect_caliper() {
+    if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists caliper 2>/dev/null; then
+        return 0
+    fi
+    if command -v ldconfig >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -q 'libcaliper\.so'; then
+        return 0
+    fi
+    local dir
+    for dir in /usr/local/lib64 /usr/local/lib /usr/lib64 /usr/lib; do
+        if compgen -G "${dir}/libcaliper.so*" >/dev/null 2>&1; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 build_core() {
+    local cmake_args=("-DCMAKE_BUILD_TYPE=Debug")
+    if detect_caliper; then
+        log "Detected libcaliper; configuring with -DENABLE_CALIPER=ON"
+        cmake_args+=("-DENABLE_CALIPER=ON")
+    else
+        log "libcaliper not detected; configuring with -DENABLE_CALIPER=OFF (no-op hooks)"
+        cmake_args+=("-DENABLE_CALIPER=OFF")
+    fi
     log "Configuring CMake core/HPC targets (Debug, -g -O0)..."
-    cmake -S "$ROOT_DIR" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Debug
+    cmake -S "$ROOT_DIR" -B "$BUILD_DIR" "${cmake_args[@]}"
     cmake --build "$BUILD_DIR" -j"$(nproc 2>/dev/null || echo 4)"
 }
 

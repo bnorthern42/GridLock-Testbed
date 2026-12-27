@@ -218,6 +218,153 @@ def verify_exported_png(png_path: str | Path) -> tuple[bool, str]:
     return True, ""
 
 
+def verify_exported_svg(svg_path: str | Path) -> tuple[bool, str]:
+    """Verify exported SVG exists, is non-empty, and contains valid SVG markup.
+
+    Args:
+        svg_path: Path to the exported ``.svg`` file.
+
+    Returns:
+        Tuple ``(ok, reason)`` describing validation outcome.
+    """
+    p = Path(svg_path)
+    if not p.is_file() or p.stat().st_size == 0:
+        return False, f"Exported SVG missing or empty: {p}"
+    text = p.read_text(encoding="utf-8", errors="replace")
+    lower = text.lower()
+    if "<svg" not in lower or "</svg>" not in lower:
+        return False, f"Exported SVG missing <svg>...</svg> markup: {text[:160]!r}"
+    return True, ""
+
+
+def binary_has_qt_svg(
+    gridlock_bin: str | Path,
+    *,
+    ldd_output: str | None = None,
+) -> bool:
+    """Return True if ``gridlock_bin`` links ``libQt6Svg.so`` cleanly.
+
+    Args:
+        gridlock_bin: Path to the GridLock ELF binary.
+        ldd_output: Optional pre-captured ``ldd`` stdout for offline testing.
+
+    Returns:
+        True when ``libQt6Svg`` is linked and resolved, False otherwise.
+    """
+    out = ldd_output
+    if out is None:
+        ldd_bin = shutil.which("ldd")
+        bin_p = Path(gridlock_bin)
+        if not ldd_bin or not bin_p.is_file():
+            return False
+        proc = subprocess.run(
+            [ldd_bin, str(bin_p)],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=10,
+            check=False,
+        )
+        out = proc.stdout or ""
+    for line in out.splitlines():
+        low = line.lower()
+        if "libqt6svg" in low and "not found" not in low:
+            return True
+    return False
+
+
+def _child_at(node: Any, index: int) -> Any | None:
+    """Safely fetch child ``index`` from a pyatspi or mock accessible node."""
+    try:
+        if hasattr(node, "getChildAtIndex"):
+            return node.getChildAtIndex(index)
+        return node[index]
+    except Exception:  # Node may have fewer children or be defunct.
+        return None
+
+
+def find_caliper_inspector_span_cells(root: Any) -> list[str]:
+    """Read table cells strictly from CaliperProfilerView's Selected Region table.
+
+    Navigates ``Fit`` button -> ``CaliperProfilerView`` -> ``split pane`` ->
+    right child (``m_inspectorPanel``) -> second ``table`` (``m_spanTable``) so
+    unrelated Compare or Report tables in ``root`` can never satisfy hover checks.
+
+    Args:
+        root: Accessible root containing ``CaliperProfilerView``.
+
+    Returns:
+        Non-empty cell strings from ``m_spanTable`` (empty list if not found).
+    """
+    fit_btn = find_first(root, role="button", name="Fit", max_depth=14) or find_first(
+        root, role="push button", name="Fit", max_depth=14
+    )
+    if fit_btn is None:
+        return []
+    prof_root = getattr(fit_btn, "parent", None)
+    while prof_root is not None and find_first(prof_root, role="split pane", max_depth=4) is None:
+        prof_root = getattr(prof_root, "parent", None)
+    if prof_root is None:
+        return []
+    splitter = find_first(prof_root, role="split pane", max_depth=4)
+    if splitter is None:
+        return []
+    try:
+        count = int(splitter.childCount)
+    except Exception:  # Defunct AT-SPI node.
+        return []
+    if count < 2:
+        return []
+    inspector_panel = None
+    for idx in range(count - 1, -1, -1):
+        child = _child_at(splitter, idx)
+        if child is None:
+            continue
+        if find_first(child, role="label", name="Selected Region", max_depth=4) is not None:
+            inspector_panel = child
+            break
+    if inspector_panel is None:
+        return []
+    tables = find_all(inspector_panel, role="table", max_depth=6)
+    if not tables:
+        return []
+    # Right pane contains Run Metadata (tables[0]) and Selected Region (tables[-1]).
+    span_table = tables[-1] if len(tables) >= 2 else tables[0]
+    return [
+        _safe_node_name(c).strip()
+        for c in find_all(span_table, role="table cell", max_depth=4)
+        if _safe_node_name(c).strip()
+    ]
+
+
+def verify_inspector_hover_cells(
+    span_cells: Sequence[str],
+    expected_regions: Sequence[str],
+) -> bool:
+    """Verify Selected Region Inspector cells reflect a hovered flamegraph span.
+
+    Args:
+        span_cells: Strings extracted exclusively from ``m_spanTable``.
+        expected_regions: Known region names in the loaded Caliper capture.
+
+    Returns:
+        True when ``span_cells`` includes timing/metric fields and a known region.
+    """
+    if not span_cells:
+        return False
+    lower_cells = [c.lower() for c in span_cells]
+    has_metric = any(
+        tok in cell
+        for cell in lower_cells
+        for tok in ("inclusive", "% of total", "exclusive", "ms")
+    )
+    region_tokens = tuple(r.lower() for r in expected_regions) + ("main",)
+    has_region = any(
+        tok in cell for cell in lower_cells for tok in region_tokens
+    )
+    return has_metric and has_region
+
+
 def try_generate_live_caliper_capture(
     binary_path: str | Path,
     out_cali_path: str | Path,
@@ -227,8 +374,8 @@ def try_generate_live_caliper_capture(
     """Attempt to run hpc_c_caliper_matmul under CALI_CONFIG to produce a live
     .cali capture.
     """
-    bin_p = Path(binary_path)
-    out_p = Path(out_cali_path)
+    bin_p = Path(binary_path).resolve()
+    out_p = Path(out_cali_path).resolve()
     if not bin_p.is_file() or not os.access(bin_p, os.X_OK):
         return {
             "ok": False,

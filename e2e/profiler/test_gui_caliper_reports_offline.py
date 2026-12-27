@@ -15,12 +15,16 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.profiler.test_gui_caliper_reports import (  # noqa: E402
+    binary_has_qt_svg,
     classify_docked_caliper_canvas,
+    find_caliper_inspector_span_cells,
     try_generate_live_caliper_capture,
     verify_caliper_compare_deltas,
     verify_caliper_tab_populated,
     verify_exported_caliper_csv,
     verify_exported_png,
+    verify_exported_svg,
+    verify_inspector_hover_cells,
     write_sample_caliper_file,
 )
 
@@ -188,6 +192,121 @@ class TestGuiCaliperReportsOffline(unittest.TestCase):
             self.assertFalse(res["ok"])
             self.assertIsNone(res["path"])
             self.assertIn("not found", res["reason"].lower())
+
+    def test_verify_exported_svg_validates_vector_markup(self) -> None:
+        """Accepts valid <svg>...</svg> files and rejects non-SVG or empty files."""
+        with tempfile.TemporaryDirectory(prefix="gridlock-svg-offline-") as tmp:
+            root = Path(tmp)
+            good_svg = root / "chart.svg"
+            good_svg.write_text(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400">'
+                '<rect width="100" height="50"/></svg>\n',
+                encoding="utf-8",
+            )
+            ok, msg = verify_exported_svg(good_svg)
+            self.assertTrue(ok, msg)
+
+            bad_svg = root / "not_svg.svg"
+            bad_svg.write_text("<html><body>not svg</body></html>\n", encoding="utf-8")
+            ok_bad, _ = verify_exported_svg(bad_svg)
+            self.assertFalse(ok_bad)
+
+            missing_ok, _ = verify_exported_svg(root / "missing.svg")
+            self.assertFalse(missing_ok)
+
+    def test_binary_has_qt_svg_parses_ldd_output(self) -> None:
+        """Detects libQt6Svg linkage while ignoring unresolved entries."""
+        self.assertTrue(
+            binary_has_qt_svg(
+                "/nonexistent/gridlock",
+                ldd_output="\tlibQt6Svg.so.6 => /lib64/libQt6Svg.so.6 (0x001)\n",
+            )
+        )
+        self.assertFalse(
+            binary_has_qt_svg(
+                "/nonexistent/gridlock",
+                ldd_output="\tlibQt6Svg.so.6 => not found\n",
+            )
+        )
+        self.assertFalse(
+            binary_has_qt_svg(
+                "/nonexistent/gridlock",
+                ldd_output="\tlibQt6Widgets.so.6 => /lib64/libQt6Widgets.so.6 (0x001)\n",
+            )
+        )
+
+    def test_find_caliper_inspector_span_cells_ignores_unrelated_tables(self) -> None:
+        """Scopes Inspector hover lookup strictly to the right-pane span table."""
+        unrelated_compare_table = _MockNode(
+            "",
+            "table",
+            [
+                _MockNode("main/mpi_halo_exchange", "table cell"),
+                _MockNode("Inclusive", "table cell"),
+                _MockNode("+12.0%", "table cell"),
+            ],
+        )
+        metadata_table = _MockNode(
+            "",
+            "table",
+            [
+                _MockNode("Total Time", "table cell"),
+                _MockNode("2380.0 ms", "table cell"),
+            ],
+        )
+        empty_span_table = _MockNode("", "table", [])
+        populated_span_table = _MockNode(
+            "",
+            "table",
+            [
+                _MockNode("Region", "table cell"),
+                _MockNode("main/mpi_halo_exchange", "table cell"),
+                _MockNode("Inclusive", "table cell"),
+                _MockNode("425.00 ms", "table cell"),
+                _MockNode("% of Total", "table cell"),
+                _MockNode("18.5%", "table cell"),
+            ],
+        )
+
+        # Build a mock CaliperProfilerView with Fit button + split pane:
+        # left pane holds unrelated_compare_table, right pane holds metadata + span tables.
+        def _build_mock_root(span_tbl: _MockNode) -> _MockNode:
+            inspector_panel = _MockNode(
+                "caliperProfInspectorPanel",
+                "panel",
+                [
+                    _MockNode("Run Metadata", "label"),
+                    metadata_table,
+                    _MockNode("Selected Region", "label"),
+                    span_tbl,
+                ],
+            )
+            splitter = _MockNode(
+                "",
+                "split pane",
+                [
+                    _MockNode("viewStack", "panel", [unrelated_compare_table]),
+                    inspector_panel,
+                ],
+            )
+            toolbar = _MockNode("", "panel", [_MockNode("Fit", "push button")])
+            prof_root = _MockNode("CaliperProfilerView", "panel", [toolbar, splitter])
+            # Wire parent pointers like pyatspi nodes so _find_caliper_inspector works
+            toolbar.parent = prof_root
+            toolbar[0].parent = toolbar
+            splitter.parent = prof_root
+            return prof_root
+
+        root_empty = _build_mock_root(empty_span_table)
+        empty_cells = find_caliper_inspector_span_cells(root_empty)
+        self.assertEqual(empty_cells, [])
+        self.assertFalse(verify_inspector_hover_cells(empty_cells, ("mpi_halo_exchange", "compute_stencil")))
+
+        root_pop = _build_mock_root(populated_span_table)
+        pop_cells = find_caliper_inspector_span_cells(root_pop)
+        self.assertIn("Inclusive", pop_cells)
+        self.assertTrue(verify_inspector_hover_cells(pop_cells, ("mpi_halo_exchange", "compute_stencil")))
 
 
 if __name__ == "__main__":

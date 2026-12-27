@@ -126,6 +126,23 @@ if(ENABLE_CALIPER)
             set(HAVE_CALIPER TRUE)
         endif()
     endif()
+    if(NOT HAVE_CALIPER)
+        find_path(CALIPER_FALLBACK_INCLUDE_DIR NAMES caliper/cali.h
+            PATHS /usr/local/include /usr/include)
+        find_library(CALIPER_FALLBACK_LIBRARY NAMES caliper
+            PATHS /usr/local/lib64 /usr/local/lib /usr/lib64 /usr/lib)
+        if(CALIPER_FALLBACK_INCLUDE_DIR AND CALIPER_FALLBACK_LIBRARY)
+            set(CALIPER_INCLUDE_DIRS "${CALIPER_FALLBACK_INCLUDE_DIR}")
+            set(CALIPER_LIBRARIES "${CALIPER_FALLBACK_LIBRARY}")
+            get_filename_component(CALIPER_LIBRARY_DIRS "${CALIPER_FALLBACK_LIBRARY}" DIRECTORY)
+            set(HAVE_CALIPER TRUE)
+        endif()
+    endif()
+    if(HAVE_CALIPER)
+        message(STATUS "Caliper enabled: includes=${CALIPER_INCLUDE_DIRS} libs=${CALIPER_LIBRARIES}")
+    else()
+        message(STATUS "ENABLE_CALIPER=ON requested, but libcaliper was not found; building no-op hooks")
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -154,6 +171,11 @@ target_compile_options(hpc_c_caliper_matmul PRIVATE -std=c17 ${DEBUG_FLAGS} -Wal
 if(HAVE_CALIPER)
     target_compile_definitions(hpc_c_caliper_matmul PRIVATE USE_CALIPER)
     target_include_directories(hpc_c_caliper_matmul PRIVATE ${CALIPER_INCLUDE_DIRS})
+    if(CALIPER_LIBRARY_DIRS)
+        target_link_directories(hpc_c_caliper_matmul PRIVATE ${CALIPER_LIBRARY_DIRS})
+        set_target_properties(hpc_c_caliper_matmul PROPERTIES
+            BUILD_RPATH "${CALIPER_LIBRARY_DIRS}")
+    endif()
     target_link_libraries(hpc_c_caliper_matmul PRIVATE ${CALIPER_LIBRARIES})
 endif()
 
@@ -193,6 +215,11 @@ target_compile_options(hpc_cpp_caliper_matmul PRIVATE -std=c++17 ${DEBUG_FLAGS} 
 if(HAVE_CALIPER)
     target_compile_definitions(hpc_cpp_caliper_matmul PRIVATE USE_CALIPER)
     target_include_directories(hpc_cpp_caliper_matmul PRIVATE ${CALIPER_INCLUDE_DIRS})
+    if(CALIPER_LIBRARY_DIRS)
+        target_link_directories(hpc_cpp_caliper_matmul PRIVATE ${CALIPER_LIBRARY_DIRS})
+        set_target_properties(hpc_cpp_caliper_matmul PROPERTIES
+            BUILD_RPATH "${CALIPER_LIBRARY_DIRS}")
+    endif()
     target_link_libraries(hpc_cpp_caliper_matmul PRIVATE ${CALIPER_LIBRARIES})
 endif()
 
