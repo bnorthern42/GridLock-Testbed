@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (43 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (44 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## Directory Layout (`e2e/` Subpackages)
 
@@ -14,7 +14,7 @@ All suites are organized into category packages (each `.py` module targets `<= 7
 | `e2e/editor/` | Modal/multi-cursor, Tree-sitter polyglot, Explorer CRUD & editor safety, C/C++/polyglot refactoring, Search/Palette, Search Everywhere, LSP/clangd |
 | `e2e/build/` | GNU Make & Autotools, Meson/CMake/single-file builds, Build Profiles, ProjectWizard & Launch Options popover |
 | `e2e/debugger/` | Edge cases, HPC OpenMP/MPI execution, polyglot serial/parallel matrices, GDB vs LLDB-DAP parity, HPC tools/patching, ECC, catchpoints/timepoints, attach/core/remote, PMPI diagnostics, pthread/OpenMP locks |
-| `e2e/plugins/` | Plugins/snippets, ABI v2.1/lockfile/Lua sandbox, pure-C99 ABI v2.1 host vtables, ABI v2.2 compat/`plugin_lang_api.h`/trust gate, Lua `gl.*` 14-namespace API, workspace trust, MCP server |
+| `e2e/plugins/` | Plugins/snippets, ABI v2.1/lockfile/Lua sandbox, pure-C99 ABI v2.1 host vtables, ABI v2.2 compat/`plugin_lang_api.h`/trust gate, ABI v2.2 `plugin_ide_api.h` 7-hook probe & `lang_pack_template`, Lua `gl.*` 14-namespace API, workspace trust, MCP server |
 | `e2e/vcs/` | Split Git dock layout/hygiene and mutating Git workflows on disposable repos |
 | `e2e/profiler/` | Caliper flamegraph/timeline/compare reports, Docs/Tutorials/Theme Importer |
 | `e2e/config/` | Config autoreload, sessions/resilience, XDG isolation & cache pruning, headless CLI `--batch` SARIF/JUnit/JSON suite |
@@ -71,20 +71,20 @@ CI=true python3 -m unittest -v e2e/common/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 43-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 44-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 43-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 44-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/43] Running ..."]
+    B --> C["Emit live progress: [i/44] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 43 Sequential GUI Test Suites"]
+    D --> E["Execute 44 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -93,7 +93,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (43 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (44 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -946,6 +946,24 @@ flowchart TD
     U --> L["Open demo.foo & demo_cpp_only.foo: verify semantic spans across dark/light/solarized_dark, nested cpp TreeSitterLexer injection, folds & @ outline click-to-jump (line 12)"]
     L --> M["Verify malformed/out-of-bounds spans & 4 cyclic/past-EOF outline entries dropped cleanly"]
     M --> T["Untrusted workspace: assert pre-dlopen block (0 sentinel, 0 providers) + workspace plugins.toml sync refused until trusted"]
+```
+
+</details>
+
+<details>
+<summary><strong>44. <code>test_gui_plugin_ide_abi_v22.py</code> - ABI v2.2 <code>plugin_ide_api.h</code> 7-Hook Probe &amp; <code>lang_pack_template</code> Validation</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/plugins/test_gui_plugin_ide_abi_v22_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/plugins/test_gui_plugin_ide_abi_v22.py
+```
+
+```mermaid
+flowchart TD
+    P["Compile pure-C99 (-std=c99 -Werror) 7-hook plugin_ide_api.h probe & --verify-plugin abi=2.2"] --> R["Verify all 7 register_* hooks return rc=0 with non-zero handles (build, refactor, lsp, formatter, file_icon, lang_metadata, diag_parser)"]
+    R --> U["Exercise live UI side effects on Barfile + demo.bar: BAR Explorer icon, ## Toggle Comment, Format Document, Refactor -> BarLang: Insert Banner, Tools -> Build Target -> demo.bar:4 Build Diagnostics row"]
+    U --> D["Disable + Hot-Reload plugin: assert shutdown + 4/4 destroy_user_data, removed Refactor item & crash-free post-unload Format"]
+    D --> T["Copy ../Gridlock/plugins/examples/lang_pack_template/ into temp dir -> compile -Wpedantic -Werror -> load ToyLang -> verify @toy_compute outline, trailing-space formatter & clean unload"]
 ```
 
 </details>
