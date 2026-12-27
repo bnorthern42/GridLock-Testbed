@@ -5,6 +5,7 @@ required).
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,12 +15,16 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.chrome.test_gui_chrome_and_menus import (  # noqa: E402
+    audit_menu_bar_hygiene,
     check_address_space_toolbar,
     check_main_toolbar,
     check_menu_bar,
     check_window_chrome,
     parse_pc_seek_address,
     parse_section_label_address,
+    seed_breadcrumb_overflow_workspace,
+    seed_session_snapshot_fixtures,
+    validate_session_snapshots_menu_items,
 )
 
 
@@ -240,6 +245,113 @@ class TestGuiChromeAndMenusOffline(unittest.TestCase):
         self.assertEqual(parse_section_label_address(".text 0x4003b0 (sym.main)"), 0x4003B0)
         self.assertEqual(parse_section_label_address("stack 0x7fffffffe000"), 0x7FFFFFFFE000)
         self.assertIsNone(parse_section_label_address("stack"))
+
+    def test_audit_menu_bar_hygiene_enforces_direct_cap_and_depth_1(self) -> None:
+        ok_frame = _make_full_mock_frame()
+        mb = ok_frame[2]
+        report = audit_menu_bar_hygiene(
+            mb,
+            expected_menus=("File", "Edit", "View", "Debug", "VCS", "Tools", "Help"),
+            max_direct_items=12,
+            max_submenu_depth=1,
+        )
+        self.assertEqual(report["File"]["direct_count"], 2)
+        self.assertEqual(report["File"]["max_depth"], 0)
+
+        # Exceeding 12 direct items must raise
+        bloated = _MockNode(
+            "",
+            "menu bar",
+            [
+                _MockNode(
+                    "File",
+                    "menu item",
+                    [
+                        _MockNode(
+                            "",
+                            "popup menu",
+                            [_MockNode(f"Item {i}", "menu item") for i in range(13)],
+                        )
+                    ],
+                )
+            ],
+        )
+        with self.assertRaises(AssertionError) as ctx_cap:
+            audit_menu_bar_hygiene(bloated, expected_menus=("File",))
+        self.assertIn("13 direct items", str(ctx_cap.exception))
+
+        # Depth-2 nested submenu must raise
+        deep_nested = _MockNode(
+            "",
+            "menu bar",
+            [
+                _MockNode(
+                    "Tools",
+                    "menu item",
+                    [
+                        _MockNode(
+                            "",
+                            "popup menu",
+                            [
+                                _MockNode(
+                                    "Sub1",
+                                    "menu item",
+                                    [
+                                        _MockNode(
+                                            "",
+                                            "popup menu",
+                                            [
+                                                _MockNode(
+                                                    "Sub2",
+                                                    "menu item",
+                                                    [
+                                                        _MockNode(
+                                                            "",
+                                                            "popup menu",
+                                                            [_MockNode("Leaf", "menu item")],
+                                                        )
+                                                    ],
+                                                )
+                                            ],
+                                        )
+                                    ],
+                                )
+                            ],
+                        )
+                    ],
+                )
+            ],
+        )
+        with self.assertRaises(AssertionError) as ctx_depth:
+            audit_menu_bar_hygiene(deep_nested, expected_menus=("Tools",))
+        self.assertIn("submenu depth 2", str(ctx_depth.exception))
+
+    def test_session_snapshot_and_breadcrumb_fixture_helpers(self) -> None:
+        valid_items = [
+            "Save Named Snapshot...",
+            *[f"snap_{i:02d}" for i in range(15, 5, -1)],
+            "Manage / Load Snapshot...",
+        ]
+        summary = validate_session_snapshots_menu_items(valid_items, total_seeded=15, max_visible=10)
+        self.assertEqual(len(summary["visible_snapshots"]), 10)
+        self.assertTrue(summary["has_overflow_action"])
+
+        # Missing overflow action must fail when > 10 seeded
+        with self.assertRaises(AssertionError):
+            validate_session_snapshots_menu_items(valid_items[:-1], total_seeded=15, max_visible=10)
+
+        with tempfile.TemporaryDirectory(prefix="gl-hygiene-off-") as td:
+            ws = Path(td)
+            snaps = seed_session_snapshot_fixtures(ws, count=15)
+            self.assertEqual(len(snaps), 15)
+            self.assertTrue(snaps[0].stat().st_mtime < snaps[-1].stat().st_mtime)
+
+            bc = seed_breadcrumb_overflow_workspace(
+                ws, file_count=25, symbol_count=25, large_dir_file_count=50
+            )
+            self.assertEqual(len(list(bc["medium_dir"].glob("*.cpp"))), 25)
+            self.assertEqual(len(list(bc["large_dir"].glob("*.cpp"))), 50)
+            self.assertIn("int fn_25(", bc["primary_file"].read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

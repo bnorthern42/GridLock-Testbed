@@ -36,11 +36,17 @@ from e2e.pyatspi_smoke import _safe_node_name, _safe_node_role  # noqa: E402
 def _select_preferences_plugins_page(
     session: GridLockSession,
 ) -> tuple[Any, subprocess.Popen[str]]:
-    """Open Tools -> Plugins -> Manage Plugins... directly to the Preferences
-    Plugins page.
+    """Open Tools -> Plugins -> Manage / Install Plugins... directly to the
+    Preferences Plugins page.
     """
     dialog, helper = _open_menu_dialog(
-        session.app, session.frame, session.pid, "Tools", "Plugins", "Manage Plugins...", timeout=6.0
+        session.app,
+        session.frame,
+        session.pid,
+        "Tools",
+        "Plugins",
+        "Manage / Install Plugins...",
+        timeout=6.0,
     )
     wait_for(
         lambda: find_first(dialog, role="button", name_regex=r"Reload\s*/\s*Recompile", max_depth=14) is not None,

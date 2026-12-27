@@ -18,6 +18,7 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     find_first,
     invoke_action,
     is_enabled,
+    wait_for,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
@@ -251,16 +252,21 @@ def check_floating_dock_window(
     return None
 
 
-def _invoke_view_menu_action(frame: Any, action_name: str) -> None:
+def _invoke_window_menu_action(frame: Any, action_name: str) -> None:
+    """Open the lazily populated Window menu and trigger ``action_name``."""
     mb = find_first(frame, role="menu bar", max_depth=3)
     if mb is None:
         raise AssertionError("Menu bar not found")
-    view_menu = find_first(mb, role="menu item", name="View", max_depth=2)
-    if view_menu is None:
-        raise AssertionError("View menu not found")
-    act = find_first(view_menu, role="menu item", name=action_name, max_depth=4)
-    if act is None:
-        raise AssertionError(f"View -> {action_name} menu item not found")
+    win_menu = find_first(mb, role="menu item", name="Window", max_depth=2)
+    if win_menu is None:
+        raise AssertionError("Window menu not found")
+    invoke_action(win_menu)
+    act = wait_for(
+        lambda: find_first(win_menu, role="menu item", name=action_name, max_depth=5),
+        timeout=3.0,
+        interval=0.05,
+        description=f"Window -> {action_name} menu item",
+    )
     invoke_action(act)
 
 

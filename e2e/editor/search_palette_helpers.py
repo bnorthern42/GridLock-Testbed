@@ -105,7 +105,8 @@ CURATED_PALETTE_EXECUTIONS: tuple[tuple[str, str, str], ...] = (
 TMP_SAFE_PALETTE_PREFIXES: tuple[str, ...] = (
     "edit: replace in files",
     "file: save",
-    "view: reset default window layout",
+    "view: reset default layout",
+    "window: reset layout",
     "edit: toggle comment",
 )
 

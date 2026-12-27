@@ -633,7 +633,7 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
                     self.assertIsNotNone(cp_item)
 
                     exercised_tmp: list[str] = []
-                    for cmd_query in ("Edit: Replace in Files...", "View: Reset Default Window Layout"):
+                    for cmd_query in ("Edit: Replace in Files...", "View: Reset Default Layout"):
                         self.assertTrue(classify_tmp_safe_palette_command(cmd_query))
                         invoke_action(cp_item)
                         dlg = wait_for(

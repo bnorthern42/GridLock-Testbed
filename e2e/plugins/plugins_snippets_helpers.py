@@ -82,17 +82,23 @@ def create_temp_lua_workspace(
 
 
 def verify_plugins_menu_accessible(plugins_menu: Any) -> dict[str, Any]:
-    """Verify the Tools -> Plugins submenu exposes its enabled Manage Plugins...
-    action.
+    """Verify the Tools -> Plugins submenu exposes its enabled
+    Manage / Install Plugins... action.
     """
     if plugins_menu is None:
         raise AssertionError("Tools -> Plugins submenu is None")
 
-    manage_item = find_first(plugins_menu, role="menu item", name="Manage Plugins...", max_depth=4)
+    manage_item = find_first(
+        plugins_menu, role="menu item", name="Manage / Install Plugins...", max_depth=4
+    )
     if manage_item is None:
-        raise AssertionError("Tools -> Plugins submenu missing 'Manage Plugins...' menu item")
+        raise AssertionError(
+            "Tools -> Plugins submenu missing 'Manage / Install Plugins...' menu item"
+        )
     if not is_enabled(manage_item):
-        raise AssertionError("Tools -> Plugins -> 'Manage Plugins...' menu item must be enabled")
+        raise AssertionError(
+            "Tools -> Plugins -> 'Manage / Install Plugins...' menu item must be enabled"
+        )
 
     return {"manage_plugins": manage_item}
 

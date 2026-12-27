@@ -248,7 +248,8 @@ class TestGuiSearchAndPaletteOffline(unittest.TestCase):
 
     def test_tmp_safe_palette_classification_and_workspace_replacement_check(self) -> None:
         self.assertTrue(classify_tmp_safe_palette_command("Edit: Replace in Files..."))
-        self.assertTrue(classify_tmp_safe_palette_command("View: Reset Default Window Layout"))
+        self.assertTrue(classify_tmp_safe_palette_command("View: Reset Default Layout"))
+        self.assertTrue(classify_tmp_safe_palette_command("Window: Reset Layout"))
         self.assertFalse(classify_tmp_safe_palette_command("File: Exit"))
         self.assertFalse(classify_tmp_safe_palette_command("VCS: Push"))
 

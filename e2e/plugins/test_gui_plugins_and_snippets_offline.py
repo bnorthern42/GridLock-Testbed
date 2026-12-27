@@ -101,13 +101,13 @@ class TestGuiPluginsAndSnippetsOffline(unittest.TestCase):
                     "",
                     "popup menu",
                     [
-                        _MockNode("Manage Plugins...", "menu item"),
+                        _MockNode("Manage / Install Plugins...", "menu item"),
                     ],
                 )
             ],
         )
         info = verify_plugins_menu_accessible(plugins_sub)
-        self.assertEqual(info["manage_plugins"].name, "Manage Plugins...")
+        self.assertEqual(info["manage_plugins"].name, "Manage / Install Plugins...")
 
         broken = _MockNode("Plugins", "menu item", [_MockNode("", "popup menu", [])])
         with self.assertRaises(AssertionError):

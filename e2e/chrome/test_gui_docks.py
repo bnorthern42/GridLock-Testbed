@@ -20,7 +20,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from e2e.chrome.docks_extra_cases import DocksExtraCasesMixin  # noqa: E402
 from e2e.chrome.docks_helpers import (  # noqa: E402, F401
-    _invoke_view_menu_action,
+    _invoke_window_menu_action,
     _live_prereqs,
     _require_columns,
     _require_controls,
@@ -180,7 +180,7 @@ class TestGuiDocksLive(DocksExtraCasesMixin, unittest.TestCase):
                     self.assertIsNotNone(floating)
 
                     # 2. Redock -> verify floating window disappears cleanly
-                    _invoke_view_menu_action(s.frame, "Redock All Floating Panels")
+                    _invoke_window_menu_action(s.frame, "Redock All Floating Panes")
                     wait_for(
                         lambda pn=panel_name: check_floating_dock_window(s.app, s.frame, pn) is None
                         and len(list(s.app)) == 1,
@@ -204,7 +204,7 @@ class TestGuiDocksLive(DocksExtraCasesMixin, unittest.TestCase):
 
                 # Restore layout cleanly and verify zero orphan floating
                 # windows remain
-                _invoke_view_menu_action(s.frame, "Reset Default Window Layout")
+                _invoke_window_menu_action(s.frame, "Reset Layout")
                 wait_for(
                     lambda: "visible" in get_state_names(_require_panel(s.frame, "Project / Files"))
                     and len(list(s.app)) == 1,
@@ -417,7 +417,7 @@ class TestGuiDocksLive(DocksExtraCasesMixin, unittest.TestCase):
                         description=f"PC/SEEK jump to string address {hex(str_addr)}",
                     )
                     if popped_symbols:
-                        _invoke_view_menu_action(s.frame, "Redock All Floating Panels")
+                        _invoke_window_menu_action(s.frame, "Redock All Floating Panes")
         finally:
             if saved_qpa is None:
                 os.environ.pop("QT_QPA_PLATFORM", None)

@@ -143,7 +143,9 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
 
                 # Trigger File -> Save Session As... and save if Qt renders an
                 # in-app QFileDialog
-                save_helper = _trigger_menu_subprocess(session.pid, "File", "Save Session As...")
+                save_helper = _trigger_menu_subprocess(
+                    session.pid, "File", "Session Actions", "Save Session As..."
+                )
                 try:
                     save_deadline = time.monotonic() + 2.5
                     dlg = None
@@ -219,15 +221,11 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                     saved_session_path = snap_file
 
                 # Layout reset & view recovery: ZEN Editing Mode (on -> off),
-                # Redock All, Reset Default Layout
+                # Window -> Redock All Floating Panes, Window -> Reset Layout
                 view_menu = find_first(mb, role="menu item", name="View", max_depth=2)
                 self.assertIsNotNone(view_menu, "View menu not found")
                 zen_item = find_first(view_menu, role="menu item", name="ZEN Editing Mode", max_depth=5)
-                redock_item = find_first(view_menu, role="menu item", name="Redock All Floating Panels", max_depth=5)
-                reset_item = find_first(view_menu, role="menu item", name="Reset Default Window Layout", max_depth=5)
                 self.assertIsNotNone(zen_item, "View -> ZEN Editing Mode not found")
-                self.assertIsNotNone(redock_item, "View -> Redock All Floating Panels not found")
-                self.assertIsNotNone(reset_item, "View -> Reset Default Window Layout not found")
 
                 invoke_action(zen_item)
                 time.sleep(0.25)
@@ -236,11 +234,29 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
                 time.sleep(0.25)
                 _assert_frame_responsive(session.frame)
 
-                invoke_action(redock_item)
-                time.sleep(0.2)
+                window_menu = find_first(mb, role="menu item", name="Window", max_depth=2)
+                self.assertIsNotNone(window_menu, "Window menu not found")
+                invoke_action(window_menu)
+                redock_item = wait_for(
+                    lambda: find_first(
+                        window_menu, role="menu item", name="Redock All Floating Panes", max_depth=5
+                    ),
+                    timeout=3.0,
+                    interval=0.05,
+                    description="Window -> Redock All Floating Panes",
+                )
+                reset_item = find_first(window_menu, role="menu item", name="Reset Layout", max_depth=5)
+                self.assertIsNotNone(redock_item, "Window -> Redock All Floating Panes not found")
+                self.assertIsNotNone(reset_item, "Window -> Reset Layout not found")
+                if is_enabled(redock_item):
+                    invoke_action(redock_item)
+                    time.sleep(0.2)
+                else:
+                    invoke_action(window_menu)
+                    time.sleep(0.15)
                 _assert_frame_responsive(session.frame)
 
-                reset_helper = _trigger_menu_subprocess(session.pid, "View", "Reset Default Window Layout")
+                reset_helper = _trigger_menu_subprocess(session.pid, "Window", "Reset Layout")
                 try:
                     time.sleep(0.35)
                     # Confirm if a reset layout dialog appears, or continue
@@ -361,7 +377,9 @@ class TestGuiSessionsAndResilienceLive(unittest.TestCase):
 
                 # Verify File -> Load Session... dialog opens and dismisses
                 # cleanly if in-app
-                load_helper = _trigger_menu_subprocess(reloaded.pid, "File", "Load Session...")
+                load_helper = _trigger_menu_subprocess(
+                    reloaded.pid, "File", "Session Actions", "Load Session..."
+                )
                 try:
                     time.sleep(0.45)
                     _dismiss_dialogs(reloaded.app, reloaded.frame)
