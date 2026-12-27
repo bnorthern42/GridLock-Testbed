@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (49 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (50 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## Directory Layout (`e2e/` Subpackages)
 
@@ -13,7 +13,7 @@ All suites are organized into category packages (each `.py` module targets `<= 7
 | `e2e/chrome/` | Main toolbar, docks, bottom tabs/views, dialogs, multi-resolution/OCR/Terminal, themes, Wayland/HiDPI/a11y/CLI |
 | `e2e/editor/` | Modal/multi-cursor, Tree-sitter polyglot, Explorer CRUD & editor safety, C/C++/polyglot refactoring, Search/Palette, Search Everywhere, LSP/clangd |
 | `e2e/build/` | GNU Make & Autotools, Meson/CMake/single-file builds, Build Profiles, `BuildSystemRegistry` providers (Bazel/Ninja/FPM/Spack/Xmake/GenericScript), unified `Run / Debug Configurations` hub & Execution Targets, expanded `ProjectWizard` & Launch Options popover, optional compile-time build features (`Capstone`, `libdw`, `Tree-sitter`, host `Lua`, `Plugin Playground`, `hwloc`) |
-| `e2e/debugger/` | Edge cases, HPC OpenMP/MPI execution, polyglot serial/parallel matrices, GDB vs LLDB-DAP parity, HPC tools/patching, ECC, catchpoints/timepoints, attach/core/remote, PMPI diagnostics, pthread/OpenMP locks |
+| `e2e/debugger/` | Edge cases, HPC OpenMP/MPI execution, polyglot serial/parallel matrices, GDB vs LLDB-DAP parity, HPC tools/patching, ECC, catchpoints/timepoints, attach/core/remote, PMPI diagnostics, pthread/OpenMP locks, CUDA/ROCm GPU backends (`rocgdb`/`cuda-gdb`) |
 | `e2e/plugins/` | Plugins/snippets, ABI v2.1/lockfile/Lua sandbox, pure-C99 ABI v2.1 host vtables, ABI v2.2 compat/`plugin_lang_api.h`/trust gate, ABI v2.2 `plugin_ide_api.h` 7-hook probe & `lang_pack_template`, Lua `gl.*` 14-namespace API, workspace trust, MCP server |
 | `e2e/vcs/` | Split Git dock layout/hygiene and mutating Git workflows on disposable repos |
 | `e2e/profiler/` | Caliper flamegraph/timeline/compare reports, Docs/Tutorials/Theme Importer |
@@ -71,20 +71,20 @@ CI=true python3 -m unittest -v e2e/common/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 49-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 50-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 49-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 50-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/49] Running ..."]
+    B --> C["Emit live progress: [i/50] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 49 Sequential GUI Test Suites"]
+    D --> E["Execute 50 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -93,7 +93,7 @@ flowchart TD
 
 </details>
 
-## 3. Suite-by-Suite Flow Graphs (49 Exhaustive Suites)
+## 3. Suite-by-Suite Flow Graphs (50 Exhaustive Suites)
 
 Click any suite dropdown below to inspect what it tests step by step.
 
@@ -1060,6 +1060,22 @@ flowchart TD
     T --> L["test_05 (GRIDLOCK_HAS_LUA): Probe all 9 gridlock.* symbols in temp init.lua + optional libgridlock_lua.so coexistence + Reload init.lua + Open / Create init.lua... (or explicit SKIP)"]
     L --> P["test_06 (GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND): Verify PLAYGROUND explorer mode & live controls (or explicit SKIP)"]
     P --> H["test_07 (GRIDLOCK_HAS_HWLOC): Verify OpenMP Inspector CPU & NUMA topology display (or explicit SKIP)"]
+```
+
+</details>
+
+<details>
+<summary><strong>50. <code>test_gui_gpu_backends.py</code> - CUDA &amp; ROCm/HIP Kernel Fixtures, Editor Isolation &amp; Hardware-Gated <code>rocgdb</code>/<code>cuda-gdb</code> Smoke</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/debugger/test_gui_gpu_backends_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/debugger/test_gui_gpu_backends.py
+```
+
+```mermaid
+flowchart TD
+    E["test_01 (Unconditional): Generate disposable vec_add.cu and vec_add.hip -> open in GridLock -> verify clean load and zero bogus clangd C++ header errors"] --> R["test_02 (ROCm/HIP): Auto-detect gfx target via rocminfo / KFD sysfs (e.g. gfx1101) + hipcc/headers/rocgdb -> compile -g -O0 --offload-arch=<gfx> -> pause in vec_add_kernel -> 0 orphan PIDs (or explicit SKIP)"]
+    R --> C["test_03 (CUDA): Detect nvcc/cuda-gdb/nvidia-smi -> compile -g -G -> pause in vec_add_kernel -> 0 orphan PIDs (or explicit SKIP)"]
 ```
 
 </details>
