@@ -26,9 +26,13 @@ from e2e.profiler.test_gui_docs_tutorial_and_theme_import import (  # noqa: E402
     build_isolated_docset_env,
     create_disposable_sqlite_docset,
     find_compiled_imported_qss,
+    PLUGIN_ABI_V22_HEX,
+    stage_isolated_tutorial_tree,
     validate_imported_theme_toml,
+    verify_about_abi_and_features,
     verify_about_metadata,
     verify_sqlite_docset_bundle,
+    verify_system_info_markdown,
     write_sample_base16_yaml,
     write_sample_emacs_theme,
     write_sample_vim_theme,
@@ -188,6 +192,48 @@ class DocsTutorialAndThemeImportOfflineTests(unittest.TestCase):
             self.assertEqual(env["XDG_DATA_HOME"], str((fake_home / ".local" / "share").resolve()))
             self.assertEqual(env["XAUTHORITY"], str(xauth_file))
             self.assertFalse(binary_supports_qt_sql(root / "nonexistent_gridlock_bin"))
+
+    def test_verify_about_abi_v22_and_system_info_markdown(self) -> None:
+        self.assertEqual(PLUGIN_ABI_V22_HEX, 0x00020002)
+        sample_md = (
+            "### GridLock System Information\n"
+            "- **GridLock Version:** v0.18.1 (Plugin C99 ABI v2.2)\n"
+            "- **Qt Version:** 6.10.2 (built against 6.10.2, Release)\n"
+            "- **C++ Standard:** C++23\n"
+            "- **Compiler:** GCC 15.2.1\n"
+            "- **OS & Architecture:** Linux (x86_64, linux 6.18)\n"
+            "- **Windowing Platform:** wayland\n"
+            "- **Compiled Features:** SQL, SVG, DWARF/ELF, OpenMP/OMPD, STAT Stack Trie\n"
+        )
+        parsed = verify_system_info_markdown(sample_md)
+        self.assertEqual(parsed["version"], "0.18.1")
+        self.assertEqual(parsed["abi"], "v2.2")
+        self.assertEqual(parsed["abi_hex"], "0x00020002u")
+        self.assertIn("DWARF/ELF", parsed["features"])
+
+        with self.assertRaises(AssertionError):
+            verify_about_abi_and_features(
+                "GridLock v0.18.1 (Plugin C99 ABI v2.1)\n"
+                "Compiled Features: DWARF/ELF, OpenMP/OMPD, STAT Stack Trie"
+            )
+        with self.assertRaises(AssertionError):
+            verify_system_info_markdown("GridLock v0.18.1 without markdown header")
+
+    def test_stage_isolated_tutorial_tree_uses_no_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_tut_stage_") as td:
+            root = Path(td)
+            fake_bin = root / "src_bin" / "gridlock"
+            fake_bin.parent.mkdir(parents=True)
+            fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            stage_root = root / "stage"
+            staged_bin, title, filename, expected_bps = stage_isolated_tutorial_tree(
+                stage_root, fake_bin
+            )
+            self.assertTrue(staged_bin.is_file())
+            self.assertFalse(staged_bin.is_symlink())
+            self.assertTrue((stage_root / "tutorial" / filename).is_file())
+            self.assertTrue(title)
+            self.assertTrue(expected_bps)
 
 
 if __name__ == "__main__":

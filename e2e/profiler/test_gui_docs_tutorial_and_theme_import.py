@@ -68,6 +68,15 @@ from e2e.profiler.docs_theme_import_helpers import (  # noqa: E402, F401
     write_sample_emacs_theme,
     write_sample_vim_theme,
 )
+from e2e.profiler.tutorial_about_cases import (  # noqa: E402, F401
+    MANDATORY_FEATURE_BADGES,
+    PLUGIN_ABI_V22_HEX,
+    read_system_clipboard,
+    stage_isolated_tutorial_tree,
+    TutorialAndAboutMixin,
+    verify_about_abi_and_features,
+    verify_system_info_markdown,
+)
 from e2e.profiler.test_gui_caliper_reports import (  # noqa: E402
     _click_button_async,
     _complete_open_file_dialog,
@@ -81,7 +90,11 @@ from e2e.pyatspi_smoke import (  # noqa: E402
 from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
 
 
-class DocsTutorialAndThemeImportLiveTests(DocsReferenceManualMixin, unittest.TestCase):
+class DocsTutorialAndThemeImportLiveTests(
+    DocsReferenceManualMixin,
+    TutorialAndAboutMixin,
+    unittest.TestCase,
+):
     """Live pyatspi GUI E2E suite for Docs/Docsets, Interactive Tutorials, About
     dialog, and custom theme import.
     """
@@ -100,116 +113,6 @@ class DocsTutorialAndThemeImportLiveTests(DocsReferenceManualMixin, unittest.Tes
         if not resolved:
             raise unittest.SkipTest("GridLock binary not found (set GRIDLOCK_BIN or build ../Gridlock)")
         cls.gridlock_bin = str(resolved)
-
-    def test_02_interactive_tutorials_and_about_metadata(self) -> None:
-        """Open Help -> Interactive Tutorials (step through catalog) and Help ->
-        About GridLock (verify metadata).
-        """
-        rows: list[dict[str, Any]] = []
-        with tempfile.TemporaryDirectory(prefix="gl_help_e2e_") as td:
-            root = Path(td)
-            ws = root / "ws"
-            cfg = root / "cfg"
-            ws.mkdir(parents=True, exist_ok=True)
-            cfg.mkdir(parents=True, exist_ok=True)
-            (ws / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
-
-            with GridLockSession(
-                gridlock_bin=self.gridlock_bin,
-                workspace=ws,
-                extra_args=["--config-dir", str(cfg)],
-                timeout=15.0,
-            ) as session:
-                assert session.pid is not None
-                _assert_frame_responsive(session.frame)
-
-                # 1. Help -> Interactive Tutorials...
-                tut_dlg, tut_helper = _open_menu_dialog(
-                    session.app,
-                    session.frame,
-                    session.pid,
-                    "Help",
-                    "Interactive Tutorials...",
-                    title_contains="Tutorial",
-                    timeout=6.0,
-                )
-                try:
-                    tut_list = find_first(tut_dlg, role="list", max_depth=8)
-                    self.assertIsNotNone(tut_dlg, "Interactive Tutorials dialog not found")
-                    launch_btn = find_first(tut_dlg, role="button", name="Launch Tutorial", max_depth=8)
-                    cancel_btn = find_first(tut_dlg, role="button", name="Cancel", max_depth=8)
-                    self.assertIsNotNone(launch_btn, "Tutorial dialog missing Launch Tutorial button")
-                    self.assertIsNotNone(cancel_btn, "Tutorial dialog missing Cancel button")
-                    self.assertTrue(is_enabled(launch_btn))
-
-                    initial_text = _collect_dialog_texts(tut_dlg)
-                    self.assertGreater(len(initial_text), 40, "Tutorial dialog rendered empty preview content")
-
-                    stepped = 1
-                    if tut_list is not None:
-                        items = find_all(tut_list, role="list item", max_depth=2)
-                        if len(items) >= 2:
-                            try:
-                                sel = tut_list.querySelection()
-                                sel.selectChild(1)
-                                time.sleep(0.2)
-                                sel.selectChild(0)
-                                time.sleep(0.2)
-                                stepped = 2
-                            except Exception:
-                                # Best-effort AT-SPI2/UI probe; continue on
-                                # transient error.
-                                pass
-
-                    invoke_action(cancel_btn)
-                    rows.append(
-                        {
-                            "check": "interactive_tutorials_dialog",
-                            "details": f"stepped {stepped} catalog entries; preview len={len(initial_text)}",
-                            "status": "PASS",
-                        }
-                    )
-                finally:
-                    _dismiss_dialogs(session.app, session.frame)
-                    _finish_helper(tut_helper)
-
-                # 2. Help -> About GridLock
-                about_dlg, about_helper = _open_menu_dialog(
-                    session.app,
-                    session.frame,
-                    session.pid,
-                    "Help",
-                    "About GridLock",
-                    title_contains="About",
-                    timeout=6.0,
-                )
-                try:
-                    about_text = _collect_dialog_texts(about_dlg)
-                    meta = verify_about_metadata(about_text)
-                    self.assertTrue(
-                        any(k in about_text.lower() for k in ("license", "mit", "qt", "copyright", "workstation")),
-                        f"About dialog missing license/metadata text: {about_text[:250]!r}",
-                    )
-                    rows.append(
-                        {
-                            "check": "about_dialog_metadata",
-                            "details": f"app={meta['app']} version={meta['version']}",
-                            "status": "PASS",
-                        }
-                    )
-                    close_btn = (
-                        find_first(about_dlg, role="button", name="OK", max_depth=6)
-                        or find_first(about_dlg, role="button", name="Close", max_depth=6)
-                    )
-                    if close_btn is not None:
-                        invoke_action(close_btn)
-                finally:
-                    _dismiss_dialogs(session.app, session.frame)
-                    _finish_helper(about_helper)
-
-                _assert_frame_responsive(session.frame)
-
-        print("\n" + format_docs_theme_report(rows))
 
     def test_03_theme_importer_base16_vim_emacs_and_malformed_resilience(self) -> None:
         """Click Preferences -> Appearance -> Import Theme... for Base16 YAML,
