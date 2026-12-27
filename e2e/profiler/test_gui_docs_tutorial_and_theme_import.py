@@ -40,6 +40,15 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
     _open_menu_dialog,
 )
+from e2e.profiler.docs_reference_cases import (  # noqa: E402, F401
+    binary_supports_qt_sql,
+    build_isolated_docset_env,
+    BUNDLED_REFERENCE_GUIDES,
+    create_disposable_sqlite_docset,
+    DEFAULT_DOCSET_SYMBOLS,
+    DocsReferenceManualMixin,
+    verify_sqlite_docset_bundle,
+)
 from e2e.profiler.docs_theme_import_helpers import (  # noqa: E402, F401
     _collect_dialog_texts,
     _find_import_error_dialog,
@@ -72,7 +81,7 @@ from e2e.pyatspi_smoke import (  # noqa: E402
 from e2e.vcs.test_gui_git_vcs import _read_text_node  # noqa: E402
 
 
-class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
+class DocsTutorialAndThemeImportLiveTests(DocsReferenceManualMixin, unittest.TestCase):
     """Live pyatspi GUI E2E suite for Docs/Docsets, Interactive Tutorials, About
     dialog, and custom theme import.
     """
@@ -91,80 +100,6 @@ class DocsTutorialAndThemeImportLiveTests(unittest.TestCase):
         if not resolved:
             raise unittest.SkipTest("GridLock binary not found (set GRIDLOCK_BIN or build ../Gridlock)")
         cls.gridlock_bin = str(resolved)
-
-    def test_01_docs_category_and_reference_manual_browser(self) -> None:
-        """Open Docs bottom category & Reference Manual tab, exercise
-        search/filter and empty-docset resilience.
-        """
-        with tempfile.TemporaryDirectory(prefix="gl_docs_e2e_") as td:
-            root = Path(td)
-            ws = root / "ws"
-            cfg = root / "cfg"
-            empty_docsets = root / "empty_docsets"
-            ws.mkdir(parents=True, exist_ok=True)
-            cfg.mkdir(parents=True, exist_ok=True)
-            empty_docsets.mkdir(parents=True, exist_ok=True)
-            (ws / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
-
-            with GridLockSession(
-                gridlock_bin=self.gridlock_bin,
-                workspace=ws,
-                extra_args=["--config-dir", str(cfg)],
-                timeout=15.0,
-            ) as session:
-                _assert_frame_responsive(session.frame)
-
-                # Toggle Docs category checkbox in bottom category strip
-                docs_chk = find_first(session.frame, role="check box", name="Docs", max_depth=8)
-                self.assertIsNotNone(docs_chk, "Bottom category strip missing 'Docs' checkbox")
-                if not is_checked(docs_chk):
-                    invoke_action(docs_chk, "Press")
-                    time.sleep(0.25)
-
-                # Select Reference Manual bottom tab
-                ref_tab_list = None
-                ref_tab = None
-                for tl in find_all(session.frame, role="page tab list", max_depth=10):
-                    t = find_first(tl, role="page tab", name="Reference Manual", max_depth=2)
-                    if t is not None:
-                        ref_tab_list = tl
-                        ref_tab = t
-                        break
-                self.assertIsNotNone(ref_tab, "Bottom tab strip missing 'Reference Manual' tab")
-                try:
-                    invoke_action(ref_tab, "Press")
-                except Exception:
-                    invoke_action(ref_tab)
-                time.sleep(0.35)
-
-                # Inspect showing page inside bottom stacked pane for
-                # search/filter input
-                parent = getattr(ref_tab_list, "parent", session.frame) or session.frame
-                layered = find_first(parent, role="layered pane", max_depth=2)
-                scope = (
-                    next((ch for ch in _safe_children(layered) if _is_showing(ch)), parent)
-                    if layered is not None
-                    else parent
-                )
-                search_inputs = [
-                    n
-                    for n in find_all(scope, role="text", max_depth=10)
-                    if _is_showing(n) and is_enabled(n) and "editable" in get_state_names(n)
-                ]
-                searched_detail = "empty-docset state rendered cleanly"
-                if search_inputs:
-                    search_box = search_inputs[0]
-                    set_text(search_box, "MPI_Init")
-                    time.sleep(0.25)
-                    set_text(search_box, "__gridlock_no_docset_match_999__")
-                    time.sleep(0.25)
-                    set_text(search_box, "")
-                    searched_detail = "search/filter exercised + empty-docset state clean"
-
-                _assert_frame_responsive(session.frame)
-
-        rows = [{"check": "docs_reference_manual_browser", "details": searched_detail, "status": "PASS"}]
-        print("\n" + format_docs_theme_report(rows))
 
     def test_02_interactive_tutorials_and_about_metadata(self) -> None:
         """Open Help -> Interactive Tutorials (step through catalog) and Help ->

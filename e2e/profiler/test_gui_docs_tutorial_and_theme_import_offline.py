@@ -21,10 +21,14 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.profiler.test_gui_docs_tutorial_and_theme_import import (  # noqa: E402
+    binary_supports_qt_sql,
     build_appearance_theme_config_toml,
+    build_isolated_docset_env,
+    create_disposable_sqlite_docset,
     find_compiled_imported_qss,
     validate_imported_theme_toml,
     verify_about_metadata,
+    verify_sqlite_docset_bundle,
     write_sample_base16_yaml,
     write_sample_emacs_theme,
     write_sample_vim_theme,
@@ -148,6 +152,42 @@ class DocsTutorialAndThemeImportOfflineTests(unittest.TestCase):
 
         with self.assertRaises(AssertionError):
             verify_about_metadata("")
+
+    def test_create_and_verify_disposable_sqlite_docset(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_docset_off_") as td:
+            docset_dir = create_disposable_sqlite_docset(td, bundle_name="GridLockOffline")
+            self.assertEqual(docset_dir.name, "GridLockOffline.docset")
+            rows = verify_sqlite_docset_bundle(docset_dir)
+            names = [row[0] for row in rows]
+            self.assertIn("GridlockE2eSolverInit", names)
+            self.assertIn("GridlockE2eMeshPartition", names)
+
+            # Removing a referenced HTML page must fail validation.
+            (docset_dir / "Contents" / "Resources" / "Documents" / "gl_e2e_solver.html").unlink()
+            with self.assertRaises(AssertionError):
+                verify_sqlite_docset_bundle(docset_dir)
+
+            with self.assertRaises(ValueError):
+                create_disposable_sqlite_docset(td, bundle_name="../escape")
+
+    def test_build_isolated_docset_env_and_qt_sql_probe(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_env_off_") as td:
+            root = Path(td)
+            fake_home = root / "home"
+            real_home = root / "real_home"
+            real_home.mkdir(parents=True)
+            xauth_file = real_home / ".Xauthority"
+            xauth_file.write_text("dummy", encoding="utf-8")
+
+            env = build_isolated_docset_env(
+                fake_home,
+                fake_home / ".local" / "share",
+                base_env={"HOME": str(real_home)},
+            )
+            self.assertEqual(env["HOME"], str(fake_home.resolve()))
+            self.assertEqual(env["XDG_DATA_HOME"], str((fake_home / ".local" / "share").resolve()))
+            self.assertEqual(env["XAUTHORITY"], str(xauth_file))
+            self.assertFalse(binary_supports_qt_sql(root / "nonexistent_gridlock_bin"))
 
 
 if __name__ == "__main__":
