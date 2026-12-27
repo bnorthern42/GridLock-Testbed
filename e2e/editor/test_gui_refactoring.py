@@ -324,15 +324,22 @@ class TestGuiRefactoringLive(RefactoringExtraCasesMixin, unittest.TestCase):
                     self._run_comment_toggle_check(session, c_path, "int term = vals[i] * 2;", "//")
                     self.assertEqual(c_path.read_text(encoding="utf-8"), orig_text)
 
-                    # 2. Verify C++-only class generators are disabled on pure
-                    # C files
+                    # 2. Verify C provider actions are present and C++-only
+                    # class generators are omitted or disabled on pure C files.
                     menu_states = _inspect_refactor_menu_states(session)
+                    self.assertTrue(
+                        any(nm.startswith("Extract Function") for nm in menu_states),
+                        f"Expected C 'Extract Function' entry on C file: {menu_states}",
+                    )
+                    self.assertTrue(
+                        menu_states.get("Toggle Line Comment", False),
+                        f"Expected 'Toggle Line Comment' enabled on C file: {menu_states}",
+                    )
                     for prefix in CPP_CLASS_ONLY_MENU_PREFIXES:
                         matched = [en for nm, en in menu_states.items() if nm.startswith(prefix)]
-                        self.assertTrue(matched, f"Expected Refactor menu entry '{prefix}' on C file: {menu_states}")
                         self.assertFalse(
                             any(matched),
-                            f"C++-only generator '{prefix}' must be disabled on pure C file: {menu_states}",
+                            f"C++-only generator '{prefix}' must be absent or disabled on pure C file: {menu_states}",
                         )
 
                     # 3. Extract Function in pure C17: Cancel (no-op) then

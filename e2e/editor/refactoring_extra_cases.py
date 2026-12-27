@@ -319,10 +319,16 @@ class RefactoringExtraCasesMixin:
                     rows.append({"language": "fortran", "action": "Toggle Comment (!)", "status": "PASS", "details": f"roundtrip + {f_st}"})
 
                     f90_menu = _inspect_refactor_menu_states(session)
+                    self.assertTrue(
+                        f90_menu.get("Toggle Line Comment", False),
+                        f"Expected 'Toggle Line Comment' enabled on Fortran file: {f90_menu}",
+                    )
                     for prefix in CPP_REFACTOR_MENU_PREFIXES:
                         matched = [en for nm, en in f90_menu.items() if nm.startswith(prefix)]
-                        self.assertTrue(matched, f"Expected Refactor action '{prefix}' in menu on Fortran file: {f90_menu}")
-                        self.assertFalse(any(matched), f"C++-only action '{prefix}' must be disabled on Fortran: {f90_menu}")
+                        self.assertFalse(
+                            any(matched),
+                            f"C++-only action '{prefix}' must be absent or disabled on Fortran: {f90_menu}",
+                        )
 
                     # 3. NASM ASM (.nasm): verify ';' Toggle Comment roundtrip
                     # + C++ actions disabled
@@ -331,37 +337,41 @@ class RefactoringExtraCasesMixin:
                     self._run_comment_toggle_check(session, nasm_file, "add rax, rsi", ";")
                     rows.append({"language": "asm_nasm", "action": "Toggle Comment (;)", "status": "PASS", "details": "roundtrip ok"})
 
-                    # 4. Verify safe C++-only Refactor menu refusal & zero file
-                    # corruption across x86_64 ASM, AArch64 ASM, Odin, Rust,
-                    # Zig
-                    for lang_key, marker in (
-                        ("asm_x86_64", "addq %rsi, %rax"),
-                        ("asm_aarch64", "add x0, x0, x1"),
-                        ("odin", "sum := a + b"),
-                        ("rust", "let sum = a + b;"),
-                        ("zig", "const sum = a + b;"),
+                    # 4. Verify native polyglot structural Refactor actions are
+                    # populated (replacing stale C++-only refusal assumption)
+                    # and inspecting the menu leaves disk untouched.
+                    for lang_key, marker, expected_native_action in (
+                        ("asm_x86_64", "addq %rsi, %rax", "Organize Header Directives"),
+                        ("asm_aarch64", "add x0, x0, x1", "Organize Header Directives"),
+                        ("odin", "sum := a + b", "Prune `import`s"),
+                        ("rust", "let sum = a + b;", "Organize `use` Imports"),
+                        ("zig", "const sum = a + b;", "Prune `@import`s"),
                     ):
                         fpath = fixtures[lang_key]
                         orig = fpath.read_text(encoding="utf-8")
                         _open_and_wait_tab(session, fpath)
                         _go_to_line_via_menu(session, _find_line_number_containing(fpath, marker))
                         menu_states = _inspect_refactor_menu_states(session)
-                        for prefix in CPP_REFACTOR_MENU_PREFIXES:
-                            matched = [en for nm, en in menu_states.items() if nm.startswith(prefix)]
-                            self.assertTrue(
-                                matched,
-                                f"Expected Refactor menu entry '{prefix}' on {lang_key}: {menu_states}",
-                            )
-                            self.assertFalse(
-                                any(matched),
-                                f"C++-only Refactor action '{prefix}' should be disabled on {lang_key}: {menu_states}",
-                            )
+                        matched_native = [
+                            nm for nm in menu_states if expected_native_action.lower() in nm.lower()
+                        ]
+                        self.assertTrue(
+                            matched_native,
+                            f"Expected native polyglot Refactor action {expected_native_action!r} on {lang_key}: {menu_states}",
+                        )
                         self.assertEqual(
                             fpath.read_text(encoding="utf-8"),
                             orig,
                             f"Inspecting Refactor menu corrupted {fpath.name} on disk",
                         )
-                        rows.append({"language": lang_key, "action": "Refactor Refusal", "status": "PASS", "details": "5 C++ actions disabled, disk clean"})
+                        rows.append(
+                            {
+                                "language": lang_key,
+                                "action": "Native Refactor Menu",
+                                "status": "PASS",
+                                "details": f"{matched_native[0]} present, disk clean",
+                            }
+                        )
 
                 print("\n" + format_refactor_summary_table(rows) + "\n", flush=True)
         finally:

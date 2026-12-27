@@ -81,6 +81,7 @@ EXHAUSTIVE_GUI_SUITES: tuple[tuple[str, str], ...] = (
     ("test_gui_refactoring", "e2e/editor/test_gui_refactoring.py"),
     ("test_gui_plugin_abi_v22", "e2e/plugins/test_gui_plugin_abi_v22.py"),
     ("test_gui_plugin_ide_abi_v22", "e2e/plugins/test_gui_plugin_ide_abi_v22.py"),
+    ("test_gui_polyglot_refactoring", "e2e/editor/test_gui_polyglot_refactoring.py"),
 )
 
 
