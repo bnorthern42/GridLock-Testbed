@@ -15,9 +15,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.editor.test_gui_lsp_and_editor import (  # noqa: E402
+    parse_inline_find_match_count,
     parse_status_bar_diagnostics,
     prepare_temp_source_copy,
     verify_diagnostics_populated,
+    write_deep_sticky_scope_c_fixture,
+    write_trojan_bidi_c_fixtures,
 )
 
 
@@ -114,6 +117,19 @@ class TestGuiLspAndEditorOffline(unittest.TestCase):
             # untouched
             copied.write_text("// modified temp copy\n", encoding="utf-8")
             self.assertEqual(orig.read_bytes(), orig_bytes)
+
+    def test_inline_find_parser_and_overlay_fixtures(self) -> None:
+        self.assertEqual(parse_inline_find_match_count("1/3"), (1, 3))
+        self.assertEqual(parse_inline_find_match_count(" 12 / 40 "), (12, 40))
+        self.assertIsNone(parse_inline_find_match_count("no matches"))
+
+        with tempfile.TemporaryDirectory(prefix="gridlock-overlay-off-") as tmp:
+            ws = Path(tmp)
+            sticky = write_deep_sticky_scope_c_fixture(ws)
+            self.assertGreaterEqual(len(sticky.read_text(encoding="utf-8").splitlines()), 70)
+            clean_p, bidi_p = write_trojan_bidi_c_fixtures(ws)
+            self.assertNotIn("\u202e", clean_p.read_text(encoding="utf-8"))
+            self.assertIn("\u202e", bidi_p.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

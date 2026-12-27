@@ -22,6 +22,7 @@ from e2e.plugins.test_gui_plugins_and_snippets import (  # noqa: E402
     verify_snippet_expansion_result,
     verify_snippet_in_toml,
     write_declarative_ui_surfaces_c99_source,
+    write_layered_snippet_packs,
 )
 
 
@@ -188,6 +189,20 @@ class TestGuiPluginsAndSnippetsOffline(unittest.TestCase):
             ("E2E Bottom Panel", "E2E Right Panel", "E2E Popup Panel"),
         )
         self.assertEqual(missing_two, ["E2E Right Panel", "E2E Popup Panel"])
+
+    def test_write_layered_snippet_packs_creates_global_and_workspace_snippets_d(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-snip-layer-") as tmp:
+            root = Path(tmp)
+            cfg = root / "cfg"
+            ws = root / "ws"
+            packs = write_layered_snippet_packs(cfg, ws)
+            g_text = packs["global_pack"].read_text(encoding="utf-8")
+            w_text = packs["workspace_pack"].read_text(encoding="utf-8")
+            self.assertEqual(packs["global_pack"].parent, cfg / "snippets.d")
+            self.assertEqual(packs["workspace_pack"].parent, ws / ".gridlock" / "snippets.d")
+            self.assertIn("${1:def_type} ${2:var_name} = $0;", g_text)
+            self.assertIn("from_global_layer", g_text)
+            self.assertIn("from_workspace_layer", w_text)
 
 
 if __name__ == "__main__":

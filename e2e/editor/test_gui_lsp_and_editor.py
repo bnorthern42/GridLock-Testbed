@@ -32,6 +32,20 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
+from e2e.editor.explorer_safety_engine_cases import (  # noqa: E402
+    write_trusted_workspace_config,
+)
+from e2e.editor.lsp_editor_engine_cases import (  # noqa: E402, F401
+    LspEditorEngineCasesMixin,
+    parse_inline_find_match_count,
+    write_folding_and_inline_vars_c_fixture,
+)
+from e2e.editor.lsp_editor_overlay_cases import (  # noqa: E402, F401
+    compute_image_diff_ratio,
+    LspEditorOverlayCasesMixin,
+    write_deep_sticky_scope_c_fixture,
+    write_trojan_bidi_c_fixtures,
+)
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_children,
     _safe_node_name,
@@ -386,7 +400,7 @@ def _snapshot_side_effects(fixture_path: Path) -> dict[Path, bool]:
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiLspAndEditorLive(unittest.TestCase):
+class TestGuiLspAndEditorLive(LspEditorOverlayCasesMixin, LspEditorEngineCasesMixin, unittest.TestCase):
     """Live AT-SPI2 tests for clangd diagnostics, editor navigation, formatting,
     and View/LSP toggles.
     """
@@ -397,6 +411,7 @@ class TestGuiLspAndEditorLive(unittest.TestCase):
             before = _snapshot_side_effects(fixture_path)
             try:
                 with tempfile.TemporaryDirectory(prefix="gridlock-lsp-diag-cfg-") as cfg_dir:
+                    write_trusted_workspace_config(Path(cfg_dir), REPO_ROOT)
                     with GridLockSession(
                         gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
                         workspace=REPO_ROOT,

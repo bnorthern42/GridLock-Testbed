@@ -20,6 +20,7 @@ from e2e.chrome.test_gui_chrome_and_menus import (  # noqa: E402
     check_main_toolbar,
     check_menu_bar,
     check_window_chrome,
+    detect_seek_error_feedback,
     parse_pc_seek_address,
     parse_section_label_address,
     seed_breadcrumb_overflow_workspace,
@@ -352,6 +353,33 @@ class TestGuiChromeAndMenusOffline(unittest.TestCase):
             self.assertEqual(len(list(bc["medium_dir"].glob("*.cpp"))), 25)
             self.assertEqual(len(list(bc["large_dir"].glob("*.cpp"))), 50)
             self.assertIn("int fn_25(", bc["primary_file"].read_text(encoding="utf-8"))
+
+    def test_detect_seek_error_feedback_distinguishes_clean_error_from_corrupted_pc(self) -> None:
+        ok, _ = detect_seek_error_feedback(
+            ["ARCH: x86_64 | PC/SEEK: 0x00402000 | STATUS: IDLE", "Invalid address or symbol: 0xdeadbeef_invalid"],
+            invalid_token="0xdeadbeef_invalid",
+            prev_pc_seek=0x402000,
+            curr_pc_seek=0x402000,
+        )
+        self.assertTrue(ok)
+
+        bad_corrupt, reason1 = detect_seek_error_feedback(
+            ["ARCH: x86_64 | PC/SEEK: 0xdeadbeef_invalid | STATUS: IDLE"],
+            invalid_token="0xdeadbeef_invalid",
+            prev_pc_seek=0x402000,
+            curr_pc_seek=None,
+        )
+        self.assertFalse(bad_corrupt)
+        self.assertIn("corrupted PC/SEEK", reason1)
+
+        bad_silent, reason2 = detect_seek_error_feedback(
+            ["ARCH: x86_64 | PC/SEEK: 0x00402000 | STATUS: IDLE"],
+            invalid_token="0xdeadbeef_invalid",
+            prev_pc_seek=0x402000,
+            curr_pc_seek=0x402000,
+        )
+        self.assertFalse(bad_silent)
+        self.assertIn("No error feedback", reason2)
 
 
 if __name__ == "__main__":

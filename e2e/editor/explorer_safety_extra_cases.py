@@ -239,11 +239,22 @@ class ExplorerSafetyExtraCasesMixin:
                 time.sleep(0.25)
 
                 # 1. Open 5.6 MB / 100k-line file quickly without hanging;
-                # confirm read-only safety leaves disk untouched
+                # confirm large-file read-only guard rejects edits and leaves disk untouched.
+                orig_100k_size = preview_100k.stat().st_size
                 t0_big = time.monotonic()
                 _open_file_in_editor(sess, preview_100k, timeout=12.0)
                 open_100k_sec = time.monotonic() - t0_big
                 self.assertLess(open_100k_sec, 12.0, f"100k-line open took too long: {open_100k_sec:.2f}s")
+                _focus_editor_for_tab(sess, wid, preview_100k.name)
+                _xdo("type", "--delay", "15", "SHOULD_NOT_EDIT_100K")
+                time.sleep(0.25)
+                tab_100k = _find_editor_tab(sess.frame, preview_100k.name)
+                self.assertIsNotNone(tab_100k)
+                self.assertFalse(
+                    is_dirty_tab_label(_safe_node_name(tab_100k)),
+                    "100k-line large-file guard should keep preview_100k.txt read-only",
+                )
+                self.assertEqual(preview_100k.stat().st_size, orig_100k_size)
                 _assert_frame_responsive(sess.frame)
 
                 # 2. Open 1.7 MB / 30k-line Large-File PieceTable, jump near

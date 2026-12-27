@@ -4,14 +4,20 @@ or GridLock binary required).
 
 from __future__ import annotations
 
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
 from e2e.editor.test_gui_explorer_and_editor_safety import (
+    find_descendant_process_names,
+    find_recovery_snapshot_containing,
     format_safety_report,
+    generate_large_csv_file,
     generate_large_text_file,
     is_dirty_tab_label,
+    parse_csv_preview_banner,
     verify_crud_state,
 )
 
@@ -76,6 +82,34 @@ class TestGuiExplorerAndEditorSafetyOffline(unittest.TestCase):
         self.assertIn("Explorer CRUD", table)
         self.assertIn("Dirty-Tab Safety", table)
         self.assertIn("PASS", table)
+
+    def test_large_csv_generator_banner_parser_and_recovery_snapshot_finder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv_path, rows, cols = generate_large_csv_file(root, min_bytes=280 * 1024)
+            self.assertTrue(csv_path.is_file())
+            self.assertGreaterEqual(csv_path.stat().st_size, 256 * 1024)
+            self.assertGreater(rows, 1000)
+            self.assertEqual(cols, 6)
+
+            parsed = parse_csv_preview_banner("Virtualized CSV Preview  |  285.4 KB  |  4,512 rows  |  6 columns")
+            self.assertEqual(parsed, ("CSV", 4512, 6))
+            self.assertIsNone(parse_csv_preview_banner("plain text editor"))
+
+            rec_dir = root / "xdg_data" / "GridLock" / "recovery"
+            rec_dir.mkdir(parents=True, exist_ok=True)
+            snap = rec_dir / "abc123.json"
+            snap.write_text(json.dumps({"utf8Content": "// CRASH_SENTINEL\n"}), encoding="utf-8")
+            os.chmod(snap, 0o600)
+            found = find_recovery_snapshot_containing(root / "xdg_data", "CRASH_SENTINEL")
+            self.assertIsNotNone(found)
+            assert found is not None
+            self.assertEqual(found[0], snap)
+            self.assertEqual(found[1], 0o600)
+            self.assertIsNone(find_recovery_snapshot_containing(root / "xdg_data", "ABSENT"))
+
+            # /proc descendant scanner handles current process cleanly
+            self.assertIsInstance(find_descendant_process_names(os.getpid()), list)
 
 
 if __name__ == "__main__":

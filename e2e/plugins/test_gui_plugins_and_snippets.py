@@ -29,6 +29,10 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
+from e2e.plugins.plugins_snippets_extra_cases import (  # noqa: E402, F401
+    PluginsSnippetsExtraCasesMixin,
+    write_layered_snippet_packs,
+)
 from e2e.plugins.plugins_snippets_helpers import (  # noqa: E402, F401
     _live_prereqs,
     _trigger_modal_menu_subprocess,
@@ -56,7 +60,7 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiPluginsAndSnippetsLive(unittest.TestCase):
+class TestGuiPluginsAndSnippetsLive(PluginsSnippetsExtraCasesMixin, unittest.TestCase):
     """Live AT-SPI2 tests for isolated Lua init.lua reload, plugins dock, and
     snippets UI.
     """

@@ -43,6 +43,13 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
     _open_menu_dialog,
 )
+from e2e.editor.explorer_safety_engine_cases import (  # noqa: E402, F401
+    ExplorerSafetyEngineCasesMixin,
+    find_descendant_process_names,
+    find_recovery_snapshot_containing,
+    generate_large_csv_file,
+    parse_csv_preview_banner,
+)
 from e2e.editor.explorer_safety_extra_cases import (  # noqa: E402
     ExplorerSafetyExtraCasesMixin,
 )
@@ -81,7 +88,11 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiExplorerAndEditorSafetyLive(ExplorerSafetyExtraCasesMixin, unittest.TestCase):
+class TestGuiExplorerAndEditorSafetyLive(
+    ExplorerSafetyEngineCasesMixin,
+    ExplorerSafetyExtraCasesMixin,
+    unittest.TestCase,
+):
     """Live AT-SPI2 tests for Explorer CRUD, dirty-tab prompts, external reload,
     splits/history, and large files.
     """
