@@ -1,37 +1,27 @@
 # GridLock Testbed Actionable Backlog (`todo.md`)
 
-Standalone prioritized backlog of remaining open items derived from `audit.md` (initial baseline: `../Gridlock/FEATURE_AUDIT.md` at `../Gridlock` commit `e5a3e044` vs `gridlock-testbed` `3dd44fa`), refreshed against `../Gridlock` `master` commit `10e9eb84` (`86` commits since `e5a3e044`). Completed and committed items (`T-001`..`T-029`, `T-031`, `T-058` - `31` items total) have been pruned cleanly, and external plugin item `T-056` (`gridlock-org`) has been removed as out of core scope.
+Standalone prioritized backlog of remaining open items derived from `audit.md` (initial baseline: `../Gridlock/FEATURE_AUDIT.md` at `../Gridlock` commit `e5a3e044` vs `gridlock-testbed` `3dd44fa`), refreshed against `../Gridlock` `master` commit `b1efbe0f`. Completed and committed items (`T-001`..`T-029`, `T-031`, `T-058`, `T-059` - `32` items total) have been pruned cleanly, and external plugin item `T-056` (`gridlock-org`) has been removed as out of core scope.
 
-> **Upstream Audit & Toolchain Policy (`../Gridlock` `10e9eb84`):** GridLock has completed major interface refactors (`IBackendCoordinator`, `IBuildSystemProvider` / `BuildSystemRegistry`, `ILspClient` / `LspClientRegistry`, `IRefactorAction`, `IProcessRunner`, declarative `TreeSitterLexer` / `FileIconProvider` registries), expanded pure-C99 Plugin ABI v2.2 (`0x00020002u`) with `plugin_lang_api.h` + `plugin_ide_api.h`, added built-in Bazel/Ninja/FPM/Spack/Xmake/Cargo/Odin/Zig/Generic build providers and offline AST/CFG refactoring for Rust/Zig/Odin/Assembly, and fixed multiple previously tracked bugs. Note that `../Gridlock/bazel-bin/gridlock` (`19:52:42`) is slightly older than `10e9eb84` (`19:56:57`, missing `94a7658d` LSP warning dedup); rebuild before live runs. For polyglot refactoring/build/LSP suites, default runs verify pure-AST/UI/trust-gate contracts while live external toolchain execution (`cargo`/`rustc`, `zig`, `odin`, `fortls`, `fprettify`, `rustfmt`, `zig fmt`, `odinfmt`, `fpm`, `xmake`, `spack`) is opt-in via `GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1` (explicitly `SKIP` when unset or missing). All `Target:` paths below use the reorganized `e2e/<category>/` subpackage layout (`<= 700`-line target per `.py` file).
+> **Upstream Audit & Toolchain Policy (`../Gridlock` `b1efbe0f`):** GridLock has completed major interface refactors (`IBackendCoordinator`, `IBuildSystemProvider` / `BuildSystemRegistry`, `ILspClient` / `LspClientRegistry`, `IRefactorAction`, `IProcessRunner`, declarative `TreeSitterLexer` / `FileIconProvider` registries), expanded pure-C99 Plugin ABI v2.2 (`0x00020002u`) with `plugin_lang_api.h` + `plugin_ide_api.h`, added built-in Bazel/Ninja/FPM/Spack/Xmake/Cargo/Odin/Zig/Generic build providers and offline AST/CFG refactoring for Rust/Zig/Odin/Assembly, and fixed all previously tracked regressions verified by `[T-059]` (`f85dee6`, including `e2c8bec7` GDB system auto-load preservation and `b1efbe0f` console/Ctrl+F5/DAP-reap fixes). For polyglot refactoring/build/LSP suites, default runs verify pure-AST/UI/trust-gate contracts while live external toolchain execution (`cargo`/`rustc`, `zig`, `odin`, `fortls`, `fprettify`, `rustfmt`, `zig fmt`, `odinfmt`, `fpm`, `xmake`, `spack`) is opt-in via `GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1` (explicitly `SKIP` when unset or missing). All `Target:` paths below use the reorganized `e2e/<category>/` subpackage layout (`<= 700`-line target per `.py` file).
 
 ## Summary Counts
 
 | Priority Bucket | Open `- [ ]` Items | Focus |
 | :--- | :---: | :--- |
-| **`P0` - Interface Re-Checks & Broken / Stale Suites** | `1` | Re-verify existing suites & promote resolved upstream bug workarounds after `e5a3e044..10e9eb84` interface refactors (`T-059`) |
+| **`P0` - Interface Re-Checks & Broken / Stale Suites** | `0` | All `P0` post-refactor re-checks completed (`T-059` verified 10/10 PASS against `../Gridlock` `b1efbe0f`) |
 | **`P1` - Missing Core Feature Suites & Deep Upgrades** | `13` | Fortran LSP/HPC, deep Git/Editor/Polyglot Syntax, ABI v2.2 lang+IDE hooks, polyglot AST refactoring, new build providers & ProjectWizard, polyglot LSP/formatters, security hardening, live EventPoint `ActionPipeline` & DAP parity |
 | **`P2` - Conditional, Dual-Build, Wayland, HiDPI & Packaging** | `11` | Dual CMake/Meson/Bazel builds (`HAVE_QTERMWIDGET6`, `CAPSTONE`, `LIBDW`, `TREESITTER`, `LUA`, `HWLOC`, `PLAYGROUND`), live Caliper, Docsets/Man, MPI matrix, Wayland/HiDPI, `.deb`/AppImage/Nix, full CLI, GPU/SLURM |
 | **`P3` - Long-Tail Menus, Palette, Config Keys & Polish** | `8` | `Window` menu (37 actions), Vim/Emacs/Keybindings depth, remaining Command Palette & `config.toml` keys, Status Bar telemetry, offline runner integration |
-| **Total Open TODO Items** | **`33`** | `31` completed items pruned; `1` out-of-scope item removed (`T-056`); `7` new items added (`T-059`..`T-065`) |
+| **Total Open TODO Items** | **`32`** | `32` completed items pruned (`T-059` completed); `1` out-of-scope item removed (`T-056`) |
 
 | Mode Tag | Open `- [ ]` Tagged Items (items may carry multiple tags) |
 | :--- | :---: |
-| **`[Fix-Stale]`** | `1` |
-| **`[E2E]`** | `31` |
+| **`[Fix-Stale]`** | `0` |
+| **`[E2E]`** | `30` |
 | **`[Headless]`** | `9` |
 | **`[Batch]`** | `4` |
 | **`[CI-Env]`** | `8` |
 | **`[Security]`** | `4` |
-
----
-
-## P0 - Post-Refactor Re-Checks & Stale Workaround Cleanup
-
-- [ ] **[T-059]** `[E2E]` `[Fix-Stale]` **Re-verify existing E2E suites against GridLock `e5a3e044..10e9eb84` interface refactors & resolved upstream bugs**
-  - **Ref:** `IBackendCoordinator` (`30bdda46`, `df0ee4a6`), `IBuildSystemProvider` (`8da3dffd`), `ILspClient` (`0fffc360`), `IRefactorAction` (`452c0817`), `IProcessRunner` (`f684f691`), `DapCoordinator` (`34530e1f`, `1b417329`), `CheckpointManager` (`48bd63ed`), `ca610f8b`, `dd0f3977`, `a9335860`, `16391f29`
-  - **Target:** `e2e/debugger/test_gui_backend_and_matrix.py`, `e2e/debugger/test_gui_catchpoints_and_timepoints.py`, `e2e/debugger/test_gui_execution_center.py`, `e2e/debugger/test_gui_debugger_edge_cases.py`, `e2e/editor/test_gui_modal_and_multicursor.py`, `e2e/editor/test_gui_explorer_and_editor_safety.py`, `e2e/plugins/test_gui_c99_plugin_abi_v21.py`, `e2e/plugins/test_gui_plugin_abi_and_lockfile.py`, `e2e/build/test_gui_build_systems_and_wizard.py`
-  - **Acceptance Criteria:** Rebuild `../Gridlock/bazel-bin/gridlock` at `10e9eb84+` and re-run the affected live suites; confirm previously tracked upstream bugs now pass strictly (GDB 16+ `info checkpoints` in `test_gui_catchpoints_and_timepoints.py`, `DapCoordinator` parity & env vars with spaces in `test_gui_backend_and_matrix.py` / `test_gui_attach_core_and_remote.py`, `Ctrl+O` jump history in `test_gui_explorer_and_editor_safety.py`, Emacs `Ctrl+A`/`Ctrl+K`/`Ctrl+Y` in `test_gui_modal_and_multicursor.py`, `F-019` 5 `dbg` ABI slots in `test_gui_c99_plugin_abi_v21.py`, untrusted Lua `gl.*` sandbox in `test_gui_plugin_abi_and_lockfile.py`, and lazy-view hydration); remove any obsolete bug-tracking skip/xfail branches once verified green.
-  - **Prerequisites:** Freshly rebuilt `../Gridlock/bazel-bin/gridlock`, `gdb`, `lldb-dap`, `mpirun`, `pyatspi`.
 
 ---
 
@@ -230,15 +220,13 @@ Standalone prioritized backlog of remaining open items derived from `audit.md` (
 
 ---
 
-## Remaining Prompt Batches (`P0` & `P1` Execution Plan)
+## Remaining Prompt Batches (`P1` Execution Plan)
 
-1. **Batch 10 (P0 Post-Refactor Re-Verification):** `[T-059]`
-   - Rebuild `../Gridlock/bazel-bin/gridlock` at `10e9eb84+`, re-verify existing suites against interface refactors, and retire obsolete upstream bug workarounds.
-2. **Batch 11 (ABI v2.2 Lang + IDE Provider Hooks):** `[T-054]`, `[T-055]`, `[T-057]`, `[T-060]`
+1. **Batch 11 (ABI v2.2 Lang + IDE Provider Hooks):** `[T-054]`, `[T-055]`, `[T-057]`, `[T-060]`
    - Verifies ABI v2.1 -> v2.2 compatibility, `plugin_lang_api.h` highlight/injection/fold/outline hooks, `plugin_ide_api.h` 7 IDE provider hooks + `lang_pack_template`, and untrusted workspace gating.
-3. **Batch 12 (Polyglot AST Refactoring, New Build Providers & Polyglot LSP):** `[T-061]`, `[T-062]`, `[T-063]`
+2. **Batch 12 (Polyglot AST Refactoring, New Build Providers & Polyglot LSP):** `[T-061]`, `[T-062]`, `[T-063]`
    - Covers Rust/Zig/Odin/Assembly offline AST/CFG refactoring, `BuildSystemRegistry` (Bazel/Ninja/FPM/Spack/Xmake/Generic) + `RustOdinZigDialog` + expanded `ProjectWizard`, and trust-gated polyglot LSP / `WorkspaceEdit` / formatters (with `GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1` opt-in).
-4. **Batch 13 (Security Hardening, Live EventPoints & Fortran HPC/LSP):** `[T-064]`, `[T-065]`, `[T-030]`
+3. **Batch 13 (Security Hardening, Live EventPoints & Fortran HPC/LSP):** `[T-064]`, `[T-065]`, `[T-030]`
    - Covers debugger safe-init/FIFOs, shell-injection prevention, Git flag-ref rejection, process-group reaping, live EventPoint `ActionPipeline` / ECC presets / DAP parity, and Fortran LSP/FPM/HPC debugging.
-5. **Batch 14 (Deep Git Workflows, Editor Engine Safety & Polyglot Syntax):** `[T-032]`, `[T-033]`, `[T-034]`
+4. **Batch 14 (Deep Git Workflows, Editor Engine Safety & Polyglot Syntax):** `[T-032]`, `[T-033]`, `[T-034]`
    - Completes all 8 Git tabs + 4 dialogs + Editor Git Gutter, `CsvTablePreviewWidget` + crash recovery + folding + `InlineFindBar` + multi-tabstop snippets, and real chromatic syntax / `[treesitter]` / `rainbow_brackets` / `data_doc` verification.
