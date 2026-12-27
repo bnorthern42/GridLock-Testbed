@@ -21,22 +21,22 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from e2e.chrome.test_gui_resolutions_and_ocr import (  # noqa: E402
-    _find_x11_window_id,
-    _resize_x11_window,
-)
+from e2e.chrome.all_dialogs_helpers import _is_showing, collect_dialog_label_texts  # noqa: E402
+from e2e.chrome.chrome_menu_hygiene_helpers import audit_menu_bar_hygiene  # noqa: E402
+from e2e.chrome.test_gui_resolutions_and_ocr import _find_x11_window_id, _resize_x11_window  # noqa: E402
 from e2e.common.pyatspi_harness import (  # noqa: E402
     find_first,
     GridLockSession,
     invoke_action,
+    is_enabled,
     wait_for,
 )
-from e2e.config.test_gui_config_autoreload import (  # noqa: E402
-    _read_status_bar_texts,
-    atomic_write_text,
-)
+from e2e.config.test_gui_config_autoreload import _read_status_bar_texts, atomic_write_text  # noqa: E402
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
+    _finish_helper,
+    _open_menu_dialog,
+    find_visible_dialog,
 )
 from e2e.editor.test_gui_search_everywhere import (  # noqa: E402
     _dismiss_search_everywhere,
@@ -65,6 +65,77 @@ from e2e.pyatspi_smoke import resolve_gridlock_bin  # noqa: E402
 
 
 _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
+
+
+def read_trusted_workspaces(config_dir: str | Path) -> list[str]:
+    """Return ``[plugins].trusted_workspaces`` entries from isolated ``config.toml``.
+
+    Args:
+        config_dir: Directory containing GridLock's isolated ``config.toml``.
+
+    Returns:
+        List of canonical workspace path strings, or an empty list if absent.
+    """
+    cfg_path = Path(config_dir) / "config.toml"
+    if not cfg_path.is_file():
+        return []
+    raw = tomllib.loads(cfg_path.read_text(encoding="utf-8")).get("plugins", {}).get("trusted_workspaces", [])
+    return [str(entry) for entry in raw] if isinstance(raw, list) else []
+
+
+def validate_trust_dialog_content(
+    texts: Sequence[str],
+    workspace_path: str | Path,
+    *,
+    expect_capabilities: bool = True,
+) -> None:
+    """Assert the Trust / Manage Workspace Trust dialog displays the exact path.
+
+    Args:
+        texts: Label strings collected from the active confirmation dialog.
+        workspace_path: Canonical workspace directory path expected in the body.
+        expect_capabilities: When True, also require LSP, formatter, and
+            debugger init-script descriptions to appear.
+
+    Raises:
+        AssertionError: If the exact workspace path or capability text is absent.
+    """
+    joined = "\n".join(str(t) for t in texts if t)
+    if str(workspace_path) not in joined:
+        raise AssertionError(f"Trust dialog missing workspace path {str(workspace_path)!r}: {joined!r}")
+    if expect_capabilities:
+        low = joined.lower()
+        for token in ("lsp", "formatter", "gdbinit"):
+            if token not in low:
+                raise AssertionError(f"Trust dialog missing capability detail {token!r}: {joined!r}")
+
+
+def _assert_launch_dialog_trust_banner(sess: GridLockSession, *, expected_visible: bool) -> None:
+    """Open Run / Debug Configurations and verify WorkspaceTrustBannerWidget state."""
+    assert sess.pid is not None
+    dlg, helper = _open_menu_dialog(
+        sess.app, sess.frame, sess.pid,
+        "Debug", "Attach & Launch", "Run / Debug Configurations...",
+        title_contains="Run / Debug", timeout=8.0,
+    )
+    try:
+        banner_btn = find_first(
+            dlg, role="button", name="Trust this workspace for build tools and launch probes", max_depth=12
+        )
+        showing = banner_btn is not None and _is_showing(banner_btn)
+        if showing != expected_visible:
+            raise AssertionError(f"Expected WorkspaceTrustBannerWidget visible={expected_visible}, got {showing}")
+    finally:
+        close_btn = find_first(dlg, role="button", name="Cancel", max_depth=10) or find_first(
+            dlg, role="button", name="Close", max_depth=10
+        )
+        if close_btn is not None:
+            invoke_action(close_btn, "Press")
+        wait_for(
+            lambda: find_visible_dialog(sess.app, sess.frame, title_contains="Run / Debug") is None,
+            timeout=5.0, interval=0.1, description="Run / Debug Configurations closed",
+        )
+        _finish_helper(helper)
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
@@ -532,6 +603,97 @@ class TestGuiWorkspaceTrustLive(unittest.TestCase):
                     "status": "PASS",
                 }
             )
+
+    def test_05_file_menu_trust_workspace_grant_cancel_and_revoke(self) -> None:
+        """Verify File -> Project & Config -> Trust Workspace grant, cancel,
+        label transitions, config.toml persistence, and live banner revocation.
+        """
+        gridlock_bin = resolve_gridlock_bin(os.environ.get("GRIDLOCK_BIN"), workspace_root=REPO_ROOT)
+        assert gridlock_bin is not None
+
+        with tempfile.TemporaryDirectory(prefix="gridlock-file-trust-e2e-") as tmp:
+            cfg_dir = Path(tmp) / "cfg"
+            ws_dir = Path(tmp) / "ws"
+            ws_dir.mkdir(parents=True, exist_ok=True)
+            (ws_dir / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+            ws_canon = str(ws_dir.resolve())
+            write_trust_config(cfg_dir, trusted_workspaces=[], trusted_binaries={})
+
+            with GridLockSession(
+                gridlock_bin=gridlock_bin, workspace=ws_dir,
+                extra_args=["--config-dir", str(cfg_dir)], timeout=15.0,
+                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+            ) as sess:
+                assert sess.pid is not None
+                mb = find_first(sess.frame, role="menu bar", max_depth=3)
+                self.assertIsNotNone(mb, "Menu bar not found")
+                file_report = audit_menu_bar_hygiene(
+                    mb, expected_menus=("File",), max_direct_items=12, max_submenu_depth=1
+                )
+                self.assertIn("Project & Config", file_report["File"]["submenus"])
+                file_menu = find_first(mb, role="menu item", name="File", max_depth=2)
+                proj_cfg = find_first(file_menu, role="menu item", name="Project & Config", max_depth=4)
+                self.assertIsNotNone(proj_cfg, "File -> Project & Config submenu missing")
+
+                def _trust_item(expected_name: str) -> Any:
+                    return wait_for(
+                        lambda: find_first(proj_cfg, role="menu item", name=expected_name, max_depth=4),
+                        timeout=4.0, interval=0.05, description=f"File -> Project & Config -> {expected_name}",
+                    )
+
+                def _click_trust_dialog(menu_label: str, dlg_title: str, btn_name: str, *, caps: bool) -> None:
+                    dlg, helper = _open_menu_dialog(
+                        sess.app, sess.frame, sess.pid, "File", "Project & Config", menu_label,
+                        title_contains=dlg_title, timeout=6.0,
+                    )
+                    try:
+                        validate_trust_dialog_content(
+                            collect_dialog_label_texts(dlg), ws_canon, expect_capabilities=caps
+                        )
+                        btn = find_first(dlg, role="button", name=btn_name, max_depth=8)
+                        self.assertIsNotNone(btn, f"Button {btn_name!r} missing in {dlg_title!r}")
+                        invoke_action(btn, "Press")
+                        wait_for(
+                            lambda: find_visible_dialog(sess.app, sess.frame, title_contains=dlg_title) is None,
+                            timeout=5.0, interval=0.1, description=f"{dlg_title} closed via {btn_name}",
+                        )
+                    finally:
+                        _finish_helper(helper)
+
+                # 1. Untrusted: label reads 'Trust Workspace...', banner is visible; Cancel leaves untrusted
+                self.assertTrue(is_enabled(_trust_item("Trust Workspace...")))
+                _assert_launch_dialog_trust_banner(sess, expected_visible=True)
+                _click_trust_dialog("Trust Workspace...", "Trust Workspace", "Cancel", caps=True)
+                self.assertNotIn(ws_canon, read_trusted_workspaces(cfg_dir))
+                self.assertIsNotNone(_trust_item("Trust Workspace..."))
+
+                # 2. Confirm trust -> persisted in config.toml, label flips, untrusted banner hides
+                _click_trust_dialog("Trust Workspace...", "Trust Workspace", "Trust Workspace", caps=True)
+                wait_for(
+                    lambda: ws_canon in read_trusted_workspaces(cfg_dir),
+                    timeout=5.0, interval=0.1, description="trusted_workspaces persisted in config.toml",
+                )
+                self.assertTrue(is_enabled(_trust_item("Manage Workspace Trust...")))
+                _assert_launch_dialog_trust_banner(sess, expected_visible=False)
+
+                # 3. Keep Trusted preserves trust; Revoke Trust removes it & restores untrusted banner
+                _click_trust_dialog("Manage Workspace Trust...", "Manage Workspace Trust", "Keep Trusted", caps=False)
+                self.assertIn(ws_canon, read_trusted_workspaces(cfg_dir))
+                self.assertIsNotNone(_trust_item("Manage Workspace Trust..."))
+                _click_trust_dialog("Manage Workspace Trust...", "Manage Workspace Trust", "Revoke Trust", caps=False)
+                wait_for(
+                    lambda: ws_canon not in read_trusted_workspaces(cfg_dir),
+                    timeout=5.0, interval=0.1, description="workspace removed from trusted_workspaces",
+                )
+                self.assertTrue(is_enabled(_trust_item("Trust Workspace...")))
+                _assert_launch_dialog_trust_banner(sess, expected_visible=True)
+                _assert_frame_responsive(sess.frame)
+
+            self._rows.append({
+                "check": "File Menu Trust Flow",
+                "details": "Cancel -> Trust -> Keep -> Revoke synced config.toml & banner",
+                "status": "PASS",
+            })
 
 
 if __name__ == "__main__":

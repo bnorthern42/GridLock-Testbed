@@ -15,6 +15,8 @@ from e2e.plugins.test_gui_workspace_trust import (
     build_precedence_env,
     compute_file_sha256,
     format_trust_report,
+    read_trusted_workspaces,
+    validate_trust_dialog_content,
     verify_untrusted_blocked,
     write_trust_config,
 )
@@ -134,6 +136,31 @@ class TestGuiWorkspaceTrustOffline(unittest.TestCase):
             ini_dirty = audit_global_config_no_program_args(cfg, "NO_GLOBAL_LEAK_74")
             self.assertFalse(ini_dirty["clean"])
             self.assertTrue(any("debugger.conf" in v for v in ini_dirty["violations"]))
+
+    def test_read_trusted_workspaces_and_validate_trust_dialog_content(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "cfg"
+            self.assertEqual(read_trusted_workspaces(cfg), [])
+            ws = "/tmp/e2e_demo_workspace"
+            write_trust_config(cfg, trusted_workspaces=[ws])
+            self.assertEqual(read_trusted_workspaces(cfg), [ws])
+
+            valid_texts = [
+                f"Do you trust the workspace at:\n{ws}",
+                "Enables LSP servers, external code formatters, and .gdbinit / .lldbinit scripts.",
+            ]
+            validate_trust_dialog_content(valid_texts, ws, expect_capabilities=True)
+            validate_trust_dialog_content(
+                [f"Workspace is currently trusted:\n{ws}"],
+                ws,
+                expect_capabilities=False,
+            )
+
+            with self.assertRaises(AssertionError):
+                validate_trust_dialog_content(["Missing path"], ws, expect_capabilities=False)
+
+            with self.assertRaises(AssertionError):
+                validate_trust_dialog_content([f"Trust {ws}?"], ws, expect_capabilities=True)
 
 
 if __name__ == "__main__":
