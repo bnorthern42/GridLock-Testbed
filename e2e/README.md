@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (47 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (48 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## Directory Layout (`e2e/` Subpackages)
 
@@ -71,7 +71,7 @@ CI=true python3 -m unittest -v e2e/common/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 47-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 48-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
@@ -1019,6 +1019,25 @@ flowchart TD
     P --> U["Run On swapping (Local Host / Container / LXD-LXC / Remote SSH): verify Local Host hides Execution Target tab & untrusted workspace disables all probes (0 sentinel executions)"]
     U --> S["Trust workspace inline -> verify -oProxyCommand=x rejected on SSH host/user without running ssh, LXD/LXC hints & guards, and zero plaintext passwords in settings.toml"]
     S --> T["Opt-in live docker/podman/lxc/lxc-attach probes gated behind GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1"]
+```
+
+</details>
+
+<details>
+<summary><strong>48. <code>test_gui_git_advanced.py</code> - Deep Git/VCS Tabs, Bisect, Bare-Remote Sync, Worktrees, Maintenance, Notes, Modal Dialogs &amp; Editor Git Gutter</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/vcs/test_gui_git_advanced_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/vcs/test_gui_git_advanced.py
+```
+
+```mermaid
+flowchart TD
+    S["Disposable 4-commit repo + local bare remote -> Changes Sign-off commit (Signed-off-by:) -> Stashes Apply, Drop & Branch from Stash"] --> G["Graph search filter + Commit unified diff inspector -> Reflog Recover Branch & Commit History Revert"]
+    G --> B["Bisect Start -> Good/Bad step -> Graph 'Bisect active' chip visible -> Reset clears chip -> Tags CRUD, Push/Fetch/Pull & Inspect git grep"]
+    B --> W["Worktrees Add... via UI -> Maintenance (Bundle + Archive + Clean Preview -nd + GC + Fsck) -> Notes Add/Show/Remove verified via git notes list"]
+    W --> D["GitSetupConfigDialog (Local Config, Init, Clone from bare remote) & GitPatchEmailDialog (format-patch, apply --check, send-email --dry-run)"]
+    D --> E["Editor Git Gutter on 2-hunk modified file: Alt+B blame toggle, ]c/[c hunk navigation, Alt+G GitHunkPopover & Revert Hunk verified on disk"]
 ```
 
 </details>
