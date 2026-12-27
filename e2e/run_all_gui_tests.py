@@ -90,6 +90,10 @@ EXHAUSTIVE_GUI_SUITES: tuple[tuple[str, str], ...] = (
         "e2e/build/test_gui_optional_build_features.py",
     ),
     ("test_gui_gpu_backends", "e2e/debugger/test_gui_gpu_backends.py"),
+    (
+        "test_gui_slurm_experimental",
+        "e2e/debugger/test_gui_slurm_experimental.py",
+    ),
 )
 
 
