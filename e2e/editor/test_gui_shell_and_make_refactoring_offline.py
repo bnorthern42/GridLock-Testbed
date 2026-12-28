@@ -20,10 +20,13 @@ from e2e.editor.test_gui_shell_and_make_refactoring import (  # noqa: E402
     detect_shell_lint_tools,
     EXTERNAL_TOOLCHAIN_ENV_VAR,
     format_shell_make_refactor_report,
+    run_opt_in_make_dry_run,
     run_opt_in_shell_syntax_check,
     SHELL_DIALECT_SPECS,
     should_run_external_toolchains,
     verify_hash_comment_roundtrip,
+    verify_makefile_recipe_tabs_intact,
+    write_makefile_refactor_fixture,
     write_shell_dialect_fixtures,
 )
 
@@ -129,6 +132,57 @@ class TestGuiShellAndMakeRefactoringOffline(unittest.TestCase):
         self.assertIn("comment_toggle", table)
         self.assertIn("PASS", table)
         self.assertNotIn("\u2014", table)
+
+    def test_write_makefile_refactor_fixture_and_tab_verifier(self) -> None:
+        """T-068: Makefile fixture writes vars, .PHONY, and tab-indented recipes."""
+        with tempfile.TemporaryDirectory(prefix="gl_mk_off_") as td:
+            ws = Path(td)
+            fx = write_makefile_refactor_fixture(ws)
+            mk_path = fx["makefile"]
+            self.assertTrue(mk_path.is_file())
+            self.assertEqual(mk_path.name, "Makefile")
+            self.assertFalse(fx["sentinel"].exists())
+            self.assertFalse((REPO_ROOT / "Makefile").exists())
+
+            txt = mk_path.read_text(encoding="utf-8")
+            for needle in ("CC :=", "CFLAGS =", "SRCS :=", ".PHONY:", "clean:", "check:"):
+                self.assertIn(needle, txt)
+
+            recipe_markers = fx["recipe_markers"]
+            verify_makefile_recipe_tabs_intact(txt, recipe_markers)
+
+            # Tab-safe '#' comment toggle preserves leading '\t'.
+            recipe_line = next(
+                idx
+                for idx, ln in enumerate(txt.splitlines(), start=1)
+                if recipe_markers[0] in ln
+            )
+            commented = apply_hash_comment_toggle(txt, recipe_line)
+            self.assertIn(f"\t# {recipe_markers[0]}", commented)
+            verify_makefile_recipe_tabs_intact(commented, recipe_markers)
+            restored = apply_hash_comment_toggle(commented, recipe_line)
+            verify_hash_comment_roundtrip(txt, commented, restored, target_line=recipe_line)
+
+            # Corrupting tabs to spaces MUST fail tab verification.
+            corrupted = txt.replace("\t", "    ")
+            with self.assertRaises(AssertionError):
+                verify_makefile_recipe_tabs_intact(corrupted, recipe_markers)
+
+    def test_opt_in_make_dry_run_gate(self) -> None:
+        """T-068: make -n validation stays SKIP unless opt-in env and make exist."""
+        with tempfile.TemporaryDirectory(prefix="gl_mk_gate_") as td:
+            fx = write_makefile_refactor_fixture(Path(td))
+            st_off, det_off = run_opt_in_make_dry_run(fx["makefile"], env={})
+            self.assertEqual(st_off, "SKIP")
+            self.assertIn(EXTERNAL_TOOLCHAIN_ENV_VAR, det_off)
+
+            st_miss, det_miss = run_opt_in_make_dry_run(
+                fx["makefile"],
+                env={EXTERNAL_TOOLCHAIN_ENV_VAR: "1"},
+                which_fn=lambda _name: None,
+            )
+            self.assertEqual(st_miss, "SKIP")
+            self.assertIn("make", det_miss)
 
 
 if __name__ == "__main__":

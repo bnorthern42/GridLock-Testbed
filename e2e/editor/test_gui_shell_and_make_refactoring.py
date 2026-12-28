@@ -41,6 +41,9 @@ from e2e.editor.explorer_safety_helpers import (  # noqa: E402
     _find_breadcrumb_button,
     _invoke_menu,
 )
+from e2e.editor.make_refactoring_cases import (  # noqa: E402
+    MakeRefactoringCasesMixin,
+)
 from e2e.editor.refactoring_helpers import (  # noqa: E402
     _click_preview_button,
     _find_line_number_containing,
@@ -60,10 +63,14 @@ from e2e.editor.shell_make_refactoring_fixtures import (  # noqa: E402, F401
     EXTERNAL_TOOLCHAIN_ENV_VAR,
     find_descendant_process_names,
     format_shell_make_refactor_report,
+    run_opt_in_make_dry_run,
     run_opt_in_shell_syntax_check,
     SHELL_DIALECT_SPECS,
     should_run_external_toolchains,
     verify_hash_comment_roundtrip,
+    verify_makefile_recipe_tabs_intact,
+    write_make_sentinel_wrapper,
+    write_makefile_refactor_fixture,
     write_shell_dialect_fixtures,
 )
 from e2e.editor.treesitter_polyglot_helpers import (  # noqa: E402
@@ -105,7 +112,10 @@ def _measure_editor_chromatic_buckets(
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiShellAndMakeRefactoringLive(unittest.TestCase):
+class TestGuiShellAndMakeRefactoringLive(
+    MakeRefactoringCasesMixin,
+    unittest.TestCase,
+):
     """Live pyatspi E2E tests for shell script syntax highlighting, comment
     toggling, outline/folding, and Refactor menu preview/Cancel/Apply/Undo
     across `sh`, `bash`, `fish`, `zsh`, and `csh` (`T-067`).

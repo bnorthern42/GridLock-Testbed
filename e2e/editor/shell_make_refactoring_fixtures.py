@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -368,3 +369,155 @@ def format_shell_make_refactor_report(rows: Sequence[Mapping[str, Any]]) -> str:
     sep = "-+-".join("-" * w for w in widths)
     body = [" | ".join(vals[i].ljust(widths[i]) for i in range(4)) for vals in formatted]
     return "\n".join([head, sep, *body])
+
+
+def write_makefile_refactor_fixture(ws_dir: str | Path) -> dict[str, Any]:
+    """Write a disposable GNU Make `Makefile` + `main.c` inside `ws_dir`.
+
+    Never writes to the repository root. Includes variables (`CC`, `CFLAGS`,
+    `SRCS`, `TARGET_BIN`), `.PHONY`, tab-indented recipes, a `check` target
+    omitted from `.PHONY` (for `Add Target to .PHONY`), and a `sentinel_probe`
+    recipe that creates a sentinel file only if `make` actually executes it.
+
+    Args:
+        ws_dir: Temporary workspace directory.
+
+    Returns:
+        Mapping with `makefile`, `main_c`, `sentinel`, and `recipe_markers`.
+    """
+    ws = Path(ws_dir).resolve()
+    ws.mkdir(parents=True, exist_ok=True)
+    sentinel = ws / "make_untrusted_sentinel.txt"
+    main_c = ws / "main.c"
+    main_c.write_text("int main(void) { return 0; }\n", encoding="utf-8")
+
+    recipe_markers = (
+        "$(CC) $(CFLAGS) -o $(TARGET_BIN) $(SRCS)",
+        "rm -f $(TARGET_BIN)",
+        'printf "check-ok\\n"',
+    )
+    makefile_text = (
+        "# Disposable GNU Make fixture for T-068\n"
+        "CC := gcc\n"
+        "CFLAGS = -g -O0 -Wall\n"
+        "SRCS := main.c\n"
+        "TARGET_BIN := app_demo\n"
+        "\n"
+        ".PHONY: all clean\n"
+        "\n"
+        "all: $(TARGET_BIN)\n"
+        "\n"
+        "$(TARGET_BIN): $(SRCS)\n"
+        f"\t{recipe_markers[0]}\n"
+        "\n"
+        "clean:\n"
+        f"\t{recipe_markers[1]}\n"
+        "\n"
+        "check:\n"
+        f"\t{recipe_markers[2]}\n"
+        "\n"
+        "sentinel_probe:\n"
+        f'\techo "MAKE_EXECUTED" > "{sentinel}"\n'
+    )
+    mk_path = ws / "Makefile"
+    mk_path.write_text(makefile_text, encoding="utf-8")
+    return {
+        "makefile": mk_path,
+        "main_c": main_c,
+        "sentinel": sentinel,
+        "recipe_markers": recipe_markers,
+    }
+
+
+def verify_makefile_recipe_tabs_intact(
+    content: str,
+    recipe_markers: Sequence[str],
+) -> None:
+    """Assert every recipe line matching `recipe_markers` begins with a literal TAB.
+
+    Allows a commented recipe line (`\\t# ...`) as long as the leading `\\t`
+    is preserved.
+
+    Args:
+        content: Full `Makefile` text.
+        recipe_markers: Substrings identifying recipe lines to check.
+
+    Raises:
+        AssertionError: If any marker is missing or its line does not start
+            with a literal `\\t` character.
+    """
+    lines = content.splitlines()
+    for marker in recipe_markers:
+        matches = [ln for ln in lines if marker in ln]
+        if not matches:
+            raise AssertionError(
+                f"Expected Makefile recipe marker {marker!r} missing after edit:\n{content}"
+            )
+        for ln in matches:
+            if not ln.startswith("\t"):
+                raise AssertionError(
+                    f"Makefile recipe line lost leading TAB indentation: {ln!r}"
+                )
+
+
+def write_make_sentinel_wrapper(
+    bin_dir: str | Path,
+    sentinel_file: str | Path,
+) -> Path:
+    """Create a harmless `make` PATH wrapper that records any invocation.
+
+    Args:
+        bin_dir: Temporary directory to hold the `make` wrapper script.
+        sentinel_file: File path written if `make` is ever invoked.
+
+    Returns:
+        Resolved path to `bin_dir`.
+    """
+    out = Path(bin_dir).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    wrapper = out / "make"
+    wrapper.write_text(
+        f'#!/bin/sh\necho "make $*" >> "{Path(sentinel_file).resolve()}"\nexit 0\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return out
+
+
+def run_opt_in_make_dry_run(
+    makefile_path: str | Path,
+    *,
+    target: str = "all",
+    env: Mapping[str, str] | None = None,
+    which_fn: Callable[[str], str | None] = shutil.which,
+) -> tuple[str, str]:
+    """Run opt-in `make -n -f <makefile> <target>` when enabled via env var.
+
+    Args:
+        makefile_path: Path to disposable `Makefile`.
+        target: Make target to dry-run.
+        env: Optional environment mapping.
+        which_fn: Binary lookup callable.
+
+    Returns:
+        Tuple `(status, details)` where status is `PASS`, `FAIL`, or `SKIP`.
+    """
+    if not should_run_external_toolchains(env):
+        return ("SKIP", f"{EXTERNAL_TOOLCHAIN_ENV_VAR}!=1 (opt-in disabled)")
+    make_exe = which_fn("make")
+    if not make_exe:
+        return ("SKIP", "make not installed on PATH")
+    mk = Path(makefile_path).resolve()
+    proc = subprocess.run(
+        [make_exe, "-n", "-f", str(mk), target],
+        cwd=str(mk.parent),
+        capture_output=True,
+        text=True,
+        shell=False,
+        timeout=20,
+        check=False,
+    )
+    if proc.returncode == 0:
+        return ("PASS", f"make -n -f {mk.name} {target} ok")
+    msg = (proc.stderr or proc.stdout or f"rc={proc.returncode}").strip()
+    return ("FAIL", f"make -n failed: {msg[:160]}")
