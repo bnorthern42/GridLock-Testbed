@@ -102,6 +102,10 @@ EXHAUSTIVE_GUI_SUITES: tuple[tuple[str, str], ...] = (
         "test_gui_tldr_viewer",
         "e2e/profiler/test_gui_tldr_viewer.py",
     ),
+    (
+        "test_gui_build_colors_and_wizard",
+        "e2e/build/test_gui_build_colors_and_wizard.py",
+    ),
 )
 
 

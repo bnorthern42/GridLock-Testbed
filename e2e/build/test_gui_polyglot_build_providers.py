@@ -26,6 +26,12 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.build.build_colors_wizard_helpers import (  # noqa: E402
+    accept_open_project_in_this_window_if_prompted,
+    click_wizard_button,
+    find_advanced_options_toggle,
+    select_wizard_project_type,
+)
 from e2e.build.build_wizard_helpers import (  # noqa: E402
     _assert_zero_orphan_pids,
     _invoke_menu_item,
@@ -500,100 +506,50 @@ class TestGuiPolyglotBuildProvidersLive(unittest.TestCase):
                         )
                         tmpl_list = find_first(wiz, role="list", name="Project templates list", max_depth=14)
                         self.assertIsNotNone(tmpl_list, "Project templates list not found")
-                        combos = find_all(wiz, role="combo box", max_depth=16)
-                        bs_combo = next(
-                            (
-                                c
-                                for c in combos
-                                if "cmake" in _safe_node_name(c).lower()
-                                or "build system" in _safe_node_name(c).lower()
-                                or any("cmake" in opt.lower() for opt in _combo_item_names(c))
-                            ),
-                            None,
-                        )
-                        self.assertIsNotNone(
-                            bs_combo,
-                            f"Build system selector combo not found among {[_safe_node_name(c) for c in combos]}",
-                        )
-                        spack_chk = find_first(
-                            wiz,
-                            role="check box",
-                            name="Generate starter Spack environment spack.yaml",
-                            max_depth=16,
-                        )
-                        if spack_chk is None:
-                            spack_chk = next(
+
+                        def _find_build_system_combo() -> Any:
+                            combos = find_all(wiz, role="combo box", max_depth=16)
+                            return next(
                                 (
                                     c
-                                    for c in find_all(wiz, role="check box", max_depth=16)
-                                    if "spack.yaml" in _safe_node_name(c).lower()
+                                    for c in combos
+                                    if _is_showing(c)
+                                    and any(
+                                        k in " | ".join(_combo_item_names(c)).lower()
+                                        for k in ("cmake", "cargo", "odin", "zig", "fpm")
+                                    )
                                 ),
                                 None,
                             )
-                        self.assertIsNotNone(spack_chk, "Spack environment checkbox not found")
-
-                        def _select_template(prefix: str) -> Any:
-                            items = find_all(tmpl_list, role="list item", max_depth=4)
-                            target_idx = next(
-                                (i for i, it in enumerate(items) if _safe_node_name(it).startswith(prefix)),
-                                None,
-                            )
-                            self.assertIsNotNone(target_idx, f"Template {prefix!r} missing in ProjectWizard list")
-                            assert target_idx is not None
-                            target_item = items[target_idx]
-                            xdo = shutil.which("xdotool")
-                            if xdo:
-                                import pyatspi  # type: ignore[import-not-found]
-
-                                ibb = target_item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                                lbb = tmpl_list.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                                if ibb.y < lbb.y or (ibb.y + ibb.height) > (lbb.y + lbb.height):
-                                    try:
-                                        target_item.queryComponent().scrollTo(pyatspi.SCROLL_ANYWHERE)
-                                        time.sleep(0.05)
-                                        ibb = target_item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                                    except Exception:
-                                        # Best-effort scroll; proceed with clamped list viewport coordinates.
-                                        pass
-                                abs_x = int(ibb.x + min(40, max(10, ibb.width // 2)))
-                                abs_y = int(max(lbb.y + 8, min(lbb.y + lbb.height - 8, ibb.y + ibb.height // 2)))
-                                subprocess.run([xdo, "mousemove", str(abs_x), str(abs_y)], capture_output=True, timeout=4.0, shell=False, check=False)
-                                time.sleep(0.05)
-                                subprocess.run([xdo, "click", "1"], capture_output=True, timeout=4.0, shell=False, check=False)
-                            else:
-                                invoke_action(target_item)
-                            wait_for(
-                                lambda: any(
-                                    _safe_node_name(lbl).strip() == prefix
-                                    for lbl in find_all(wiz, role="label", max_depth=14)
-                                ),
-                                timeout=3.0,
-                                interval=0.1,
-                                description=f"ProjectWizard switched to template {prefix!r}",
-                            )
-                            return items[target_idx]
 
                         def _mpi_ranks_showing() -> bool:
                             spins = find_all(wiz, role="spin button", max_depth=14)
                             return any(_is_showing(sp) for sp in spins)
 
-                        # Baseline: MPI C++23 template MUST show MPI rank spin control.
-                        _select_template("MPI C++23 Application")
-                        self.assertTrue(_mpi_ranks_showing(), "MPI template should display MPI ranks control")
+                        # Baseline: HPC / Parallel Application (MPI default) shows MPI ranks on Step 2.
+                        select_wizard_project_type(wiz, "HPC / Parallel Application")
+                        click_wizard_button(wiz, "Next wizard step")
+                        click_wizard_button(wiz, "Next wizard step")
+                        self.assertTrue(_mpi_ranks_showing(), "HPC/MPI template should display MPI ranks control on Step 2")
+                        click_wizard_button(wiz, "Previous wizard step")
+                        click_wizard_button(wiz, "Previous wizard step")
 
-                        # Verify all 5 non-MPI templates: filtered build systems + hidden MPI controls.
+                        # Verify all 5 non-MPI project types: filtered build systems (Step 1) + hidden MPI controls (Step 2).
                         template_specs = (
-                            ("C++23 Application", ("CMake", "Meson", "Bazel"), ("Cargo", "Odin")),
-                            ("Fortran Application (FPM)", ("FPM", "CMake"), ("Cargo", "Odin")),
-                            ("Rust Application (Cargo)", ("Cargo", "Bazel"), ("CMake", "FPM")),
+                            ("C / C++ Application", ("CMake", "Meson", "Bazel"), ("Cargo", "Odin")),
+                            ("Fortran Application", ("FPM", "CMake"), ("Cargo", "Odin")),
+                            ("Rust Application", ("Cargo", "Bazel"), ("CMake", "FPM")),
                             ("Odin Application", ("Odin",), ("CMake", "Cargo")),
                             ("Zig Application", ("Zig",), ("CMake", "Cargo")),
                         )
                         for t_name, want_bs, forbid_bs in template_specs:
-                            _select_template(t_name)
-                            self.assertFalse(
-                                _mpi_ranks_showing(),
-                                f"MPI controls must be hidden for non-MPI template {t_name!r}",
+                            select_wizard_project_type(wiz, t_name)
+                            click_wizard_button(wiz, "Next wizard step")
+                            bs_combo = wait_for(
+                                _find_build_system_combo,
+                                timeout=3.0,
+                                interval=0.1,
+                                description=f"Build system combo showing for {t_name!r}",
                             )
                             opts = _combo_item_names(bs_combo)
                             joined_opts = " | ".join(opts).lower()
@@ -601,10 +557,39 @@ class TestGuiPolyglotBuildProvidersLive(unittest.TestCase):
                                 self.assertIn(w.lower(), joined_opts, f"Expected {w!r} in build systems for {t_name!r}: {opts}")
                             for f in forbid_bs:
                                 self.assertNotIn(f.lower(), joined_opts, f"Forbidden {f!r} in build systems for {t_name!r}: {opts}")
+                            click_wizard_button(wiz, "Next wizard step")
+                            self.assertFalse(
+                                _mpi_ranks_showing(),
+                                f"MPI controls must be hidden for non-MPI template {t_name!r}",
+                            )
                             self._record("ProjectWizard", t_name, f"MPI hidden; build systems={len(opts)} filtered ok")
+                            click_wizard_button(wiz, "Previous wizard step")
+                            click_wizard_button(wiz, "Previous wizard step")
 
-                        # Scaffold Rust Application (Cargo) with optional spack.yaml enabled.
-                        _select_template("Rust Application (Cargo)")
+                        # Scaffold Rust Application with optional spack.yaml enabled in Advanced Options.
+                        select_wizard_project_type(wiz, "Rust Application")
+                        click_wizard_button(wiz, "Next wizard step")
+                        click_wizard_button(wiz, "Next wizard step")
+
+                        adv_toggle = wait_for(
+                            lambda: find_advanced_options_toggle(wiz),
+                            timeout=4.0,
+                            interval=0.1,
+                            description="Toggle Advanced Options button on Step 2",
+                        )
+                        invoke_action(adv_toggle)
+                        time.sleep(0.15)
+                        spack_chk = wait_for(
+                            lambda: find_first(
+                                wiz,
+                                role="check box",
+                                name="Generate starter Spack environment spack.yaml",
+                                max_depth=16,
+                            ),
+                            timeout=4.0,
+                            interval=0.1,
+                            description="Spack environment checkbox inside Advanced Options",
+                        )
                         if not is_checked(spack_chk):
                             invoke_action(spack_chk)
                             wait_for(
@@ -614,24 +599,33 @@ class TestGuiPolyglotBuildProvidersLive(unittest.TestCase):
                                 description="spack.yaml checkbox checked",
                             )
 
-                        edits = find_all(wiz, role="text", max_depth=14)
-                        name_edit = next((e for e in edits if _read_node_text(e).strip() == "mpi_app"), None)
-                        self.assertIsNotNone(name_edit, "Project Name edit ('mpi_app') not found")
-                        name_idx = edits.index(name_edit)
-                        base_edit = edits[name_idx + 1]
-                        target_dir_edit = edits[name_idx + 2]
+                        name_edit = wait_for(
+                            lambda: find_first(wiz, role="text", name="Project Name", max_depth=14),
+                            timeout=4.0,
+                            interval=0.1,
+                            description="Project Name edit on Step 2",
+                        )
+                        base_edit = wait_for(
+                            lambda: find_first(wiz, role="text", name="Project Location", max_depth=14),
+                            timeout=4.0,
+                            interval=0.1,
+                            description="Project Location edit on Step 2",
+                        )
                         proj_name = "poly_rust_spack"
                         set_text(name_edit, proj_name)
                         set_text(base_edit, str(out_base))
                         wait_for(
-                            lambda: proj_name in _read_node_text(target_dir_edit)
-                            and str(out_base) in _read_node_text(target_dir_edit),
+                            lambda: any(
+                                proj_name in _safe_node_name(lbl) and str(out_base) in _safe_node_name(lbl)
+                                for lbl in find_all(wiz, role="label", max_depth=14)
+                            ),
                             timeout=4.0,
                             interval=0.1,
-                            description="Synthesized Rust project target dir",
+                            description="Synthesized Rust project resolved path label",
                         )
 
                         # Confirm spack.yaml & Cargo.toml appear in Generated Workspace Files preview.
+                        edits = find_all(wiz, role="text", max_depth=16)
                         preview_texts = "\n".join(_read_node_text(e) for e in edits)
                         self.assertIn("Cargo.toml", preview_texts)
                         self.assertIn("spack.yaml", preview_texts)
@@ -639,6 +633,7 @@ class TestGuiPolyglotBuildProvidersLive(unittest.TestCase):
                         _close_dialog_by_button(sess, wiz, button_name="Create Project", title_substr="new project")
                     finally:
                         _finish_helper(helper)
+                    accept_open_project_in_this_window_if_prompted(sess.app, timeout=2.0)
 
                     proj_dir = out_base / "poly_rust_spack"
                     self.assertTrue((proj_dir / "Cargo.toml").is_file(), f"Missing Cargo.toml in {proj_dir}")
