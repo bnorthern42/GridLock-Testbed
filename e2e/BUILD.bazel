@@ -1,0 +1,95 @@
+# GridLock Offline E2E Python Unit Tests (Bazel Targets)
+# Uses @rules_cc native C execvp("python3", ...) wrapper matching qa/BUILD.bazel
+# so Bazel 9+ runs all offline e2e Python suites without X11, AT-SPI2, or GRIDLOCK_BIN.
+
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+filegroup(
+    name = "e2e_py_srcs",
+    srcs = glob(["**/*.py"]),
+    visibility = ["//visibility:public"],
+)
+
+_OFFLINE_LAUNCHER_TEMPLATE = """cat << 'EOF' > $@
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+static int file_readable(const char *p) {
+    return p && access(p, R_OK) == 0;
+}
+
+int main(int argc, char **argv) {
+    setenv("PYTHONDONTWRITEBYTECODE", "1", 1);
+    setenv("CI", "true", 1);
+    unsetenv("DISPLAY");
+    unsetenv("WAYLAND_DISPLAY");
+    unsetenv("GRIDLOCK_BIN");
+
+    char candidate[PATH_MAX];
+    const char *script_rel = "qa/qa_offline_suite.py";
+    const char *resolved = NULL;
+
+    const char *ws = getenv("BUILD_WORKSPACE_DIRECTORY");
+    if (!resolved && ws && ws[0]) {
+        snprintf(candidate, sizeof(candidate), "%s/%s", ws, script_rel);
+        if (file_readable(candidate)) resolved = candidate;
+    }
+
+    const char *test_srcdir = getenv("TEST_SRCDIR");
+    if (!resolved && test_srcdir && test_srcdir[0]) {
+        snprintf(candidate, sizeof(candidate), "%s/_main/%s", test_srcdir, script_rel);
+        if (file_readable(candidate)) resolved = candidate;
+    }
+
+    if (!resolved && argv[0] && argv[0][0]) {
+        snprintf(candidate, sizeof(candidate), "%s.runfiles/_main/%s", argv[0], script_rel);
+        if (file_readable(candidate)) resolved = candidate;
+    }
+
+    if (!resolved && file_readable(script_rel)) {
+        resolved = script_rel;
+    }
+
+    if (!resolved) {
+        fprintf(stderr, "Failed to locate %s\\n", script_rel);
+        return 127;
+    }
+
+    char **py_argv = (char **)calloc((size_t)(argc + 5), sizeof(char *));
+    if (!py_argv) return 1;
+
+    int k = 0;
+    py_argv[k++] = "python3";
+    py_argv[k++] = (char *)resolved;
+    py_argv[k++] = "--e2e-only";
+    for (int i = 1; i < argc; ++i) {
+        py_argv[k++] = argv[i];
+    }
+    py_argv[k] = NULL;
+
+    execvp("python3", py_argv);
+    perror("execvp(python3)");
+    return 127;
+}
+EOF
+"""
+
+genrule(
+    name = "gen_e2e_offline_tests_launcher",
+    outs = ["e2e_offline_tests_launcher.c"],
+    cmd = _OFFLINE_LAUNCHER_TEMPLATE,
+)
+
+cc_test(
+    name = "e2e_offline_tests",
+    size = "small",
+    srcs = [":e2e_offline_tests_launcher.c"],
+    data = [
+        ":e2e_py_srcs",
+        "//qa:qa_offline_srcs",
+    ],
+    tags = ["local"],
+    visibility = ["//visibility:public"],
+)

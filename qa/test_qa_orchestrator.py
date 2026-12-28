@@ -24,8 +24,10 @@ if str(REPO_ROOT) not in sys.path:
 
 from qa.db import open_qa_db  # noqa: E402
 from qa.qa_runner import (  # noqa: E402
+    ALLOWED_SUITES,
     build_pyatspi_full_cmd,
     build_terminal_qterm_cmd,
+    discover_offline_test_modules,
     resolve_cmake_gridlock_bin,
     run_qa_orchestrator,
 )
@@ -186,7 +188,9 @@ class TestQaOrchestrator(unittest.TestCase):
                 assert detail is not None
                 self.assertEqual(detail["total_failed"], 0)
                 suites = {tc["suite"] for tc in detail["test_cases"]}
+                profiles = {tc["profile"] for tc in detail["test_cases"]}
                 self.assertTrue({"validate", "matrix", "lua", "gui_e2e"}.issubset(suites))
+                self.assertIn("offline:dry-run", profiles)
                 for tc in detail["test_cases"]:
                     self.assertIsInstance(tc["stdout"], str)
                     self.assertIsInstance(tc["stderr"], str)
@@ -421,6 +425,58 @@ class TestQaOrchestrator(unittest.TestCase):
                 self.assertEqual(case["name"], "terminal-qtermwidget6")
                 self.assertEqual(case["status"], "SKIP")
                 self.assertIn("GRIDLOCK_CMAKE_BIN", case["stdout"])
+
+    def test_offline_suite_discovery_and_no_db_mode(self) -> None:
+        self.assertIn("offline", ALLOWED_SUITES)
+        modules = discover_offline_test_modules(REPO_ROOT, include_qa=True)
+        e2e_offline = [m for m in modules if m.endswith("_offline")]
+        self.assertGreaterEqual(
+            len(e2e_offline), 50, f"Expected >= 50 *_offline modules, found {len(e2e_offline)}"
+        )
+        for req in (
+            "e2e.common.test_pyatspi_harness",
+            "e2e.common.test_pyatspi_smoke",
+            "qa.test_report_gen",
+            "qa.test_qa_orchestrator",
+        ):
+            self.assertIn(req, modules)
+
+        e2e_only = discover_offline_test_modules(REPO_ROOT, include_qa=False)
+        self.assertNotIn("qa.test_qa_orchestrator", e2e_only)
+        self.assertIn("e2e.common.test_pyatspi_harness", e2e_only)
+
+        with tempfile.TemporaryDirectory(prefix="gridlock-qa-offline-") as tmp:
+            db_path = Path(tmp) / "results.db"
+            art_dir = Path(tmp) / "artifacts"
+            res_db = run_qa_orchestrator(
+                suite="offline",
+                db_path=db_path,
+                artifacts_dir=art_dir,
+                dry_run=True,
+                repo_root=REPO_ROOT,
+            )
+            self.assertEqual(res_db["exit_code"], 0)
+            self.assertEqual(res_db["run"]["total_failed"], 0)
+            self.assertGreaterEqual(res_db["run"]["total_passed"], 1)
+
+            with open_qa_db(db_path) as db:
+                detail = db.get_run_details(res_db["run"]["id"])
+                self.assertIsNotNone(detail)
+                assert detail is not None
+                self.assertEqual(detail["test_cases"][0]["suite"], "validate")
+                self.assertEqual(detail["test_cases"][0]["profile"], "offline:dry-run")
+
+            absent_db = Path(tmp) / "should_not_exist.db"
+            res_nodb = run_qa_orchestrator(
+                suite="offline",
+                db_path=absent_db,
+                dry_run=True,
+                no_db=True,
+                repo_root=REPO_ROOT,
+            )
+            self.assertEqual(res_nodb["exit_code"], 0)
+            self.assertEqual(res_nodb["db_path"], "(disabled via --no-db)")
+            self.assertFalse(absent_db.exists())
 
 
 if __name__ == "__main__":

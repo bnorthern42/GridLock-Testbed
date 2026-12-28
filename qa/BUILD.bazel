@@ -96,9 +96,16 @@ genrule(
 
 _QA_RUNNER_SRCS = [
     "db.py",
+    "qa_offline_suite.py",
     "qa_runner.py",
     "qa_suites.py",
 ]
+
+filegroup(
+    name = "qa_offline_srcs",
+    srcs = ["qa_offline_suite.py"],
+    visibility = ["//visibility:public"],
+)
 
 _REPORT_GEN_SRCS = [
     "report_charts.py",
@@ -121,6 +128,7 @@ cc_test(
     srcs = [":qa_test_launcher.c"],
     data = _QA_RUNNER_SRCS + _REPORT_GEN_SRCS + _WEB_DASHBOARD_SRCS + [
         "test_qa_orchestrator.py",
+        "//e2e:e2e_py_srcs",
     ],
     tags = ["local"],
     visibility = ["//visibility:public"],

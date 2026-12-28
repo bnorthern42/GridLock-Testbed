@@ -489,3 +489,128 @@ def _run_pyatspi_suite(
         db.insert_artifact(tc_id, "log", f"{run_rel_dir}/latest/pyatspi_tree.json")
 
     _log(f"[qa_runner] Suite pyatspi finished (status={status}, exit={rc}, {dur} ms)")
+
+
+def build_terminal_qterm_cmd(
+    repo_root: Path,
+    *,
+    module_name: str = "e2e.chrome.test_gui_resolutions_and_ocr",
+) -> list[str]:
+    """Build the argv list for the dual-build QTermWidget6 terminal E2E lane."""
+    _ = repo_root
+    return [sys.executable, "-u", "-m", "unittest", "-v", module_name]
+
+
+def _run_terminal_qterm_suite(
+    db: QaDatabase,
+    run_id: int,
+    repo_root: Path,
+    dry_run: bool,
+    cmake_gridlock_bin: str,
+    timeout_sec: int,
+) -> None:
+    """Run e2e/chrome/test_gui_resolutions_and_ocr.py against GRIDLOCK_CMAKE_BIN."""
+    profile = "qtermwidget6:dry-run" if dry_run else "qtermwidget6"
+    if not cmake_gridlock_bin:
+        msg = (
+            "Skipped HAVE_QTERMWIDGET6=1 Terminal lane: "
+            "GRIDLOCK_CMAKE_BIN / --cmake-gridlock is unset."
+        )
+        db.insert_test_case(
+            run_id=run_id,
+            suite="gui_e2e",
+            name="terminal-qtermwidget6",
+            profile=profile,
+            status="SKIP",
+            duration_ms=0,
+            stdout=msg,
+            stderr="",
+        )
+        _log(f"[qa_runner] {msg}")
+        return
+
+    bin_path = Path(cmake_gridlock_bin)
+    if not bin_path.is_file() or not os.access(bin_path, os.X_OK):
+        msg = (
+            "Skipped HAVE_QTERMWIDGET6=1 Terminal lane: "
+            f"GRIDLOCK_CMAKE_BIN is missing or not executable: {cmake_gridlock_bin}"
+        )
+        db.insert_test_case(
+            run_id=run_id,
+            suite="gui_e2e",
+            name="terminal-qtermwidget6",
+            profile=profile,
+            status="SKIP",
+            duration_ms=0,
+            stdout=msg,
+            stderr="",
+        )
+        _log(f"[qa_runner] {msg}")
+        return
+
+    root_str = str(repo_root.resolve())
+    if root_str not in sys.path:
+        sys.path.insert(0, root_str)
+    from e2e.chrome.terminal_io_helpers import detect_terminal_backend
+
+    backend = detect_terminal_backend(bin_path)
+    if backend != "qtermwidget6":
+        msg = (
+            "Skipped HAVE_QTERMWIDGET6=1 Terminal lane: "
+            f"{cmake_gridlock_bin} does not link QTermWidget6 (backend={backend})."
+        )
+        db.insert_test_case(
+            run_id=run_id,
+            suite="gui_e2e",
+            name="terminal-qtermwidget6",
+            profile=profile,
+            status="SKIP",
+            duration_ms=0,
+            stdout=msg,
+            stderr="",
+        )
+        _log(f"[qa_runner] {msg}")
+        return
+
+    if dry_run:
+        msg = (
+            "[dry-run] Verified HAVE_QTERMWIDGET6=1 binary "
+            f"{cmake_gridlock_bin} (backend={backend}) for "
+            "e2e.chrome.test_gui_resolutions_and_ocr"
+        )
+        db.insert_test_case(
+            run_id=run_id,
+            suite="gui_e2e",
+            name="terminal-qtermwidget6",
+            profile=profile,
+            status="PASS",
+            duration_ms=1,
+            stdout=msg,
+            stderr="",
+        )
+        _log(f"[qa_runner] {msg}")
+        return
+
+    _log(f"[qa_runner] Running HAVE_QTERMWIDGET6=1 Terminal lane with {cmake_gridlock_bin}")
+    cmd = build_terminal_qterm_cmd(repo_root)
+    rc, stdout, stderr, dur = _exec_cmd(
+        cmd,
+        cwd=repo_root,
+        extra_env={
+            "GRIDLOCK_BIN": str(bin_path.resolve()),
+            "GRIDLOCK_REQUIRE_QTERMWIDGET6": "1",
+        },
+        timeout_sec=max(timeout_sec, 120),
+    )
+    status = "PASS" if rc == 0 else "FAIL"
+    db.insert_test_case(
+        run_id=run_id,
+        suite="gui_e2e",
+        name="terminal-qtermwidget6",
+        profile=profile,
+        status=status,
+        duration_ms=dur,
+        stdout=stdout,
+        stderr=stderr,
+    )
+    _log(f"[qa_runner] Suite terminal-qterm finished (status={status}, exit={rc}, {dur} ms)")
