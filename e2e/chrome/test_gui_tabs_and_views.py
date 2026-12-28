@@ -5,6 +5,7 @@ bar.
 from __future__ import annotations
 
 import os
+import platform
 import re
 import shutil
 import sys
@@ -27,6 +28,7 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     invoke_action,
     is_checked,
     is_enabled,
+    set_spin_value,
     wait_for,
 )
 from e2e.pyatspi_smoke import (  # noqa: E402
@@ -65,8 +67,8 @@ EXPECTED_BOTTOM_TABS: list[str] = [
 
 EXPECTED_DISASM_CONTROLS: list[tuple[str, str, bool]] = [
     ("label", "DISASM", False),
-    ("button", "StepI", True),
-    ("button", "NextI", True),
+    ("button", "StepI", False),
+    ("button", "NextI", False),
     ("check box", "Split", True),
     ("check box", "CFG (Space)", True),
     ("check box", "Decompile", True),
@@ -87,14 +89,17 @@ def parse_cfg_stats_label(label_text: str) -> tuple[int, int] | None:
 
 
 def find_decompiler_text(frame: Any) -> str:
-    """Locate the showing read-only decompiler text widget and return its pseudo-C
-    content.
-    """
-    split_root = find_first(frame, role="split pane", max_depth=3) or frame
+    """Locate the showing read-only decompiler text widget and return its pseudo-C."""
+    split_root = find_first(frame, role="split pane", max_depth=1) or frame
+    named = find_first(
+        split_root, role="text", name="Heuristic Pseudo-C Decompiler", max_depth=9
+    )
+    candidates = ([named] if named is not None else []) + find_all(
+        split_root, role="text", max_depth=9
+    )
     best = ""
-    for node in find_all(split_root, role="text", max_depth=9):
-        states = get_state_names(node)
-        if "showing" not in states:
+    for node in candidates:
+        if "showing" not in get_state_names(node):
             continue
         try:
             qt = node.queryText()
@@ -103,9 +108,11 @@ def find_decompiler_text(frame: Any) -> str:
             continue
         if not txt:
             continue
-        if "DECOMPILED" in txt or ("{" in txt and ("int " in txt or "void " in txt or "return" in txt)):
-            if len(txt) > len(best):
-                best = txt
+        is_pseudo_c = "DECOMPILED" in txt or (
+            "{" in txt and ("int " in txt or "void " in txt or "return" in txt)
+        )
+        if (node is named or is_pseudo_c) and len(txt) > len(best):
+            best = txt
     return best
 
 
@@ -167,7 +174,7 @@ def check_bottom_tabs(frame: Any) -> dict[str, Any]:
     if scroll_left is None or scroll_right is None:
         raise AssertionError("Bottom panel tab strip missing Scroll Left / Scroll Right buttons")
 
-    split_root = find_first(frame, role="split pane", max_depth=3) or frame
+    split_root = find_first(frame, role="split pane", max_depth=1) or frame
     pop_out = find_first(split_root, role="button", name_regex=r"^Pop Out ", max_depth=6)
     if pop_out is None:
         raise AssertionError("Bottom panel missing 'Pop Out ...' button")
@@ -271,10 +278,10 @@ def select_bottom_tab(
     return tab_node
 
 
-def check_disasm_controls(frame: Any) -> dict[str, Any]:
-    """Verify DISASM header label and split/binary controls exist with expected
-    enablement.
-    """
+def check_disasm_controls(
+    frame: Any, *, session_active: bool = False
+) -> dict[str, Any]:
+    """Verify DISASM header controls exist with expected idle/active enablement."""
     found: dict[str, Any] = {}
     missing: list[str] = []
     disabled: list[str] = []
@@ -284,7 +291,8 @@ def check_disasm_controls(frame: Any) -> dict[str, Any]:
         if node is None:
             missing.append(f"{name} ({role})")
             continue
-        if must_be_enabled and not is_enabled(node):
+        require_enabled = session_active if name in ("StepI", "NextI") else must_be_enabled
+        if require_enabled and not is_enabled(node):
             disabled.append(name)
         found[name] = node
 
@@ -293,6 +301,46 @@ def check_disasm_controls(frame: Any) -> dict[str, Any]:
     if disabled:
         raise AssertionError(f"DISASM view controls not enabled: {', '.join(disabled)}")
     return found
+
+
+def verify_dynamic_telemetry_label(
+    telemetry_text: str,
+    *,
+    expected_arch: str,
+    expected_symbol: str,
+) -> tuple[bool, list[str]]:
+    """Assert ``#cutterStatusTelemetry`` shows host arch and paused symbol.
+
+    Args:
+        telemetry_text: Live text read from ``#cutterStatusTelemetry``.
+        expected_arch: Host machine architecture (e.g. ``platform.machine()``).
+        expected_symbol: Non-``main`` helper function symbol where debugger is
+            paused (e.g. ``"hash_double_array"``).
+
+    Returns:
+        Tuple ``(ok, errors)``.
+    """
+    errors: list[str] = []
+    txt = str(telemetry_text or "").strip()
+    if not txt:
+        return False, ["Status telemetry label is empty"]
+
+    arch_token = f"ARCH: {expected_arch}"
+    if arch_token not in txt:
+        errors.append(
+            f"Expected host architecture {arch_token!r} in telemetry, got {txt!r}"
+        )
+    if expected_symbol not in txt:
+        errors.append(
+            f"Expected paused symbol {expected_symbol!r} in telemetry "
+            f"(not hardcoded sym.main), got {txt!r}"
+        )
+    if "sym.main @" in txt and expected_symbol != "main":
+        errors.append(
+            f"Telemetry still displays hardcoded 'sym.main @' while paused "
+            f"inside {expected_symbol!r}: {txt!r}"
+        )
+    return (len(errors) == 0, errors)
 
 
 def check_status_bar(frame: Any) -> dict[str, Any]:
@@ -416,7 +464,9 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
             select_bottom_tab(self.session.frame, initial_name, timeout=4.0, interval=0.05, press_interval=0.25)
 
     def test_03_disasm_controls_and_safe_toggles(self) -> None:
-        controls = check_disasm_controls(self.session.frame)
+        controls = check_disasm_controls(self.session.frame, session_active=False)
+        self.assertFalse(is_enabled(controls["StepI"]), "StepI should be disabled while idle")
+        self.assertFalse(is_enabled(controls["NextI"]), "NextI should be disabled while idle")
         for toggle_name in ("CFG (Space)", "Decompile"):
             chk = controls[toggle_name]
             before = is_checked(chk)
@@ -482,13 +532,14 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
                             return parsed
                     return None
 
-                bb_count, _edge_count = wait_for(
+                bb_count, edge_count = wait_for(
                     _find_cfg_stats,
                     timeout=5.0,
                     interval=0.1,
                     description="CFG basic block count label (BB:>0)",
                 )
                 self.assertGreater(bb_count, 0, "Expected non-zero CFG basic blocks in BINARY mode")
+                self.assertGreater(edge_count, 0, "Expected non-zero CFG edges in BINARY mode")
 
                 # 2. Verify Minimap overlay toggle is visible/enabled and
                 # toggles state cleanly
@@ -548,6 +599,89 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
                         description="decompiler text still populated after Refresh",
                     )
                     self.assertGreaterEqual(len(refreshed), 40)
+
+    def test_06_status_telemetry_displays_dynamic_host_arch_and_paused_symbol(self) -> None:
+        """Pause c17_demo inside hash_double_array and assert dynamic telemetry."""
+        from e2e.config.sessions_resilience_helpers import _snapshot_child_pids, detect_child_orphans
+        from e2e.debugger.test_gui_debugger_edge_cases import _wait_for_stopped
+        from e2e.debugger.test_gui_hpc_execution import (
+            _add_function_breakpoint,
+            _stop_session_if_active,
+        )
+
+        c17_src = (REPO_ROOT / "build" / "bin" / "c17_demo").resolve()
+        if not c17_src.is_file():
+            self.skipTest("build/bin/c17_demo not built")
+        if not shutil.which("gdb"):
+            self.skipTest("gdb not installed")
+
+        host_arch = platform.machine()
+        helper_sym = "hash_double_array"
+        before_pids = _snapshot_child_pids()
+
+        with tempfile.TemporaryDirectory(prefix="gl_views_telem_") as td:
+            root = Path(td).resolve()
+            ws, cfg = root / "ws", root / "cfg"
+            ws.mkdir()
+            cfg.mkdir()
+            target_bin = ws / "c17_demo"
+            shutil.copy2(c17_src, target_bin)
+
+            with GridLockSession(
+                gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
+                workspace=ws,
+                target=target_bin,
+                extra_args=["--config-dir", str(cfg)],
+                timeout=15.0,
+                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+            ) as s:
+                tb = find_first(s.frame, role="tool bar", name="Main Toolbar", max_depth=3)
+                self.assertIsNotNone(tb, "Main Toolbar missing")
+                spin = find_first(tb, role="spin button", name="MPI Rank Count", max_depth=2)
+                if spin is not None:
+                    set_spin_value(spin, 1)
+
+                try:
+                    _add_function_breakpoint(s.frame, helper_sym)
+                    run_btn = find_first(tb, role="button", name="Run", max_depth=2)
+                    self.assertIsNotNone(run_btn, "Run button missing")
+                    invoke_action(run_btn, "Press")
+                    _wait_for_stopped(s.frame, timeout=12.0)
+
+                    cs_panel = find_first(s.frame, role="panel", name="Call Stack", max_depth=4)
+                    if cs_panel is not None:
+                        wait_for(
+                            lambda: any(
+                                helper_sym in _safe_node_name(c)
+                                for c in find_all(cs_panel, role="table cell", max_depth=6)
+                            ),
+                            timeout=5.0,
+                            interval=0.1,
+                            description=f"Call Stack paused in {helper_sym}",
+                        )
+
+                    sb_node = find_first(s.frame, role="status bar", max_depth=3)
+                    self.assertIsNotNone(sb_node, "Status bar not found")
+                    telem_node = find_first(sb_node, role="label", name_regex=r"^ARCH:", max_depth=3)
+                    self.assertIsNotNone(telem_node, "#cutterStatusTelemetry not found")
+                    telemetry_text, ok, errors = "", False, []
+                    deadline = time.monotonic() + 2.0
+                    while True:
+                        telemetry_text = _safe_node_name(telem_node).strip()
+                        ok, errors = verify_dynamic_telemetry_label(
+                            telemetry_text, expected_arch=host_arch, expected_symbol=helper_sym
+                        )
+                        if ok or time.monotonic() >= deadline:
+                            break
+                        time.sleep(0.05)
+                    print(f"\n[telemetry_check] observed=#cutterStatusTelemetry: {telemetry_text!r}\n", flush=True)
+                    self.assertTrue(ok, f"#cutterStatusTelemetry dynamic check failed: {errors}")
+                finally:
+                    _stop_session_if_active(s.frame)
+
+        time.sleep(0.3)
+        leaked = detect_child_orphans(before_pids, _snapshot_child_pids())
+        self.assertEqual(leaked, [], f"Leaked child processes: {leaked}")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ from e2e.chrome.test_gui_tabs_and_views import (  # noqa: E402
     find_decompiler_text,
     parse_cfg_stats_label,
     select_bottom_tab,
+    verify_dynamic_telemetry_label,
 )
 
 
@@ -196,14 +197,22 @@ class TestGuiTabsAndViewsOffline(unittest.TestCase):
 
     def test_disasm_controls_verify_presence_and_enabled_state(self) -> None:
         frame = _make_full_views_frame()
-        controls = check_disasm_controls(frame)
+        # Idle safety: StepI/NextI may be disabled when session_active=False,
+        # but must be enabled when session_active=True.
+        disasm_hdr = frame[0][0][0][0]
+        for btn in disasm_hdr._children:
+            if btn.name in ("StepI", "NextI"):
+                btn._states = _MockStateSet([])
+        controls = check_disasm_controls(frame, session_active=False)
         self.assertIn("DISASM", controls)
         self.assertIn("CFG (Space)", controls)
         self.assertIn("Decompile", controls)
         self.assertIn("Revert All Patches", controls)
+        with self.assertRaises(AssertionError) as active_ctx:
+            check_disasm_controls(frame, session_active=True)
+        self.assertIn("StepI", str(active_ctx.exception))
 
         # Remove Decompile check box
-        disasm_hdr = frame[0][0][0][0]
         disasm_hdr._children = [c for c in disasm_hdr._children if c.name != "Decompile"]
         with self.assertRaises(AssertionError) as ctx:
             check_disasm_controls(frame)
@@ -331,8 +340,45 @@ class TestGuiTabsAndViewsOffline(unittest.TestCase):
 
         sample_c = "/* DECOMPILED APPROX C & XREFS | sym.main */\nint sym.main(int argc, char **argv) {\n  return 0;\n}\n"
         decomp_node.queryText = lambda: _MockText(sample_c)  # type: ignore[attr-defined]
-        frame = _MockNode("GridLock", "frame", [_MockNode("", "split pane", [decomp_node])])
+        # Ensure a nested RegisterView splitter at depth 3 before MainVerticalSplitter
+        # does not shadow the real decompiler pane at depth 1.
+        nested_reg_splitter = _MockNode(
+            "Registers",
+            "panel",
+            [_MockNode("", "filler", [_MockNode("", "split pane", [])])],
+        )
+        frame = _MockNode(
+            "GridLock",
+            "frame",
+            [nested_reg_splitter, _MockNode("", "split pane", [decomp_node])],
+        )
         self.assertIn("DECOMPILED", find_decompiler_text(frame))
+
+    def test_verify_dynamic_telemetry_label_checks_arch_and_paused_symbol(self) -> None:
+        good = (
+            "ARCH: x86_64 | [STEPPING: RANK 0] | RANK 0 [COORDINATOR] | "
+            "sym.hash_double_array @ 0x00400496 | STATUS: STOPPED"
+        )
+        ok, errs = verify_dynamic_telemetry_label(
+            good, expected_arch="x86_64", expected_symbol="hash_double_array"
+        )
+        self.assertTrue(ok, f"Unexpected errors: {errs}")
+
+        hardcoded = (
+            "ARCH: x86_64 | [STEPPING: RANK 0] | RANK 0 [COORDINATOR] | "
+            "sym.main @ 0x00400496 | STATUS: STOPPED"
+        )
+        bad_ok, bad_errs = verify_dynamic_telemetry_label(
+            hardcoded, expected_arch="x86_64", expected_symbol="hash_double_array"
+        )
+        self.assertFalse(bad_ok)
+        self.assertTrue(any("sym.main" in e for e in bad_errs))
+
+        wrong_arch_ok, arch_errs = verify_dynamic_telemetry_label(
+            good, expected_arch="aarch64", expected_symbol="hash_double_array"
+        )
+        self.assertFalse(wrong_arch_ok)
+        self.assertTrue(any("aarch64" in e for e in arch_errs))
 
 
 if __name__ == "__main__":
