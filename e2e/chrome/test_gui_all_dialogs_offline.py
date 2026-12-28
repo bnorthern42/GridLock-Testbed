@@ -11,6 +11,10 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.all_dialogs_helpers import (  # noqa: E402
+    audit_prefs_pages_coverage,
+    REMAINING_ELEVEN_PREFS_PAGES,
+)
 from e2e.chrome.test_gui_all_dialogs import (  # noqa: E402
     collect_dialog_label_texts,
     count_interactive_controls,
@@ -216,6 +220,22 @@ class TestGuiAllDialogsOffline(unittest.TestCase):
             ),
             "Invalid variable entry '=bad': variable name before '=' cannot be empty.",
         )
+
+    def test_audit_prefs_pages_coverage_validates_eleven_pages(self) -> None:
+        self.assertEqual(len(REMAINING_ELEVEN_PREFS_PAGES), 11)
+        full = {p: 4 for p in REMAINING_ELEVEN_PREFS_PAGES}
+        ok, errs = audit_prefs_pages_coverage(full)
+        self.assertTrue(ok, f"Unexpected errors: {errs}")
+
+        no_docsets = {p: 3 for p in REMAINING_ELEVEN_PREFS_PAGES if p != "Docsets"}
+        ok_opt, errs_opt = audit_prefs_pages_coverage(
+            no_docsets, skipped_optional=["Docsets"]
+        )
+        self.assertTrue(ok_opt, f"Unexpected optional errors: {errs_opt}")
+
+        bad_ok, bad_errs = audit_prefs_pages_coverage({"Toolbar": 2})
+        self.assertFalse(bad_ok)
+        self.assertTrue(any("Keybindings" in e for e in bad_errs))
 
 
 if __name__ == "__main__":

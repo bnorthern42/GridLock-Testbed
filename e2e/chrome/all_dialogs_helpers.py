@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = E2E_DIR.parent
@@ -482,3 +482,48 @@ def _live_prereqs() -> tuple[bool, str]:
     if not gridlock_bin or not Path(gridlock_bin).is_file() or not os.access(gridlock_bin, os.X_OK):
         return False, f"GRIDLOCK_BIN not found or not executable ({gridlock_bin or 'unset'})"
     return True, ""
+
+
+REMAINING_ELEVEN_PREFS_PAGES: tuple[str, ...] = (
+    "Toolbar",
+    "Docks & Panels",
+    "Refactor",
+    "Git",
+    "Behavior",
+    "Keybindings",
+    "Debugger",
+    "HPC / Cluster",
+    "HPC Integration",
+    "Terminal",
+    "Docsets",
+)
+
+
+def audit_prefs_pages_coverage(
+    visited_counts: Mapping[str, int],
+    *,
+    skipped_optional: Sequence[str] = (),
+) -> tuple[bool, list[str]]:
+    """Verify all 11 remaining Preferences pages were visited with controls.
+
+    Args:
+        visited_counts: Mapping of visited Preferences page name to showing
+            interactive control count.
+        skipped_optional: Optional pages skipped when compiled out (only
+            ``"Docsets"`` is allowed when Qt SQLite indexing is absent).
+
+    Returns:
+        Tuple ``(ok, errors)``.
+    """
+    errors: list[str] = []
+    optional_set = set(skipped_optional)
+    for page in REMAINING_ELEVEN_PREFS_PAGES:
+        if page in optional_set and page == "Docsets":
+            continue
+        if page not in visited_counts:
+            errors.append(f"Preferences page {page!r} was not visited")
+        elif int(visited_counts[page]) <= 0:
+            errors.append(
+                f"Preferences page {page!r} had {visited_counts[page]} showing controls"
+            )
+    return (len(errors) == 0, errors)

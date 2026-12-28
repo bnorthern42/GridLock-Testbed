@@ -116,6 +116,124 @@ def verify_config_file_seeded(path: str | Path) -> bool:
     return any(tok in text for tok in ("=", "[", "#"))
 
 
+def build_extended_config_toml(
+    workspace_path: str | Path,
+    *,
+    gdb_path: str = "gdb",
+    clangd_path: str = "clangd",
+    disabled_ids: Sequence[str] = (),
+    default_ranks: int = 4,
+    show_hidden_files: bool = True,
+    inlay_enabled: bool = False,
+    inlay_hide_in_zen: bool = False,
+    show_edge_column: bool = False,
+) -> str:
+    """Build a canonical schema_version = 1 config.toml covering all 14
+    extended sections tested by T-049.
+
+    Args:
+        workspace_path: Canonical temp workspace path for ``[plugins.workspaces]``.
+        gdb_path: ``[debugger] gdb_path`` value (``restartRequired`` key).
+        clangd_path: ``[lsp] clangd_path`` value (``restartRequired`` key).
+        disabled_ids: ``[plugins] disabled_ids`` list (``restartRequired`` key).
+        default_ranks: ``[debugger] default_ranks`` integer.
+        show_hidden_files: ``[workspace] show_hidden_files`` boolean.
+        inlay_enabled: ``[editor.inlay_hints] enabled`` boolean.
+        inlay_hide_in_zen: ``[editor.inlay_hints] hide_in_zen_mode`` boolean.
+        show_edge_column: ``[editor.guides] show_edge_column`` boolean.
+
+    Returns:
+        Valid TOML string containing all 14 extended configuration tables.
+    """
+    ws_escaped = str(Path(workspace_path).resolve()).replace("\\", "\\\\").replace('"', '\\"')
+    dis_toml = ", ".join(f'"{str(item)}"' for item in disabled_ids)
+    return (
+        "schema_version = 1\n\n"
+        "[appearance]\n"
+        'theme = "gridlock_slate"\n'
+        'memory_map_color_scheme = "Warm"\n\n'
+        "[toolbar]\n"
+        "show_execution_button_labels = true\n"
+        'execution_button_size = "large"\n\n'
+        "[theme.source]\n"
+        'background = "#181a1f"\n'
+        'text = "#e6e6e6"\n'
+        'active_line = "#2c313c"\n\n'
+        "[theme.assembly]\n"
+        'opcode = "#66d9ef"\n'
+        'register = "#fd971f"\n'
+        'address = "#75715e"\n\n'
+        "[debugger]\n"
+        f"default_ranks = {int(default_ranks)}\n"
+        f'gdb_path = "{gdb_path}"\n'
+        'mpi_launch_args = "--oversubscribe"\n\n'
+        "[lsp]\n"
+        f'clangd_path = "{clangd_path}"\n\n'
+        "[ui]\n"
+        'preferred_monitor = ""\n'
+        "open_unfocused = false\n"
+        "show_menubar_window_controls = true\n\n"
+        "[terminal]\n"
+        'shell_path = "/bin/sh"\n'
+        'font_family = "Monospace"\n'
+        "font_size = 12\n"
+        'color_scheme = "DarkPastels"\n\n'
+        "[workspace]\n"
+        f"show_hidden_files = {'true' if show_hidden_files else 'false'}\n\n"
+        "[logging]\n"
+        'terminal_log_level = "info"\n\n'
+        "[editor.highlighting]\n"
+        "inline_variable_values = false\n"
+        "semantic = false\n\n"
+        "[editor.inlay_hints]\n"
+        f"enabled = {'true' if inlay_enabled else 'false'}\n"
+        f"hide_in_zen_mode = {'true' if inlay_hide_in_zen else 'false'}\n"
+        "block_end = true\n"
+        "default_arguments = true\n"
+        "type_name_limit = 32\n\n"
+        "[editor.gutter]\n"
+        "show_git_blame = true\n"
+        "min_width_px = 40\n"
+        "max_width_px = 360\n\n"
+        "[editor.guides]\n"
+        f"show_edge_column = {'true' if show_edge_column else 'false'}\n"
+        'edge_column_shadow_color = "#443322"\n\n'
+        "[caliper]\n"
+        'preset = "runtime-report"\n'
+        'custom_config = "event-trace"\n'
+        'output_path = "/tmp/e2e_caliper_cfg.cali"\n'
+        'preload_lib_path = ""\n\n'
+        "[plugins]\n"
+        f"disabled_ids = [{dis_toml}]\n\n"
+        f'[plugins.workspaces."{ws_escaped}"]\n'
+        'workspace_disabled_ids = ["org.example.ws_disabled_probe"]\n'
+    )
+
+
+def parse_restart_required_status(status_texts: Sequence[str]) -> list[str]:
+    """Extract restart-required key labels from GridLock status bar messages.
+
+    Matches ``Reloaded config.toml (restart required for: key1, key2)``.
+
+    Args:
+        status_texts: Label strings read from the main window status bar.
+
+    Returns:
+        List of reported restart-required key names (empty if none shown).
+    """
+    marker = "restart required for:"
+    for raw in status_texts:
+        low = str(raw or "").lower()
+        idx = low.find(marker)
+        if idx >= 0:
+            tail = str(raw)[idx + len(marker) :]
+            end = tail.find(")")
+            if end >= 0:
+                tail = tail[:end]
+            return [tok.strip() for tok in tail.split(",") if tok.strip()]
+    return []
+
+
 def build_hot_reload_test_toml(
     *,
     theme: str,

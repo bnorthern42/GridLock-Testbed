@@ -17,6 +17,9 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.all_dialogs_prefs_pages_cases import (  # noqa: E402, F401
+    AllDialogsPrefsPagesCasesMixin,
+)
 from e2e.chrome.all_dialogs_helpers import (  # noqa: E402, F401
     _close_dialog_with_button,
     _exercise_dialog_safely,
@@ -65,7 +68,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiAllDialogsLive(unittest.TestCase):
+class TestGuiAllDialogsLive(
+    AllDialogsPrefsPagesCasesMixin, unittest.TestCase
+):
     """Live AT-SPI2 audit opening, inspecting, exercising, and closing all 17 menu
     dialogs.
     """

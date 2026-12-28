@@ -38,6 +38,9 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     is_enabled,
     wait_for,
 )
+from e2e.config.config_extended_keys_cases import (  # noqa: E402, F401
+    ConfigExtendedKeysCasesMixin,
+)
 from e2e.config.config_autoreload_helpers import (  # noqa: E402, F401
     _inspect_live_hot_reload_ui,
     _live_prereqs,
@@ -45,8 +48,10 @@ from e2e.config.config_autoreload_helpers import (  # noqa: E402, F401
     _read_status_bar_texts,
     _select_preferences_category,
     atomic_write_text,
+    build_extended_config_toml,
     build_hot_reload_test_toml,
     find_config_actions,
+    parse_restart_required_status,
     verify_config_file_seeded,
     verify_hot_reload_ui_state,
 )
@@ -67,7 +72,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiConfigAutoreloadLive(unittest.TestCase):
+class TestGuiConfigAutoreloadLive(
+    ConfigExtendedKeysCasesMixin, unittest.TestCase
+):
     """Live AT-SPI2 tests for config editor launch, template seeding, debounced
     autoreload, and invalid TOML recovery.
     """

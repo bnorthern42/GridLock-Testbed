@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -16,8 +17,10 @@ if str(REPO_ROOT) not in sys.path:
 
 from e2e.config.test_gui_config_autoreload import (  # noqa: E402
     atomic_write_text,
+    build_extended_config_toml,
     build_hot_reload_test_toml,
     find_config_actions,
+    parse_restart_required_status,
     verify_config_file_seeded,
     verify_hot_reload_ui_state,
 )
@@ -141,6 +144,35 @@ class TestGuiConfigAutoreloadOffline(unittest.TestCase):
         ok_bad, mismatches_bad = verify_hot_reload_ui_state(observed_bad, expected)
         self.assertFalse(ok_bad)
         self.assertEqual(len(mismatches_bad), 2)
+
+    def test_build_extended_config_toml_and_parse_restart_required_status(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_ext_cfg_off_") as td:
+            toml_text = build_extended_config_toml(
+                Path(td),
+                gdb_path="/usr/bin/gdb",
+                clangd_path="/usr/bin/clangd",
+                disabled_ids=("org.example.probe",),
+            )
+            parsed = tomllib.loads(toml_text)
+            self.assertEqual(parsed["toolbar"]["execution_button_size"], "large")
+            self.assertTrue(parsed["toolbar"]["show_execution_button_labels"])
+            self.assertEqual(parsed["appearance"]["memory_map_color_scheme"], "Warm")
+            self.assertEqual(parsed["debugger"]["default_ranks"], 4)
+            self.assertEqual(parsed["debugger"]["gdb_path"], "/usr/bin/gdb")
+            self.assertEqual(parsed["terminal"]["font_size"], 12)
+            self.assertEqual(parsed["logging"]["terminal_log_level"], "info")
+            self.assertEqual(len(parsed["editor"]["inlay_hints"]), 5)
+            self.assertEqual(len(parsed["caliper"]), 4)
+            self.assertIn("workspaces", parsed["plugins"])
+
+        keys = parse_restart_required_status(
+            [
+                "ARCH: x86_64",
+                "Reloaded config.toml (restart required for: debugger.gdb_path, lsp.clangd_path)",
+            ]
+        )
+        self.assertEqual(keys, ["debugger.gdb_path", "lsp.clangd_path"])
+        self.assertEqual(parse_restart_required_status(["Reloaded config.toml"]), [])
 
 
 if __name__ == "__main__":
