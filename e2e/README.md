@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (52 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (53 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## Directory Layout (`e2e/` Subpackages)
 
@@ -16,7 +16,7 @@ All suites are organized into category packages (each `.py` module targets `<= 7
 | `e2e/debugger/` | Edge cases, HPC OpenMP/MPI execution, polyglot serial/parallel matrices, GDB vs LLDB-DAP parity, HPC tools/patching, ECC, catchpoints/timepoints, attach/core/remote, PMPI diagnostics, pthread/OpenMP locks, CUDA/ROCm GPU backends (`rocgdb`/`cuda-gdb`), opt-in experimental SLURM UI gating & `sbatch` script generation |
 | `e2e/plugins/` | Plugins/snippets, ABI v2.1/lockfile/Lua sandbox, pure-C99 ABI v2.1 host vtables, ABI v2.2 compat/`plugin_lang_api.h`/trust gate, ABI v2.2 `plugin_ide_api.h` 7-hook probe & `lang_pack_template`, Lua `gl.*` 14-namespace API, workspace trust, MCP server |
 | `e2e/vcs/` | Split Git dock layout/hygiene and mutating Git workflows on disposable repos |
-| `e2e/profiler/` | Caliper flamegraph/timeline/compare reports, Docs/Tutorials/Theme Importer |
+| `e2e/profiler/` | Caliper flamegraph/timeline/compare reports, Docs/Tutorials/Theme Importer, `tldr` viewer & 3-mode `man`/`tldr` preferences |
 | `e2e/config/` | Config autoreload, sessions/resilience, XDG isolation & cache pruning, headless CLI `--batch` SARIF/JUnit/JSON suite |
 | `e2e/selenium_atspi/` | Legacy WebDriver/Appium headless Wayland scaffold |
 
@@ -71,20 +71,20 @@ CI=true python3 -m unittest -v e2e/common/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 52-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 53-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 52-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 53-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/52] Running ..."]
+    B --> C["Emit live progress: [i/53] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 52 Sequential GUI Test Suites"]
+    D --> E["Execute 53 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -1108,6 +1108,21 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/e
 flowchart TD
     S1["test_01: Open disposable .sh, .bash, .fish, .zsh, .csh -> assert chromatic syntax diversity (>=2), zero clangd descendants, outline & Fold/Unfold All, and Edit -> Toggle Comment (#) exact round-trip"] --> S2["test_02: With always_show_preview=true -> verify Refactor menu enables Toggle Line Comment and disables unsupported [LSP] actions -> verify RefactorPreviewDialog diff, Cancel no-op, Apply deterministic output & Edit -> Undo restore"]
     S2 --> S3["test_03: Opt-in sh/bash/fish/zsh -n & shellcheck syntax checks gated behind GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 (explicit SKIP when unset)"]
+```
+
+</details>
+
+<details>
+<summary><strong>53. <code>test_gui_tldr_viewer.py</code> - <code>tldr</code> Viewer, 3-Mode <code>man</code>/<code>tldr</code> Preferences, XSS Escaping &amp; Async CLI Fallback</strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/profiler/test_gui_tldr_viewer_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/profiler/test_gui_tldr_viewer.py
+```
+
+```mermaid
+flowchart TD
+    T1["test_01: Fake XDG tldr cache (pages/linux + pages/common, git-commit.md, xss-cmd.md) -> Preferences -> Docsets across tldr Only, tldr (Fallback to man), and man -> verify Linux priority, {{placeholder}} + escaped braces, [Copy] clipboard, <script> XSS escaping & inline man/tldr switch"] --> T2["test_02: Empty cache + 0.6s slow tldr CLI stub -> reject ../etc/passwd, -h, ls;id with zero CLI execution -> verify UI remains responsive via AT-SPI2 during async CLI fallback for stubdemo"]
 ```
 
 </details>
