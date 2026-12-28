@@ -20,6 +20,11 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.tabs_views_binary_helpers import (  # noqa: E402
+    find_decompiler_text_strict,
+    TabsViewsBinaryExtraCasesMixin,
+    validate_heuristic_pseudo_c,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
     find_all,
     find_first,
@@ -89,31 +94,8 @@ def parse_cfg_stats_label(label_text: str) -> tuple[int, int] | None:
 
 
 def find_decompiler_text(frame: Any) -> str:
-    """Locate the showing read-only decompiler text widget and return its pseudo-C."""
-    split_root = find_first(frame, role="split pane", max_depth=1) or frame
-    named = find_first(
-        split_root, role="text", name="Heuristic Pseudo-C Decompiler", max_depth=9
-    )
-    candidates = ([named] if named is not None else []) + find_all(
-        split_root, role="text", max_depth=9
-    )
-    best = ""
-    for node in candidates:
-        if "showing" not in get_state_names(node):
-            continue
-        try:
-            qt = node.queryText()
-            txt = qt.getText(0, qt.characterCount)
-        except Exception:
-            continue
-        if not txt:
-            continue
-        is_pseudo_c = "DECOMPILED" in txt or (
-            "{" in txt and ("int " in txt or "void " in txt or "return" in txt)
-        )
-        if (node is named or is_pseudo_c) and len(txt) > len(best):
-            best = txt
-    return best
+    """Locate the showing read-only decompiler pane text (never a C source tab)."""
+    return find_decompiler_text_strict(frame)
 
 
 def _norm_ws(text: str) -> str:
@@ -397,7 +379,7 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiTabsAndViewsLive(unittest.TestCase):
+class TestGuiTabsAndViewsLive(TabsViewsBinaryExtraCasesMixin, unittest.TestCase):
     """Live AT-SPI2 tests exercising bottom tabs, DISASM view controls, and status
     bar.
     """
@@ -566,29 +548,21 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
                     description="CFG Minimap restored",
                 )
 
-                # Exercise any optional CFG zoom buttons if exposed in this
-                # build
-                for zoom_name in ("Zoom In", "Zoom Out", "Reset Zoom"):
-                    zbtn = find_first(s.frame, role="button", name=zoom_name, max_depth=10)
-                    if zbtn is not None and is_enabled(zbtn):
-                        invoke_action(zbtn, "Press")
-
-                # 3. Verify Decompiler renders non-empty pseudo-C text and
-                # Refresh works
+                # 3. Verify Decompiler renders real heuristic pseudo-C (a9a1eb38)
+                # strictly from the decompiler pane and Refresh preserves it.
                 decomp_txt = wait_for(
                     lambda: (t if len(t := find_decompiler_text(s.frame)) >= 40 else None),
                     timeout=5.0,
                     interval=0.1,
                     description="non-empty decompiler text rendering",
                 )
-                self.assertGreaterEqual(len(decomp_txt), 40)
+                ok_pc, pc_errs = validate_heuristic_pseudo_c(decomp_txt)
                 self.assertTrue(
-                    ("DECOMPILED" in decomp_txt) or ("sym.main" in decomp_txt) or ("int " in decomp_txt),
-                    f"Unexpected decompiler text: {decomp_txt[:160]!r}",
+                    ok_pc,
+                    f"Heuristic pseudo-C validation failed: {pc_errs} "
+                    f"(preview={decomp_txt[:160]!r})",
                 )
 
-                # Toggle Decompile off/on (or Refresh) and verify text stays
-                # populated
                 refresh_btn = find_first(s.frame, role="button", name="Refresh", max_depth=10)
                 if refresh_btn is not None and is_enabled(refresh_btn):
                     invoke_action(refresh_btn, "Press")
@@ -598,7 +572,11 @@ class TestGuiTabsAndViewsLive(unittest.TestCase):
                         interval=0.1,
                         description="decompiler text still populated after Refresh",
                     )
-                    self.assertGreaterEqual(len(refreshed), 40)
+                    ok_ref, ref_errs = validate_heuristic_pseudo_c(refreshed)
+                    self.assertTrue(
+                        ok_ref,
+                        f"Refreshed heuristic pseudo-C validation failed: {ref_errs}",
+                    )
 
     def test_06_status_telemetry_displays_dynamic_host_arch_and_paused_symbol(self) -> None:
         """Pause c17_demo inside hash_double_array and assert dynamic telemetry."""

@@ -13,6 +13,14 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.tabs_views_binary_helpers import (  # noqa: E402
+    DECOMPILER_ACCESSIBLE_NAME,
+    parse_disasm_instruction_rows,
+    parse_zoom_percent,
+    validate_heuristic_pseudo_c,
+    verify_cfg_zoom_controls,
+    verify_disasm_contains_address,
+)
 from e2e.chrome.test_gui_tabs_and_views import (  # noqa: E402
     check_bottom_category_toggles,
     check_bottom_tabs,
@@ -338,10 +346,24 @@ class TestGuiTabsAndViewsOffline(unittest.TestCase):
             def getText(self, start: int, end: int) -> str:
                 return self._txt[start:end]
 
-        sample_c = "/* DECOMPILED APPROX C & XREFS | sym.main */\nint sym.main(int argc, char **argv) {\n  return 0;\n}\n"
+        sample_c = (
+            "// Heuristic Pseudo-C (lifted from disassembly; not full SSA)\n"
+            "// Symbol: main\n"
+            "/* unknown signature */ main(...) {\n"
+            "loc_0x004004f0:\n"
+            "  return eax;\n"
+            "}\n"
+        )
+        source_tab = _MockNode(
+            "main.c",
+            "text",
+            states=["enabled", "editable", "multi-line", "showing", "visible"],
+        )
+        source_tab.queryText = lambda: _MockText("int main(void) {\n  return 0;\n}\n")  # type: ignore[attr-defined]
+        decomp_node.name = DECOMPILER_ACCESSIBLE_NAME
         decomp_node.queryText = lambda: _MockText(sample_c)  # type: ignore[attr-defined]
         # Ensure a nested RegisterView splitter at depth 3 before MainVerticalSplitter
-        # does not shadow the real decompiler pane at depth 1.
+        # and an editable C source editor tab do not shadow the decompiler pane.
         nested_reg_splitter = _MockNode(
             "Registers",
             "panel",
@@ -350,9 +372,89 @@ class TestGuiTabsAndViewsOffline(unittest.TestCase):
         frame = _MockNode(
             "GridLock",
             "frame",
-            [nested_reg_splitter, _MockNode("", "split pane", [decomp_node])],
+            [nested_reg_splitter, _MockNode("", "split pane", [source_tab, decomp_node])],
         )
-        self.assertIn("DECOMPILED", find_decompiler_text(frame))
+        found_txt = find_decompiler_text(frame)
+        self.assertIn("Heuristic Pseudo-C", found_txt)
+        ok_pc, errs_pc = validate_heuristic_pseudo_c(found_txt, expected_symbol="main")
+        self.assertTrue(ok_pc, f"Unexpected pseudo-C errors: {errs_pc}")
+
+        # Editable C source tab alone must never be returned by find_decompiler_text.
+        src_only_frame = _MockNode(
+            "GridLock", "frame", [_MockNode("", "split pane", [source_tab])]
+        )
+        self.assertEqual(find_decompiler_text(src_only_frame), "")
+
+    def test_t051_disasm_rows_zoom_and_address_helpers(self) -> None:
+        listing = (
+            "; === section .text ===\n"
+            "00000000004004f0 <main>:\n"
+            "0x004004f0 <main+0>: push rbp\n"
+            "0x004004f1 <main+1>: mov rbp, rsp\n"
+        )
+        rows = parse_disasm_instruction_rows(listing)
+        self.assertEqual([(r[0], r[1]) for r in rows], [(2, 0x4004F0), (3, 0x4004F1)])
+
+        ok_addr, _ = verify_disasm_contains_address(
+            listing, "main @ 0x4004f0", 0x4004F0, require_listing_match=True
+        )
+        self.assertTrue(ok_addr)
+        bad_addr, _ = verify_disasm_contains_address(
+            listing, "main @ 0x401240", 0x401240, require_listing_match=True
+        )
+        self.assertFalse(bad_addr)
+        ok_badge_only, _ = verify_disasm_contains_address(
+            listing, "main @ 0x403024", 0x403024, require_listing_match=False
+        )
+        self.assertTrue(ok_badge_only)
+
+        self.assertEqual(parse_zoom_percent("Zoom: 115%"), 115)
+        self.assertIsNone(parse_zoom_percent("DISASM"))
+
+        # Missing CFG zoom controls report 'missing' cleanly.
+        empty_disasm = _MockNode("DisassemblyView", "filler", [])
+        st_miss, _ = verify_cfg_zoom_controls(empty_disasm)
+        self.assertEqual(st_miss, "missing")
+
+        # Present CFG zoom controls must update zoom indicator on Zoom In/Out/Reset.
+        zoom_state = {"pct": 100}
+        zoom_lbl = _MockNode("100%", "label")
+
+        def _make_btn(name: str, delta: int | None) -> _MockNode:
+            btn = _MockNode(name, "button")
+
+            class _Act:
+                nActions = 1
+
+                def getName(self, _idx: int) -> str:
+                    return "Press"
+
+                def doAction(self, _idx: int) -> bool:
+                    zoom_state["pct"] = 100 if delta is None else zoom_state["pct"] + delta
+                    zoom_lbl.name = f"{zoom_state['pct']}%"
+                    return True
+
+            btn.queryAction = lambda: _Act()  # type: ignore[attr-defined]
+            return btn
+
+        disasm_with_zoom = _MockNode(
+            "DisassemblyView",
+            "filler",
+            [
+                zoom_lbl,
+                _make_btn("Zoom In", 20),
+                _make_btn("Zoom Out", -20),
+                _make_btn("Reset Zoom", None),
+            ],
+        )
+        st_ok, detail_ok = verify_cfg_zoom_controls(disasm_with_zoom)
+        self.assertEqual(st_ok, "ok")
+        self.assertIn("120%", detail_ok)
+
+        # Fake/source-like text fails validate_heuristic_pseudo_c.
+        bad_pc, bad_errs = validate_heuristic_pseudo_c("int main(void) { return 0; }\n" * 3)
+        self.assertFalse(bad_pc)
+        self.assertTrue(any("Heuristic Pseudo-C" in e for e in bad_errs))
 
     def test_verify_dynamic_telemetry_label_checks_arch_and_paused_symbol(self) -> None:
         good = (
