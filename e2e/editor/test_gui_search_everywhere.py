@@ -39,6 +39,9 @@ from e2e.config.test_gui_config_autoreload import (  # noqa: E402
 from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _assert_frame_responsive,
 )
+from e2e.editor.search_everywhere_extra_cases import (  # noqa: E402, F401
+    SearchEverywhereExtraCasesMixin,
+)
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_children,
     _safe_node_name,
@@ -364,7 +367,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiSearchEverywhereLive(unittest.TestCase):
+class TestGuiSearchEverywhereLive(
+    SearchEverywhereExtraCasesMixin, unittest.TestCase
+):
     """Live AT-SPI2 tests for toolbar Search Everywhere across files, symbols,
     actions, and size presets.
     """

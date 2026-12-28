@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -122,6 +123,67 @@ def classify_tmp_safe_palette_command(name: str) -> bool:
         if forbidden in low:
             return False
     return any(low.startswith(pref) for pref in TMP_SAFE_PALETTE_PREFIXES)
+
+
+def parse_cursor_line_from_status(status_texts: Sequence[str]) -> int | None:
+    """Extract the 1-based cursor line number from GridLock status bar labels.
+
+    Args:
+        status_texts: Label strings read from the main window status bar.
+
+    Returns:
+        1-based integer line number when a ``Ln <N>`` token is present, else
+        ``None``.
+    """
+    pat = re.compile(r"\bLn\s+(\d+)\b", re.IGNORECASE)
+    for txt in status_texts:
+        m = pat.search(str(txt or ""))
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def is_focused_rank_hit(item_text: str, rank_id: int) -> bool:
+    """Return True if a Search Everywhere ``#`` rank hit shows ``rank_id`` focused.
+
+    Args:
+        item_text: Accessible text of a Search Everywhere list item.
+        rank_id: Expected 0-based MPI rank index.
+
+    Returns:
+        ``True`` iff ``Rank <rank_id>`` and ``[FOCUSED]`` both appear.
+    """
+    low = str(item_text or "").lower()
+    return f"rank {rank_id}" in low and "[focused]" in low
+
+
+def write_lua_palette_probe_init(
+    config_dir: Path,
+    *,
+    command_id: str = "e2e.palette.lua_probe",
+    command_title: str = "E2E Palette Lua Probe",
+    status_token: str = "LUA_PALETTE_OK",
+) -> Path:
+    """Write ``<config_dir>/init.lua`` registering a Command Palette Lua command.
+
+    Args:
+        config_dir: Isolated temporary ``--config-dir``.
+        command_id: Unique Lua command identifier.
+        command_title: Human-readable title exposed in Command Palette.
+        status_token: Status-bar segment text emitted when command runs.
+
+    Returns:
+        Path to the created ``init.lua`` script.
+    """
+    config_dir.mkdir(parents=True, exist_ok=True)
+    init_lua = config_dir / "init.lua"
+    init_lua.write_text(
+        f'gl.keymap.register_command("{command_id}", "{command_title}", function()\n'
+        f'  gl.ui.set_status_segment("e2e_lua_palette", "{status_token}")\n'
+        f'end, "E2E Command Palette Lua probe")\n',
+        encoding="utf-8",
+    )
+    return init_lua
 
 
 def verify_workspace_replacement(

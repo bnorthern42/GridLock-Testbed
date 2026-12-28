@@ -14,6 +14,9 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.editor.search_palette_helpers import (  # noqa: E402
+    write_lua_palette_probe_init,
+)
 from e2e.editor.test_gui_search_and_palette import (  # noqa: E402
     _find_in_files_container,
     classify_palette_command,
@@ -263,6 +266,15 @@ class TestGuiSearchAndPaletteOffline(unittest.TestCase):
             p2.write_text("#define X OLD_TOK\n", encoding="utf-8")
             with self.assertRaises(AssertionError):
                 verify_workspace_replacement([p1, p2], "OLD_TOK", "NEW_TOK")
+
+    def test_write_lua_palette_probe_init_emits_register_command(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gl_lua_pal_off_") as td:
+            init_lua = write_lua_palette_probe_init(Path(td))
+            self.assertTrue(init_lua.is_file())
+            txt = init_lua.read_text(encoding="utf-8")
+            self.assertIn('gl.keymap.register_command("e2e.palette.lua_probe"', txt)
+            self.assertIn("E2E Palette Lua Probe", txt)
+            self.assertIn("LUA_PALETTE_OK", txt)
 
 
 if __name__ == "__main__":

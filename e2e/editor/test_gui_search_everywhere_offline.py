@@ -9,6 +9,10 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from e2e.editor.search_palette_helpers import (
+    is_focused_rank_hit,
+    parse_cursor_line_from_status,
+)
 from e2e.editor.test_gui_search_everywhere import (
     classify_search_everywhere_hit,
     format_search_everywhere_report,
@@ -75,6 +79,22 @@ class TestGuiSearchEverywhereOffline(unittest.TestCase):
         self.assertIn("Files", table)
         self.assertIn("Popup Size", table)
         self.assertIn("PASS", table)
+
+    def test_cursor_line_parser_and_focused_rank_matcher(self) -> None:
+        self.assertEqual(
+            parse_cursor_line_from_status(["ARCH: x86_64", "Ln 12, Col 1", "UTF-8"]),
+            12,
+        )
+        self.assertIsNone(parse_cursor_line_from_status(["IDLE", "UTF-8"]))
+        self.assertTrue(
+            is_focused_rank_hit("Rank 1  Focus MPI Rank 1 (STOPPED)  STOPPED [FOCUSED]", 1)
+        )
+        self.assertFalse(
+            is_focused_rank_hit("Rank 0  Focus MPI Rank 0 (STOPPED)  STOPPED [FOCUSED]", 1)
+        )
+        self.assertFalse(
+            is_focused_rank_hit("Rank 1  Focus MPI Rank 1 (STOPPED)  STOPPED", 1)
+        )
 
 
 if __name__ == "__main__":

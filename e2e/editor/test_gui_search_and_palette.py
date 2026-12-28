@@ -29,6 +29,9 @@ from e2e.common.pyatspi_harness import (  # noqa: E402
     set_text,
     wait_for,
 )
+from e2e.editor.search_palette_extra_cases import (  # noqa: E402, F401
+    SearchPaletteExtraCasesMixin,
+)
 from e2e.editor.search_palette_helpers import (  # noqa: E402, F401
     _activate_search_everywhere_window,
     _dismiss_dialog_node,
@@ -63,7 +66,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiSearchAndPaletteLive(unittest.TestCase):
+class TestGuiSearchAndPaletteLive(
+    SearchPaletteExtraCasesMixin, unittest.TestCase
+):
     """Live AT-SPI2 tests for Find in Files search and Command Palette coverage."""
 
     session: GridLockSession
@@ -112,6 +117,17 @@ class TestGuiSearchAndPaletteLive(unittest.TestCase):
         self.assertIsNotNone(fif["match_case"])
         self.assertIsNotNone(fif["whole_word"])
         self.assertIsNotNone(regex_chk)
+
+        # Restrict REPO_ROOT scan to *.c so accumulated qa_results/artifacts
+        # JSON trees do not flood AT-SPI2 table-cell enumeration.
+        all_edits = [
+            e
+            for e in find_all(fif["root"], role="text", max_depth=5)
+            if "editable" in get_state_names(e)
+        ]
+        glob_edit = all_edits[2] if len(all_edits) >= 3 else None
+        if glob_edit is not None:
+            set_text(glob_edit, "*.c")
 
         # Ensure search filter toggles start unchecked so literal query is
         # deterministic
