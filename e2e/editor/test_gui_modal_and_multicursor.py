@@ -39,6 +39,13 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     _finish_helper,
     _open_menu_dialog,
 )
+from e2e.editor.modal_advanced_cases import ModalAdvancedCasesMixin  # noqa: E402, F401
+from e2e.editor.modal_advanced_helpers import (  # noqa: E402, F401
+    DEFAULT_SEVEN_WIRED_CHORDS,
+    validate_keybindings_config,
+    verify_emacs_advanced_disk_state,
+    verify_vim_advanced_disk_state,
+)
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
@@ -311,7 +318,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiModalAndMulticursorLive(unittest.TestCase):
+class TestGuiModalAndMulticursorLive(
+    ModalAdvancedCasesMixin, unittest.TestCase
+):
     """Live AT-SPI2 + X11 keystroke tests for Vim, Which-Key, Emacs, and
     multi-cursor atomic undo/redo.
     """

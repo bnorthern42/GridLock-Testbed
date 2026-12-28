@@ -16,8 +16,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.editor.test_gui_modal_and_multicursor import (  # noqa: E402
+    DEFAULT_SEVEN_WIRED_CHORDS,
     format_modal_report,
+    validate_keybindings_config,
     verify_batch_edit_and_undo,
+    verify_emacs_advanced_disk_state,
+    verify_vim_advanced_disk_state,
     write_modal_config,
 )
 
@@ -134,6 +138,51 @@ class TestGuiModalAndMulticursorOffline(unittest.TestCase):
         self.assertIn("Which-Key Leader Popup", table)
         self.assertIn("Multi-Cursor Batch + Atomic Undo/Redo", table)
         self.assertEqual(len(table.splitlines()), 6)
+
+    def test_validate_keybindings_and_advanced_modal_helpers(self) -> None:
+        self.assertEqual(len(DEFAULT_SEVEN_WIRED_CHORDS), 7)
+        with tempfile.TemporaryDirectory(prefix="gl-kb-off-") as tmp:
+            cfg = Path(tmp) / "config.toml"
+            cfg.write_text(
+                "schema_version = 1\n\n"
+                "[keybindings]\n"
+                '"view.toggle_zen_mode" = "Ctrl+Alt+Shift+K"\n',
+                encoding="utf-8",
+            )
+            ok, errs, kb = validate_keybindings_config(
+                cfg,
+                expected_shortcut="Ctrl+Alt+Shift+K",
+                expected_action_substr="zen",
+            )
+            self.assertTrue(ok, f"Unexpected errors: {errs}")
+            self.assertEqual(kb["view.toggle_zen_mode"], "Ctrl+Alt+Shift+K")
+
+            bad_ok, _, _ = validate_keybindings_config(
+                cfg, expected_shortcut="Ctrl+Shift+X", expected_action_substr="zen"
+            )
+            self.assertFalse(bad_ok)
+
+        ok_v, errs_v = verify_vim_advanced_disk_state(
+            after_block=["BLK_one foo", "BLK_two foo", "BLK_three foo", "four end"],
+            after_register_put=[
+                "BLK_one foo",
+                "BLK_two foo",
+                "BLK_three foo",
+                "four end",
+                "BLK_one foo",
+            ],
+            after_macro=["BLK_one foo_MAC", "BLK_two foo_MAC", "BLK_three foo"],
+            after_substitute="BLK_one BAR\nBLK_two BAR\n",
+            after_dif="int alpha_fn(void) {\n}\n",
+            after_daf="int alpha_fn(void) {\n}\n",
+        )
+        self.assertTrue(ok_v, f"Unexpected Vim errors: {errs_v}")
+
+        ok_e, errs_e = verify_emacs_advanced_disk_state(
+            "B_alpha_F beta\nFIRST_KILL\n",
+            "ALL_REPLACED\n",
+        )
+        self.assertTrue(ok_e, f"Unexpected Emacs errors: {errs_e}")
 
 
 if __name__ == "__main__":
