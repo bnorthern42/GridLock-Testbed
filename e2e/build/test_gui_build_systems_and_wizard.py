@@ -26,6 +26,14 @@ if str(REPO_ROOT) not in sys.path:
 from e2e.build.build_wizard_extra_cases import (  # noqa: E402
     BuildWizardExtraCasesMixin,
 )
+from e2e.build.open_build_file_cases import (  # noqa: E402, F401
+    MAIN_BUILD_FILE_SPECS,
+    OpenBuildFileCasesMixin,
+    parse_opened_project_status,
+    verify_no_untrusted_probe_sentinels,
+    write_main_build_file_fixtures,
+    write_tool_probe_sentinel_bin,
+)
 from e2e.build.build_wizard_helpers import (  # noqa: E402, F401
     _assert_zero_orphan_pids,
     _find_build_dock_cancel_btn,
@@ -93,7 +101,11 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiBuildSystemsAndWizardLive(BuildWizardExtraCasesMixin, unittest.TestCase):
+class TestGuiBuildSystemsAndWizardLive(
+    OpenBuildFileCasesMixin,
+    BuildWizardExtraCasesMixin,
+    unittest.TestCase,
+):
     """Live pyatspi E2E tests for Meson, CMake, single-file C/ASM, Build Profiles,
     ProjectWizard, and Launch Popover.
     """

@@ -11,9 +11,14 @@ from e2e.build.test_gui_build_systems_and_wizard import (
     detect_build_tools,
     expected_profile_flag_tokens,
     format_build_wizard_report,
+    MAIN_BUILD_FILE_SPECS,
+    parse_opened_project_status,
+    verify_no_untrusted_probe_sentinels,
     write_cmake_project,
+    write_main_build_file_fixtures,
     write_meson_project,
     write_single_file_c_and_asm,
+    write_tool_probe_sentinel_bin,
 )
 
 
@@ -94,6 +99,76 @@ class TestGuiBuildSystemsAndWizardOffline(unittest.TestCase):
         self.assertIn("meson_lifecycle", report)
         self.assertIn("cmake_lifecycle", report)
         self.assertIn("PASS", report)
+
+    def test_write_main_build_file_fixtures_covers_all_eight_providers(self) -> None:
+        """T-066: Fixture generator creates all 8 main build files in distinct dirs."""
+        expected_files = (
+            ("CMakeLists.txt", "CMake"),
+            ("meson.build", "Meson"),
+            ("BUILD.bazel", "Bazel"),
+            ("Makefile", "Make"),
+            ("Cargo.toml", "Cargo"),
+            ("fpm.toml", "FPM"),
+            ("build.zig", "Zig"),
+            ("xmake.lua", "Xmake"),
+        )
+        self.assertEqual(
+            [(s["filename"], s["provider"]) for s in MAIN_BUILD_FILE_SPECS],
+            list(expected_files),
+        )
+        with tempfile.TemporaryDirectory(prefix="gl_mbf_off_") as td:
+            root = Path(td)
+            fixtures = write_main_build_file_fixtures(root)
+            self.assertEqual(len(fixtures), 8)
+            seen_dirs: set[Path] = set()
+            for spec, entry in zip(MAIN_BUILD_FILE_SPECS, fixtures):
+                ws_dir = entry["workspace"]
+                bf_path = entry["build_file"]
+                marker_path = entry["marker_file"]
+                self.assertEqual(entry["filename"], spec["filename"])
+                self.assertEqual(entry["provider"], spec["provider"])
+                self.assertTrue(ws_dir.is_dir())
+                self.assertNotIn(ws_dir, seen_dirs)
+                seen_dirs.add(ws_dir)
+                self.assertEqual(bf_path.name, spec["filename"])
+                self.assertTrue(bf_path.is_file())
+                self.assertEqual(bf_path.parent, ws_dir)
+                self.assertTrue(marker_path.is_file())
+            make_entry = next(e for e in fixtures if e["filename"] == "Makefile")
+            self.assertIn("make_sentinel", make_entry)
+            self.assertFalse(make_entry["make_sentinel"].exists())
+            self.assertIn("$(shell", make_entry["build_file"].read_text(encoding="utf-8"))
+
+    def test_tool_probe_sentinel_bin_and_status_parser(self) -> None:
+        """T-066: Sentinel PATH wrappers, verifier, and status parser behave cleanly."""
+        with tempfile.TemporaryDirectory(prefix="gl_probe_off_") as td:
+            root = Path(td)
+            bin_dir = root / "probe_bin"
+            sentinel_dir = root / "sentinels"
+            make_sentinel = root / "make_sentinel.txt"
+            created = write_tool_probe_sentinel_bin(bin_dir, sentinel_dir)
+            self.assertEqual(created, bin_dir.resolve())
+            for tool in ("cmake", "meson", "bazel", "make", "cargo", "fpm", "zig", "xmake"):
+                self.assertTrue((bin_dir / tool).is_file())
+
+            verify_no_untrusted_probe_sentinels(sentinel_dir, make_sentinel)
+            (sentinel_dir / "make.ran").write_text("PROBED\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                verify_no_untrusted_probe_sentinels(sentinel_dir, make_sentinel)
+            (sentinel_dir / "make.ran").unlink()
+            make_sentinel.write_text("RAN\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                verify_no_untrusted_probe_sentinels(sentinel_dir, make_sentinel)
+
+        self.assertEqual(
+            parse_opened_project_status(["Ready", "Opened project 'ws_cmake' (CMake)"]),
+            ("ws_cmake", "CMake"),
+        )
+        self.assertEqual(
+            parse_opened_project_status(["Opened project 'ws_bazel' (Bazel)"]),
+            ("ws_bazel", "Bazel"),
+        )
+        self.assertIsNone(parse_opened_project_status(["Ready", "No project message"]))
 
 
 if __name__ == "__main__":
