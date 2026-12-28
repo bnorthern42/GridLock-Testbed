@@ -48,10 +48,12 @@ from e2e.config.sessions_resilience_helpers import (  # noqa: E402, F401
     prepare_corrupt_config_toml_dir,
     prepare_corrupt_state_toml_dir,
     prepare_corrupt_workspace_settings_dir,
+    validate_state_toml,
     verify_restored_session_docks,
     verify_session_file_created,
     walk_and_trigger_menu,
 )
+from e2e.config.sessions_zen_layout_cases import SessionsZenLayoutCasesMixin  # noqa: E402, F401
 from e2e.pyatspi_smoke import (  # noqa: E402
     _safe_node_name,
     resolve_gridlock_bin,
@@ -62,7 +64,9 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiSessionsAndResilienceLive(unittest.TestCase):
+class TestGuiSessionsAndResilienceLive(
+    SessionsZenLayoutCasesMixin, unittest.TestCase
+):
     """Live AT-SPI2 tests for session save/reload, layout recovery, and negative
     error resilience.
     """

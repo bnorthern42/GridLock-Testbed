@@ -14,6 +14,12 @@ REPO_ROOT = E2E_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from e2e.chrome.chrome_window_view_helpers import (  # noqa: E402
+    audit_window_menu_inventory,
+    EXPECTED_VIEW_MODE_LABELS,
+    EXPECTED_WINDOW_TOP_ACTIONS,
+    validate_exclusive_view_mode_radio,
+)
 from e2e.chrome.test_gui_chrome_and_menus import (  # noqa: E402
     audit_menu_bar_hygiene,
     check_address_space_toolbar,
@@ -380,6 +386,71 @@ class TestGuiChromeAndMenusOffline(unittest.TestCase):
         )
         self.assertFalse(bad_silent)
         self.assertIn("No error feedback", reason2)
+
+    def test_window_menu_inventory_and_view_mode_radio_helpers(self) -> None:
+        submenus = {
+            "Move Current Pane To": ["Bottom", "Left", "Right"],
+            "Workspace Perspective": [
+                "Source Perspective",
+                "Debug Perspective",
+                "Binary Perspective",
+            ],
+            "Sidebar Docks": [
+                "Project / Files",
+                "Variables",
+                "Watch",
+                "Call Stack",
+                "Breakpoints",
+                "Symbols",
+                "Server Rack",
+            ],
+            "Debug & HPC Panels": [
+                "Memory View",
+                "GDB / LLDB Console",
+                "Evaluator",
+                "MPI Diagnostics",
+                "OpenMP Inspector",
+                "OS Threads & Locks",
+                "Collective Alignment",
+                "Differential Grid",
+            ],
+            "Workspace & Tool Panels": [
+                "Build Output",
+                "Code Diagnostics",
+                "Program Output",
+                "Find in Files",
+                "Terminal",
+                "Git",
+                "Reference Manual",
+                "Caliper Report",
+                "Package Manager",
+                "Execution Control",
+            ],
+        }
+        ok, errs, total = audit_window_menu_inventory(
+            EXPECTED_WINDOW_TOP_ACTIONS, submenus, min_total_actions=30
+        )
+        self.assertTrue(ok, f"Unexpected inventory errors: {errs}")
+        self.assertEqual(total, 37)
+
+        bad_ok, bad_errs, _ = audit_window_menu_inventory(
+            ("Reset Layout",), {"Move Current Pane To": ["Bottom"]}, min_total_actions=30
+        )
+        self.assertFalse(bad_ok)
+        self.assertTrue(any("Sidebar Docks" in e for e in bad_errs))
+
+        radio_map = {lbl: (lbl == EXPECTED_VIEW_MODE_LABELS[2]) for lbl in EXPECTED_VIEW_MODE_LABELS}
+        ok_r, errs_r = validate_exclusive_view_mode_radio(
+            radio_map, EXPECTED_VIEW_MODE_LABELS[2]
+        )
+        self.assertTrue(ok_r, f"Unexpected radio errors: {errs_r}")
+
+        radio_map[EXPECTED_VIEW_MODE_LABELS[0]] = True
+        bad_r, errs_br = validate_exclusive_view_mode_radio(
+            radio_map, EXPECTED_VIEW_MODE_LABELS[2]
+        )
+        self.assertFalse(bad_r)
+        self.assertTrue(any("Multiple View Mode" in e for e in errs_br))
 
 
 if __name__ == "__main__":

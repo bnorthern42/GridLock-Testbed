@@ -29,6 +29,9 @@ from e2e.chrome.chrome_seek_cases import (  # noqa: E402, F401
     ChromeSeekCasesMixin,
     detect_seek_error_feedback,
 )
+from e2e.chrome.chrome_window_view_cases import (  # noqa: E402, F401
+    ChromeWindowViewCasesMixin,
+)
 from e2e.common.pyatspi_harness import (  # noqa: E402
     find_all,
     find_first,
@@ -323,7 +326,12 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiChromeAndMenusLive(ChromeSeekCasesMixin, ChromeMenuHygieneMixin, unittest.TestCase):
+class TestGuiChromeAndMenusLive(
+    ChromeWindowViewCasesMixin,
+    ChromeSeekCasesMixin,
+    ChromeMenuHygieneMixin,
+    unittest.TestCase,
+):
     """Live AT-SPI2 tests exercising GridLock chrome, toolbars, and menu bar."""
 
     session: GridLockSession

@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -382,3 +383,75 @@ def _live_prereqs() -> tuple[bool, str]:
         return False, f"GRIDLOCK_BIN not found or not executable ({gridlock_bin or 'unset'})"
 
     return True, ""
+
+
+def validate_state_toml(
+    state_path: str | Path,
+    *,
+    expected_active_profile: str,
+    expected_session_substr: str,
+    expected_profile_state_id: str | None = None,
+    min_gutter_width_px: int = 60,
+) -> tuple[bool, list[str], dict[str, Any]]:
+    """Validate persisted runtime fields in ``<state_dir>/state.toml``.
+
+    Args:
+        state_path: Path to ``state.toml`` inside isolated ``--config-dir``.
+        expected_active_profile: Expected ``active_layout_profile`` ID string.
+        expected_session_substr: Substring expected in ``recent_sessions``.
+        expected_profile_state_id: Profile ID expected under
+            ``[layout_profile_states]`` with a non-empty base64 payload.
+        min_gutter_width_px: Minimum expected ``user_gutter_width_px`` integer.
+
+    Returns:
+        Tuple ``(ok, errors, parsed_toml_dict)``.
+    """
+    path = Path(state_path)
+    errors: list[str] = []
+    if not path.is_file():
+        return False, [f"state.toml not found at {path}"], {}
+    try:
+        parsed = tomllib.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return False, [f"state.toml parse error: {exc}"], {}
+
+    recent = parsed.get("recent_sessions")
+    if not isinstance(recent, list) or not any(
+        expected_session_substr in str(entry) for entry in recent
+    ):
+        errors.append(
+            f"recent_sessions missing {expected_session_substr!r} "
+            f"(got {recent!r})"
+        )
+
+    active = parsed.get("active_layout_profile")
+    if active != expected_active_profile:
+        errors.append(
+            f"active_layout_profile expected {expected_active_profile!r}, "
+            f"got {active!r}"
+        )
+
+    profile_states = parsed.get("layout_profile_states")
+    state_key = expected_profile_state_id or expected_active_profile
+    if (
+        not isinstance(profile_states, dict)
+        or not isinstance(profile_states.get(state_key), str)
+        or not str(profile_states.get(state_key)).strip()
+    ):
+        errors.append(
+            f"layout_profile_states.{state_key} missing or empty in state.toml "
+            f"(got layout_profile_states={profile_states!r})"
+        )
+
+    gutter = parsed.get("user_gutter_width_px")
+    if (
+        not isinstance(gutter, int)
+        or isinstance(gutter, bool)
+        or gutter < min_gutter_width_px
+    ):
+        errors.append(
+            f"user_gutter_width_px expected int >= {min_gutter_width_px}, "
+            f"got {gutter!r}"
+        )
+
+    return (len(errors) == 0, errors, parsed)

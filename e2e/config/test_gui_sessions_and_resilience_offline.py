@@ -20,6 +20,7 @@ from e2e.config.test_gui_sessions_and_resilience import (  # noqa: E402
     prepare_corrupt_config_toml_dir,
     prepare_corrupt_state_toml_dir,
     prepare_corrupt_workspace_settings_dir,
+    validate_state_toml,
     verify_restored_session_docks,
     verify_session_file_created,
     walk_and_trigger_menu,
@@ -232,6 +233,42 @@ class TestGuiSessionsAndResilienceOffline(unittest.TestCase):
         )
         self.assertFalse(ok_no_watch)
         self.assertIn("argc", msg_no_watch)
+
+    def test_validate_state_toml_checks_sessions_profiles_and_gutter(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gridlock-state-toml-") as tmp:
+            state_path = Path(tmp) / "state.toml"
+            state_path.write_text(
+                'recent_sessions = ["/tmp/ws/.gridlock/sessions/e2e_snap.toml"]\n'
+                'active_layout_profile = "e2e_custom_layout"\n'
+                "user_gutter_width_px = 112\n"
+                "\n"
+                "[layout_profile_states]\n"
+                'e2e_custom_layout = "AAAA/wAAAAD9AAAAAg=="\n',
+                encoding="utf-8",
+            )
+            ok, errs, parsed = validate_state_toml(
+                state_path,
+                expected_active_profile="e2e_custom_layout",
+                expected_session_substr="e2e_snap.toml",
+            )
+            self.assertTrue(ok, f"Unexpected errors: {errs}")
+            self.assertEqual(parsed["user_gutter_width_px"], 112)
+
+            state_path.write_text(
+                'active_layout_profile = "source"\n',
+                encoding="utf-8",
+            )
+            bad_ok, bad_errs, _ = validate_state_toml(
+                state_path,
+                expected_active_profile="e2e_custom_layout",
+                expected_session_substr="e2e_snap.toml",
+            )
+            self.assertFalse(bad_ok)
+            joined = "\n".join(bad_errs)
+            self.assertIn("recent_sessions", joined)
+            self.assertIn("active_layout_profile", joined)
+            self.assertIn("layout_profile_states.e2e_custom_layout", joined)
+            self.assertIn("user_gutter_width_px", joined)
 
 
 if __name__ == "__main__":
