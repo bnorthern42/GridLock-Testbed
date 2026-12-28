@@ -94,6 +94,10 @@ EXHAUSTIVE_GUI_SUITES: tuple[tuple[str, str], ...] = (
         "test_gui_slurm_experimental",
         "e2e/debugger/test_gui_slurm_experimental.py",
     ),
+    (
+        "test_gui_shell_and_make_refactoring",
+        "e2e/editor/test_gui_shell_and_make_refactoring.py",
+    ),
 )
 
 

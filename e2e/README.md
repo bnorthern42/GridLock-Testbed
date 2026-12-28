@@ -1,6 +1,6 @@
 # End-to-End GUI Smoke & Validation Harnesses (`e2e/`)
 
-Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (51 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
+Black-box Linux AT-SPI2 GUI validation harnesses for **GridLock** (52 exhaustive native `pyatspi` suites + Selenium AT-SPI scaffold).
 
 ## Directory Layout (`e2e/` Subpackages)
 
@@ -11,7 +11,7 @@ All suites are organized into category packages (each `.py` module targets `<= 7
 | `e2e/pyatspi_smoke.py`, `e2e/run_all_gui_tests.py` | Top-level smoke and sequential multi-suite GUI test runners |
 | `e2e/common/` | Shared AT-SPI2 driver (`pyatspi_harness.py`) and offline smoke/harness unit tests |
 | `e2e/chrome/` | Main toolbar, docks, bottom tabs/views, dialogs, multi-resolution/OCR/Terminal, themes, Wayland/HiDPI/a11y/CLI |
-| `e2e/editor/` | Modal/multi-cursor, Tree-sitter polyglot, Explorer CRUD & editor safety, C/C++/polyglot refactoring, Search/Palette, Search Everywhere, LSP/clangd |
+| `e2e/editor/` | Modal/multi-cursor, Tree-sitter polyglot, Explorer CRUD & editor safety, C/C++/polyglot/shell/Make refactoring, Search/Palette, Search Everywhere, LSP/clangd |
 | `e2e/build/` | GNU Make & Autotools, Meson/CMake/single-file builds, Build Profiles, `BuildSystemRegistry` providers (Bazel/Ninja/FPM/Spack/Xmake/GenericScript), unified `Run / Debug Configurations` hub & Execution Targets, expanded `ProjectWizard` & Launch Options popover, optional compile-time build features (`Capstone`, `libdw`, `Tree-sitter`, host `Lua`, `Plugin Playground`, `hwloc`) |
 | `e2e/debugger/` | Edge cases, HPC OpenMP/MPI execution, polyglot serial/parallel matrices, GDB vs LLDB-DAP parity, HPC tools/patching, ECC, catchpoints/timepoints, attach/core/remote, PMPI diagnostics, pthread/OpenMP locks, CUDA/ROCm GPU backends (`rocgdb`/`cuda-gdb`), opt-in experimental SLURM UI gating & `sbatch` script generation |
 | `e2e/plugins/` | Plugins/snippets, ABI v2.1/lockfile/Lua sandbox, pure-C99 ABI v2.1 host vtables, ABI v2.2 compat/`plugin_lang_api.h`/trust gate, ABI v2.2 `plugin_ide_api.h` 7-hook probe & `lang_pack_template`, Lua `gl.*` 14-namespace API, workspace trust, MCP server |
@@ -71,20 +71,20 @@ CI=true python3 -m unittest -v e2e/common/test_pyatspi_harness.py
 CI=true ./e2e/run_all_gui_tests.py --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py
 
-# Exhaustive 51-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
+# Exhaustive 52-suite runner (also available as --suite pyatspi-exhaustive in qa_runner/web_dashboard)
 CI=true ./e2e/run_all_gui_tests.py --mode exhaustive --dry-run
 CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock ./e2e/run_all_gui_tests.py --mode exhaustive
 ```
 
 <details>
-<summary><strong>Architecture Flow: Exhaustive 51-Suite Runner &amp; Reporting Pipeline</strong></summary>
+<summary><strong>Architecture Flow: Exhaustive 52-Suite Runner &amp; Reporting Pipeline</strong></summary>
 
 ```mermaid
 flowchart TD
     A["qa/qa_runner.py --suite pyatspi-exhaustive"] --> B["e2e/run_all_gui_tests.py --mode exhaustive"]
-    B --> C["Emit live progress: [i/51] Running ..."]
+    B --> C["Emit live progress: [i/52] Running ..."]
     C --> D["Launch GridLockSession (PID-matched AT-SPI2 + isolated --config-dir)"]
-    D --> E["Execute 51 Sequential GUI Test Suites"]
+    D --> E["Execute 52 Sequential GUI Test Suites"]
     E --> F["Always Stop Session and Terminate Spawned PID in finally"]
     F --> G["Persist Runs, Cases, Logs and Artifacts to qa_results/results.db"]
     G --> H["qa/report_gen.py --format all"]
@@ -1092,6 +1092,22 @@ CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/d
 flowchart TD
     G["test_01: Isolated --config-dir -> verify Debug -> Attach & Launch -> Submit Slurm Job... hidden by default -> toggle Preferences -> HPC / Cluster opt-in -> verify menu visible & debugger.conf hpc/enable_slurm_menu=true"] --> H["test_02: Click Configure Slurm Script & Paths... -> set Nodes=2, Tasks/Node=4 -> Sync Fields -> verify preview + explicit #SBATCH --ntasks=8 / --nodes=2 persisted to debugger.conf"]
     H --> S["test_03: Cancel Submit Slurm Job... target picker (0 submissions) -> load temp executable + dry-run sbatch stub -> assert staged gridlock_job_*.sbatch has exact #SBATCH --ntasks=8, #SBATCH --nodes=2, target path & gdbserver wrapper (0 real SLURM contact)"]
+```
+
+</details>
+
+<details>
+<summary><strong>52. <code>test_gui_shell_and_make_refactoring.py</code> - Shell Script Syntax, <code>#</code> Comment Toggle &amp; Refactoring Across <code>sh</code>/<code>bash</code>/<code>fish</code>/<code>zsh</code>/<code>csh</code></strong></summary>
+
+```bash
+CI=true python3 -m unittest -v e2e/editor/test_gui_shell_and_make_refactoring_offline.py
+CI=true GRIDLOCK_BIN=../Gridlock/bazel-bin/gridlock python3 -m unittest -v e2e/editor/test_gui_shell_and_make_refactoring.py
+```
+
+```mermaid
+flowchart TD
+    S1["test_01: Open disposable .sh, .bash, .fish, .zsh, .csh -> assert chromatic syntax diversity (>=2), zero clangd descendants, outline & Fold/Unfold All, and Edit -> Toggle Comment (#) exact round-trip"] --> S2["test_02: With always_show_preview=true -> verify Refactor menu enables Toggle Line Comment and disables unsupported [LSP] actions -> verify RefactorPreviewDialog diff, Cancel no-op, Apply deterministic output & Edit -> Undo restore"]
+    S2 --> S3["test_03: Opt-in sh/bash/fish/zsh -n & shellcheck syntax checks gated behind GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 (explicit SKIP when unset)"]
 ```
 
 </details>
