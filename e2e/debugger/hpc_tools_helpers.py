@@ -599,6 +599,77 @@ def _dismiss_dialog(app: Any, main_frame: Any, dlg: Any) -> None:
     )
 
 
+def check_decluttered_register_columns(headers: Sequence[str]) -> None:
+    """Assert `RegisterViewSimdTree` displays the decluttered 2-column header layout.
+
+    Args:
+        headers: Column header labels read from `RegisterViewSimdTree`.
+
+    Raises:
+        AssertionError: If the header count is not 2 or expected register/value
+            columns are missing.
+    """
+    cleaned = [h.strip() for h in headers if h and h.strip()]
+    if len(cleaned) != 2:
+        raise AssertionError(
+            f"Expected decluttered 2-column RegisterViewSimdTree header, got {len(cleaned)}: {cleaned!r}"
+        )
+    if "REGISTER" not in cleaned[0].upper() or "VALUE" not in cleaned[1].upper():
+        raise AssertionError(
+            f"Unexpected RegisterViewSimdTree column headers: {cleaned!r}"
+        )
+
+
+def check_widget_bounds_no_clip_or_overlap(
+    parent_rect: tuple[int, int, int, int],
+    child_rects: Sequence[tuple[str, tuple[int, int, int, int]]],
+    *,
+    tolerance: int = 3,
+) -> list[str]:
+    """Verify visible child widget bounds are non-empty, unclipped, and non-overlapping.
+
+    Args:
+        parent_rect: Container bounding box `(x, y, w, h)`.
+        child_rects: Sequence of `(label, (x, y, w, h))` for visible sibling controls.
+        tolerance: Pixel border allowance for Qt frame margins.
+
+    Returns:
+        List of violation descriptions (empty when layout is clean).
+    """
+    px, py, pw, ph = parent_rect
+    p_right = px + pw
+    p_bottom = py + ph
+    issues: list[str] = []
+
+    valid: list[tuple[str, tuple[int, int, int, int]]] = []
+    for label, (x, y, w, h) in child_rects:
+        if w <= 0 or h <= 0:
+            issues.append(f"collapsed child '{label}' ({w}x{h})")
+            continue
+        if x < px - tolerance or (x + w) > p_right + tolerance:
+            issues.append(
+                f"horizontal clip on '{label}': [{x}..{x + w}] outside [{px}..{p_right}]"
+            )
+        if y < py - tolerance or (y + h) > p_bottom + tolerance:
+            issues.append(
+                f"vertical clip on '{label}': [{y}..{y + h}] outside [{py}..{p_bottom}]"
+            )
+        valid.append((label, (x, y, w, h)))
+
+    for i in range(len(valid)):
+        lbl_a, (ax, ay, aw, ah) = valid[i]
+        for j in range(i + 1, len(valid)):
+            lbl_b, (bx, by, bw, bh) = valid[j]
+            ix = min(ax + aw, bx + bw) - max(ax, bx)
+            iy = min(ay + ah, by + bh) - max(ay, by)
+            if ix > tolerance and iy > tolerance:
+                issues.append(
+                    f"overlap between '{lbl_a}' ({ax},{ay},{aw}x{ah}) "
+                    f"and '{lbl_b}' ({bx},{by},{bw}x{bh}) by {ix}x{iy}px"
+                )
+    return issues
+
+
 def _live_prereqs() -> tuple[bool, str]:
     try:
         import pyatspi  # type: ignore[import-not-found]  # noqa: F401

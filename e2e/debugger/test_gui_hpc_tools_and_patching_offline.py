@@ -15,8 +15,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from e2e.debugger.test_gui_hpc_tools_and_patching import (  # noqa: E402
+    check_decluttered_register_columns,
     check_trace_sanitized,
     check_trace_secrets_redacted,
+    check_widget_bounds_no_clip_or_overlap,
     find_caliper_fixtures,
     parse_gdb_hex_bytes,
     parse_mem_diff_has_divergence,
@@ -117,6 +119,42 @@ class TestGuiHpcToolsAndPatchingOffline(unittest.TestCase):
                 "+0x0000  00 00 00 00 02 00 00 00  | 00 00 00 00 02 00 00 00\n"
             )
         )
+
+    def test_decluttered_register_columns_and_bounds_overlap_checks(self) -> None:
+        """T-069: Verify clean 2-column SIMD headers and zero clip/overlap geometry."""
+        check_decluttered_register_columns(["REGISTER / LANE", "VALUE / DECODED"])
+        with self.assertRaises(AssertionError):
+            check_decluttered_register_columns(["REGISTER / LANE"])
+        with self.assertRaises(AssertionError):
+            check_decluttered_register_columns(
+                ["REGISTER / LANE", "VALUE / DECODED", "EXTRA_CLUTTER"]
+            )
+
+        parent = (100, 50, 320, 300)
+        clean_children = [
+            ("filter", (104, 54, 140, 24)),
+            ("lane_combo", (250, 54, 90, 24)),
+            ("tree", (104, 86, 312, 240)),
+        ]
+        issues = check_widget_bounds_no_clip_or_overlap(parent, clean_children)
+        self.assertEqual(issues, [])
+
+        clipped_children = [
+            ("filter", (104, 54, 340, 24)),
+        ]
+        clip_issues = check_widget_bounds_no_clip_or_overlap(parent, clipped_children)
+        self.assertTrue(any("clip" in msg.lower() for msg in clip_issues))
+
+        overlapping_children = [
+            ("btn_a", (104, 54, 100, 24)),
+            ("btn_b", (150, 58, 100, 24)),
+        ]
+        ov_issues = check_widget_bounds_no_clip_or_overlap(parent, overlapping_children)
+        self.assertTrue(any("overlap" in msg.lower() for msg in ov_issues))
+
+        collapsed_children = [("empty_ctrl", (104, 54, 0, 24))]
+        col_issues = check_widget_bounds_no_clip_or_overlap(parent, collapsed_children)
+        self.assertTrue(any("collapsed" in msg.lower() for msg in col_issues))
 
 
 if __name__ == "__main__":

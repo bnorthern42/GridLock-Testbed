@@ -53,8 +53,10 @@ from e2e.debugger.hpc_tools_helpers import (  # noqa: E402, F401
     _stop_if_active,
     _trigger_menu_subprocess,
     ARRAY_PLOT_STATS_RE,
+    check_decluttered_register_columns,
     check_trace_sanitized,
     check_trace_secrets_redacted,
+    check_widget_bounds_no_clip_or_overlap,
     find_caliper_fixtures,
     GDB_HEX_BYTE_RE,
     HEX_ADDR_RE,
@@ -84,6 +86,9 @@ from e2e.debugger.hpc_tools_mpi_phases import (  # noqa: E402
 from e2e.debugger.hpc_tools_asm_cases import (  # noqa: E402
     HpcToolsAsmCasesMixin,
 )
+from e2e.debugger.hpc_tools_simd_cases import (  # noqa: E402
+    HpcToolsSimdCasesMixin,
+)
 from e2e.debugger.hpc_tools_visualizer_cases import (  # noqa: E402
     HpcToolsVisualizerCasesMixin,
 )
@@ -98,6 +103,7 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiHpcToolsAndPatchingLive(
+    HpcToolsSimdCasesMixin,
     HpcToolsAsmCasesMixin,
     HpcToolsVisualizerCasesMixin,
     unittest.TestCase,
