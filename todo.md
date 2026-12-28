@@ -9,16 +9,16 @@ Standalone prioritized backlog of remaining open items derived from `audit.md` (
 | Priority Bucket | Open `- [ ]` Items | Focus |
 | :--- | :---: | :--- |
 | **`P0` - Interface Re-Checks & Broken / Stale Suites** | `0` | All `P0` post-refactor re-checks completed (`T-059` verified 10/10 PASS against `../Gridlock` `b1efbe0f`) |
-| **`P1` - Missing Core Feature Suites & Deep Upgrades** | `13` | Fortran LSP/HPC, deep Git/Editor/Polyglot Syntax, ABI v2.2 lang+IDE hooks, polyglot AST refactoring, new build providers & ProjectWizard, polyglot LSP/formatters, security hardening, live EventPoint `ActionPipeline` & DAP parity |
-| **`P2` - Conditional, Dual-Build, Wayland, HiDPI & Packaging** | `11` | Dual CMake/Meson/Bazel builds (`HAVE_QTERMWIDGET6`, `CAPSTONE`, `LIBDW`, `TREESITTER`, `LUA`, `HWLOC`, `PLAYGROUND`), live Caliper, Docsets/Man, MPI matrix, Wayland/HiDPI, `.deb`/AppImage/Nix, full CLI, GPU/SLURM |
+| **`P1` - Missing Core Feature Suites & Deep Upgrades** | `16` | Fortran LSP/HPC, deep Git/Editor/Polyglot Syntax, ABI v2.2 lang+IDE hooks, polyglot/shell/Make AST refactoring, new build providers, build-file open & ProjectWizard, polyglot LSP/formatters, security hardening, live EventPoint `ActionPipeline` & DAP parity |
+| **`P2` - Conditional, Dual-Build, Wayland, HiDPI & Packaging** | `12` | Dual CMake/Meson/Bazel builds (`HAVE_QTERMWIDGET6`, `CAPSTONE`, `LIBDW`, `TREESITTER`, `LUA`, `HWLOC`, `PLAYGROUND`), live Caliper, Docsets/Man, MPI matrix, Wayland/HiDPI, `.deb`/AppImage/Nix, full CLI, GPU/SLURM, decluttered SIMD register view |
 | **`P3` - Long-Tail Menus, Palette, Config Keys & Polish** | `8` | `Window` menu (37 actions), Vim/Emacs/Keybindings depth, remaining Command Palette & `config.toml` keys, Status Bar telemetry, offline runner integration |
-| **Total Open TODO Items** | **`32`** | `32` completed items pruned (`T-059` completed); `1` out-of-scope item removed (`T-056`) |
+| **Total Open TODO Items** | **`36`** | `32` completed items pruned (`T-059` completed); `1` out-of-scope item removed (`T-056`) |
 
 | Mode Tag | Open `- [ ]` Tagged Items (items may carry multiple tags) |
 | :--- | :---: |
 | **`[Fix-Stale]`** | `0` |
-| **`[E2E]`** | `30` |
-| **`[Headless]`** | `9` |
+| **`[E2E]`** | `34` |
+| **`[Headless]`** | `12` |
 | **`[Batch]`** | `4` |
 | **`[CI-Env]`** | `8` |
 | **`[Security]`** | `4` |
@@ -103,6 +103,21 @@ Standalone prioritized backlog of remaining open items derived from `audit.md` (
   - **Acceptance Criteria:** Exercise interactive EventPoint action rules (`ActionPipeline`, including checkpoint creation actions) during live debugging; verify ECC **Groups & Presets** and GDB scheduler-locking controls (`ef9d48c7`); assert a single stop hit increments hit count by exactly `1` (no duplicate hits) and gutter clicks preserve rich breakpoint conditions/rank filters (`48bd63ed`); under `lldb-dap`, assert EventPoints and timepoints fire cleanly and DAP-unsupported EventPoint options are disabled in the dialog (`48bd63ed`, `1b417329`).
   - **Prerequisites:** `gdb`, `lldb-dap`, `mpirun`, `pyatspi`, `GRIDLOCK_BIN`.
 
+- [ ] **[T-066]** `[E2E]` `[Headless]` **Open Project by selecting a main build file**
+  - **Target:** `e2e/build/test_gui_build_systems_and_wizard.py` (or `e2e/build/test_gui_polyglot_build_providers.py`)
+  - **Acceptance Criteria:** Selecting a main build file (`CMakeLists.txt`, `meson.build`, `BUILD.bazel`, `Makefile`, `Cargo.toml`, `fpm.toml`, `build.zig`, `xmake.lua`) via `File -> Open Workspace...` / `Open Source File...` opens its parent directory as the active project workspace, detects the matching `BuildSystemRegistry` provider, and keeps untrusted-workspace guardrails active without executing build scripts or tool probes.
+  - **Prerequisites:** Disposable temp project directories, isolated `--config-dir`, `pyatspi`, `GRIDLOCK_BIN`.
+
+- [ ] **[T-067]** `[E2E]` `[Headless]` **Shell script refactoring actions (`sh`, `bash`, `fish`, `zsh`, `csh`)**
+  - **Target:** `e2e/editor/test_gui_refactoring.py` (or new `e2e/editor/test_gui_shell_and_make_refactoring.py` + `_offline.py`)
+  - **Acceptance Criteria:** Against disposable temp shell scripts (`.sh`, `.bash`, `.fish`, `.zsh`, `.csh`), verify syntax highlighting, comment toggle (`#`), outline/folding, and applicable offline refactoring actions (`RefactorPreviewDialog` diff preview, `Cancel` leaves disk unchanged, `Apply` produces deterministic output, `Undo` restores original content). Gate live `bash -n`/`sh -n`/`shellcheck`/`fish -n`/`zsh -n` validation behind `GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1` (explicit `SKIP` when unset or missing).
+  - **Prerequisites:** Isolated `--config-dir`, `xdotool`, `pyatspi`, `GRIDLOCK_BIN`.
+
+- [ ] **[T-068]** `[E2E]` `[Headless]` **Makefile / GNU Make refactoring actions**
+  - **Target:** `e2e/editor/test_gui_shell_and_make_refactoring.py` (or `e2e/build/test_gui_make_autotools.py`)
+  - **Acceptance Criteria:** Against a disposable temp `Makefile` (never add a `Makefile` to `gridlock-testbed` repo root), verify syntax highlighting, comment toggle (`#`), outline/target navigation, and applicable Makefile refactoring actions (e.g., rename variable/target, extract variable, or clean unsupported refusal with zero corruption). Verify `RefactorPreviewDialog` preview, `Cancel` no-op, `Apply` deterministic output, `Undo` restore, and that untrusted workspaces never execute `make`.
+  - **Prerequisites:** Disposable temp `Makefile` fixture, isolated `--config-dir`, `xdotool`, `pyatspi`, `GRIDLOCK_BIN`.
+
 ---
 
 ## P2 - Conditional, Dual-Build, Flag-Gated, Wayland, HiDPI & Packaging Coverage
@@ -161,6 +176,11 @@ Standalone prioritized backlog of remaining open items derived from `audit.md` (
   - **Target:** `e2e/debugger/test_gui_attach_core_and_remote.py` (or new `e2e/debugger/test_gui_slurm_experimental.py`)
   - **Acceptance Criteria:** Enable the experimental SLURM opt-in in Preferences (`HPC / Cluster`), assert `Debug -> Submit Slurm Job...` becomes visible, open the dialog, verify generated `sbatch` script contains configured `--ntasks`, `--nodes`, and target binary, and dismiss cleanly without requiring a live SLURM controller.
   - **Prerequisites:** `pyatspi`, `GRIDLOCK_BIN`.
+
+- [ ] **[T-069]** `[E2E]` **Decluttered SIMD Register View (including small-resolution layout)**
+  - **Target:** `e2e/debugger/test_gui_hpc_tools_and_patching.py` (or `e2e/chrome/test_gui_resolutions_and_ocr.py`)
+  - **Acceptance Criteria:** During a paused debug session on `c17_demo` / `cpp23_demo`, inspect the decluttered `RegisterViewSimdTree`: verify reduced visual clutter / clean column layout, lane expansion (SSE/AVX/NEON as available on host arch), value updates after stepping, and zero overlapping/truncated controls or clipping at standard and small resolutions (e.g., `1024x768` / `1280x720`).
+  - **Prerequisites:** `gdb`, `xdotool`, `pyatspi`, `GRIDLOCK_BIN`.
 
 ---
 
