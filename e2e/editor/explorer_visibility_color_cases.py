@@ -191,8 +191,9 @@ class ExplorerVisibilityColorCasesMixin:
                     description=".hidden_probe.txt hidden after Show Hidden Files OFF",
                 )
 
-                # 3. Set per-file Highlight Color preset (Teal #14b8a6) and verify
-                #    via Manage Highlight Colors dialog (and JSON if persisted).
+                # 3. Set per-file Highlight Color preset and assert BOTH disk
+                #    persistence (<ws>/.gridlock/highlighted_files.json, e1674fcc)
+                #    and Manage Highlight Colors dialog reflection.
                 hl_json = ws / ".gridlock" / "highlighted_files.json"
                 preset_hexes = {"#3b82f6", "#14b8a6", "#10b981", "#f59e0b"}
 
@@ -232,6 +233,21 @@ class ExplorerVisibilityColorCasesMixin:
                 _right_click_node_keys(
                     s, wid, vis_node, ("Up", "Up", "Right", "Down", "Return")
                 )
+                persisted = wait_for(
+                    lambda: (
+                        m
+                        if (m := parse_highlighted_files_json(hl_json)).get(
+                            "visible_main.c"
+                        )
+                        in preset_hexes
+                        else None
+                    ),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="visible_main.c highlight color persisted to .gridlock/highlighted_files.json",
+                )
+                self.assertIn(persisted["visible_main.c"], preset_hexes)
+
                 cells_after_set = _read_manage_highlight_cells()
                 self.assertTrue(
                     any("visible_main.c" in c for c in cells_after_set),
@@ -241,19 +257,20 @@ class ExplorerVisibilityColorCasesMixin:
                     any(c.lower() in preset_hexes for c in cells_after_set),
                     f"Expected preset hex color in Manage Highlight Colors, got: {cells_after_set}",
                 )
-                if hl_json.is_file():
-                    self.assertIn(
-                        parse_highlighted_files_json(hl_json).get("visible_main.c"),
-                        preset_hexes,
-                    )
 
-                # 4. Clear Highlight Color (Highlight Color -> Up x2: Clear Color -> Return).
+                # 4. Clear Highlight Color and assert removal from both disk JSON and dialog.
                 vis_node = _find_tree_entry_node(
                     _find_explorer_tree(s.frame), "visible_main.c"
                 )
                 self.assertIsNotNone(vis_node)
                 _right_click_node_keys(
                     s, wid, vis_node, ("Up", "Up", "Right", "Up", "Up", "Return")
+                )
+                wait_for(
+                    lambda: "visible_main.c" not in parse_highlighted_files_json(hl_json),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="visible_main.c cleared from .gridlock/highlighted_files.json",
                 )
                 cells_after_clear = _read_manage_highlight_cells()
                 self.assertFalse(
@@ -262,33 +279,26 @@ class ExplorerVisibilityColorCasesMixin:
                 )
 
     def test_10_explorer_register_source_in_build_file(self) -> None:
-        """Create a new C source in a CMake/Meson workspace and check build-file registration."""
+        """Verify registerSourceInBuildFile() via inline-create prompt (CMakeLists.txt)
+        and Explorer context menu (meson.build) (9c6a3b36).
+        """
         if not shutil.which("xdotool"):
             self.skipTest("xdotool is required for Project Explorer context-menu tests")
 
-        with tempfile.TemporaryDirectory(prefix="gl_exp_regbuild_") as td:
+        # Subcase A: CMakeLists.txt via inline file creation prompt ("Register Source in Build File").
+        with tempfile.TemporaryDirectory(prefix="gl_exp_regcmake_") as td:
             root = Path(td).resolve()
-            ws = root / "ws"
-            cfg = root / "cfg"
+            ws, cfg = root / "ws", root / "cfg"
             ws.mkdir()
             cfg.mkdir()
 
             cmake_path = ws / "CMakeLists.txt"
-            meson_path = ws / "meson.build"
-            main_c = ws / "main.c"
-            main_c.write_text("int main(void) { return 0; }\n", encoding="utf-8")
+            (ws / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
             cmake_path.write_text(
                 "cmake_minimum_required(VERSION 3.20)\n"
                 "project(reg_probe C)\n"
                 "add_executable(reg_probe\n"
                 "  main.c\n"
-                ")\n",
-                encoding="utf-8",
-            )
-            meson_path.write_text(
-                "project('reg_probe', 'c')\n"
-                "executable('reg_probe',\n"
-                "  'main.c',\n"
                 ")\n",
                 encoding="utf-8",
             )
@@ -302,13 +312,12 @@ class ExplorerVisibilityColorCasesMixin:
             ) as s:
                 wid = _find_x11_window_id(s.pid or 0)
                 tree = _find_explorer_tree(s.frame)
-                main_node = wait_for(
+                wait_for(
                     lambda: _find_tree_entry_node(tree, "main.c"),
                     timeout=5.0,
                     interval=0.1,
-                    description="main.c in Project Explorer",
+                    description="main.c in CMake workspace Explorer",
                 )
-                self.assertIsNotNone(main_node)
 
                 # Create new_kernel.c via empty-area Explorer context menu (item 1).
                 tree_ext = tree.queryComponent().getExtents(0)
@@ -330,20 +339,81 @@ class ExplorerVisibilityColorCasesMixin:
                     description="new_kernel.c created on disk via Project Explorer",
                 )
 
-                cmake_has = parse_build_file_has_source(
-                    cmake_path.read_text(encoding="utf-8"), "new_kernel.c"
+                # Accept the "Register Source in Build File" prompt ("Add").
+                prompt_dlg = wait_for(
+                    lambda: next(
+                        (
+                            d
+                            for d in _find_visible_dialogs(s.app, s.frame)
+                            if "register source" in _safe_node_name(d).lower()
+                        ),
+                        None,
+                    ),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="Register Source in Build File prompt after inline create",
                 )
-                meson_has = parse_build_file_has_source(
-                    meson_path.read_text(encoding="utf-8"), "new_kernel.c"
+                add_btn = find_first(
+                    prompt_dlg, role="button", name="Add source file to build file", max_depth=8
+                ) or find_first(prompt_dlg, role="button", name="Add", max_depth=8)
+                self.assertIsNotNone(add_btn, "Add button missing on Register Source prompt")
+                invoke_action(add_btn, "Press")
+
+                wait_for(
+                    lambda: parse_build_file_has_source(
+                        cmake_path.read_text(encoding="utf-8"), "new_kernel.c"
+                    ),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="new_kernel.c registered in CMakeLists.txt",
                 )
-                if not (cmake_has or meson_has):
-                    self.skipTest(
-                        "ProjectExplorerWidget::registerSourceInBuildFile() is not "
-                        "wired to inline file creation or Explorer context menu in "
-                        "this GridLock build (C++ API only)"
-                    )
-                self.assertTrue(
-                    cmake_has or meson_has,
-                    "Expected registerSourceInBuildFile() to append new_kernel.c to "
-                    "CMakeLists.txt or meson.build",
+
+        # Subcase B: meson.build via Project Explorer context menu ("Register in Build File").
+        with tempfile.TemporaryDirectory(prefix="gl_exp_regmeson_") as td:
+            root = Path(td).resolve()
+            ws, cfg = root / "ws", root / "cfg"
+            ws.mkdir()
+            cfg.mkdir()
+
+            meson_path = ws / "meson.build"
+            (ws / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+            (ws / "meson_kernel.c").write_text("int meson_k(void) { return 7; }\n", encoding="utf-8")
+            meson_path.write_text(
+                "project('reg_probe', 'c')\n"
+                "executable('reg_probe',\n"
+                "  'main.c',\n"
+                ")\n",
+                encoding="utf-8",
+            )
+
+            with GridLockSession(
+                gridlock_bin=os.environ.get("GRIDLOCK_BIN"),
+                workspace=ws,
+                extra_args=["--config-dir", str(cfg)],
+                timeout=15.0,
+                artifacts_dir=REPO_ROOT / "qa_results" / "artifacts",
+            ) as s:
+                wid = _find_x11_window_id(s.pid or 0)
+                tree = _find_explorer_tree(s.frame)
+                kernel_node = wait_for(
+                    lambda: _find_tree_entry_node(tree, "meson_kernel.c"),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="meson_kernel.c in Meson workspace Explorer",
                 )
+                self.assertIsNotNone(kernel_node)
+
+                # File context menu order: 1 Open, 2 Split Right, 3 Split Down,
+                # 4 Register in Build File (single candidate -> immediate write).
+                _right_click_node_keys(
+                    s, wid, kernel_node, ("Down", "Down", "Down", "Down", "Return")
+                )
+                wait_for(
+                    lambda: parse_build_file_has_source(
+                        meson_path.read_text(encoding="utf-8"), "meson_kernel.c"
+                    ),
+                    timeout=5.0,
+                    interval=0.1,
+                    description="meson_kernel.c registered in meson.build via context menu",
+                )
+                self.assertIn("'meson_kernel.c'", meson_path.read_text(encoding="utf-8"))
