@@ -25,6 +25,9 @@ from e2e.chrome.chrome_menu_hygiene_cases import (  # noqa: E402, F401
     seed_session_snapshot_fixtures,
     validate_session_snapshots_menu_items,
 )
+from e2e.chrome.chrome_secondary_menu_cases import (  # noqa: E402, F401
+    ChromeSecondaryMenuCasesMixin,
+)
 from e2e.chrome.chrome_seek_cases import (  # noqa: E402, F401
     ChromeSeekCasesMixin,
     detect_seek_error_feedback,
@@ -327,6 +330,7 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiChromeAndMenusLive(
+    ChromeSecondaryMenuCasesMixin,
     ChromeWindowViewCasesMixin,
     ChromeSeekCasesMixin,
     ChromeMenuHygieneMixin,

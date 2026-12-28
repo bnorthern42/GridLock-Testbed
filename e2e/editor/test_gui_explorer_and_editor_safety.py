@@ -53,6 +53,11 @@ from e2e.editor.explorer_safety_engine_cases import (  # noqa: E402, F401
 from e2e.editor.explorer_safety_extra_cases import (  # noqa: E402
     ExplorerSafetyExtraCasesMixin,
 )
+from e2e.editor.explorer_visibility_color_cases import (  # noqa: E402, F401
+    ExplorerVisibilityColorCasesMixin,
+    parse_build_file_has_source,
+    parse_highlighted_files_json,
+)
 from e2e.editor.explorer_safety_helpers import (  # noqa: E402, F401
     _clear_clipboard_text,
     _close_tab_via_close_button,
@@ -89,6 +94,7 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
 class TestGuiExplorerAndEditorSafetyLive(
+    ExplorerVisibilityColorCasesMixin,
     ExplorerSafetyEngineCasesMixin,
     ExplorerSafetyExtraCasesMixin,
     unittest.TestCase,

@@ -17,7 +17,9 @@ from e2e.editor.test_gui_explorer_and_editor_safety import (
     generate_large_csv_file,
     generate_large_text_file,
     is_dirty_tab_label,
+    parse_build_file_has_source,
     parse_csv_preview_banner,
+    parse_highlighted_files_json,
     verify_crud_state,
 )
 
@@ -110,6 +112,28 @@ class TestGuiExplorerAndEditorSafetyOffline(unittest.TestCase):
 
             # /proc descendant scanner handles current process cleanly
             self.assertIsInstance(find_descendant_process_names(os.getpid()), list)
+
+    def test_highlight_colors_json_and_build_file_source_parsers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hl = root / "highlighted_files.json"
+            self.assertEqual(parse_highlighted_files_json(hl), {})
+            hl.write_text(
+                json.dumps({"colors": {"visible_main.c": "#3B82F6"}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                parse_highlighted_files_json(hl), {"visible_main.c": "#3b82f6"}
+            )
+            hl.write_text("{not valid json", encoding="utf-8")
+            self.assertEqual(parse_highlighted_files_json(hl), {})
+
+        self.assertTrue(
+            parse_build_file_has_source("add_executable(app main.c\n  new_kernel.c\n)\n", "new_kernel.c")
+        )
+        self.assertFalse(
+            parse_build_file_has_source("executable('app', 'main.c')\n", "new_kernel.c")
+        )
 
 
 if __name__ == "__main__":

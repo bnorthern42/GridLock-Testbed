@@ -81,6 +81,9 @@ from e2e.debugger.hpc_tools_mpi_phases import (  # noqa: E402
     run_compare_ranks_and_thread_diff_phase,
     run_memory_view_and_smaps_phase,
 )
+from e2e.debugger.hpc_tools_asm_cases import (  # noqa: E402
+    HpcToolsAsmCasesMixin,
+)
 from e2e.debugger.hpc_tools_visualizer_cases import (  # noqa: E402
     HpcToolsVisualizerCasesMixin,
 )
@@ -94,7 +97,11 @@ _LIVE_READY, _LIVE_SKIP_REASON = _live_prereqs()
 
 
 @unittest.skipUnless(_LIVE_READY, _LIVE_SKIP_REASON)
-class TestGuiHpcToolsAndPatchingLive(HpcToolsVisualizerCasesMixin, unittest.TestCase):
+class TestGuiHpcToolsAndPatchingLive(
+    HpcToolsAsmCasesMixin,
+    HpcToolsVisualizerCasesMixin,
+    unittest.TestCase,
+):
     """Live AT-SPI2 tests for MPI inspection tabs, Compare Ranks, Caliper, MI
     trace export, and patch safety.
     """
